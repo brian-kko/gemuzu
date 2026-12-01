@@ -71,6 +71,18 @@ export function normalizeSteamPackageTitle(optionText: string) {
   );
 }
 
+/**
+ * Stores spell one edition several ways ("Deluxe", "Deluxe Edition",
+ * "Digital Deluxe Edition"). Takes a normalized title.
+ */
+export function editionAliasKey(normalized: string) {
+  return normalized
+    .replace(/\bdigital deluxe\b/gu, "deluxe")
+    .replace(/\bedition\b/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+}
+
 export function isExactEditionMatch(offerTitle: string, steamTitle: string) {
   const title = normalizeEditionTitle(offerTitle);
   return title.length > 0 && title === normalizeEditionTitle(steamTitle);

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   baseTitle,
+  editionAliasKey,
   isExactEditionMatch,
   isSteamMatchFresh,
   normalizeEditionTitle,
@@ -213,5 +214,23 @@ describe("SteamDealMatchSchema", () => {
       quote: { status: "unavailable", checkedAt: 1234 },
     };
     expect(SteamDealMatchSchema.parse(match)).toEqual(match);
+  });
+});
+
+describe("editionAliasKey", () => {
+  it("treats Deluxe, Deluxe Edition and Digital Deluxe Edition as one", () => {
+    const keys = [
+      "Hogwarts Legacy: Deluxe Edition",
+      "Hogwarts Legacy Digital Deluxe Edition",
+      "Hogwarts Legacy Deluxe",
+    ].map((title) => editionAliasKey(normalizeEditionTitle(title)));
+    expect(new Set(keys).size).toBe(1);
+  });
+  it("keeps different editions apart", () => {
+    expect(
+      editionAliasKey(normalizeEditionTitle("Back 4 Blood: Ultimate Edition")),
+    ).not.toBe(
+      editionAliasKey(normalizeEditionTitle("Back 4 Blood: Deluxe Edition")),
+    );
   });
 });

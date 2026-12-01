@@ -7,6 +7,7 @@ import type {
 } from "@acme/validators";
 import {
   baseTitle,
+  editionAliasKey,
   isRiotGame,
   normalizeEditionTitle,
   parseSteamStoreSearch,
@@ -74,7 +75,14 @@ async function findSteamMatch(
   let complete = exactApps !== undefined;
   for (const { steamAppId, title: baseTitle } of baseApps.slice(0, 3)) {
     const prices = await fetchSteamAppPrices(steamAppId);
-    const match = prices.packages?.find((sub) => sub.title === title);
+    // Exact title first; else an alias ("Digital Deluxe" = "Deluxe"), but
+    // only when exactly one package has it, so two editions aren't confused.
+    const aliases = prices.packages?.filter(
+      (sub) => editionAliasKey(sub.title) === editionAliasKey(title),
+    );
+    const match =
+      prices.packages?.find((sub) => sub.title === title) ??
+      (aliases?.length === 1 ? aliases[0] : undefined);
     if (match) {
       return {
         steamAppId,
