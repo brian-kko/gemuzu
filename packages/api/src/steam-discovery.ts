@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 
-import type { GameSearchResult } from "@acme/validators";
+import type { GameSearchResult, SteamQuote } from "@acme/validators";
 import {
   classifyAndCleanSteamNews,
   cleanSteamText,
@@ -8,11 +8,13 @@ import {
   digestNews,
   isPromotionalNews,
   isRiotGame,
+  normalizeSteamPackageTitle,
   parsePatchNotes,
   parseSteamStoreSearch,
   PRICE_CACHE_TTL_MS,
   SearchDealsInputSchema,
   searchRiotGames,
+  storeNames,
   stripNewsIntro,
   summarizePatch,
 } from "@acme/validators";
@@ -21,8 +23,12 @@ import { catalogVerifiedAt, curatedGames } from "./curated-games";
 import { recordPriceSnapshots } from "./price-history";
 import { fetchRiotFeed, riotMetadata } from "./riot-discovery";
 
-const jsonCache = new Map<string, { expiresAt: number; value: unknown }>();
-const pendingJson = new Map<string, Promise<unknown>>();
+interface JsonRead {
+  value: unknown;
+  checkedAt: number;
+}
+const jsonCache = new Map<string, JsonRead & { expiresAt: number }>();
+const pendingJson = new Map<string, Promise<JsonRead | null>>();
 
 // All upstream I/O, including reading JSON, has a deadline and fails closed into
 // the next provider. Provider outages must never become failed public tRPC calls.
@@ -32,8 +38,16 @@ export async function fetchJson(
   // seconds onto every row; a search the user is waiting on gets longer.
   timeoutMs = 4000,
 ): Promise<unknown> {
+  return (await readJson(url, timeoutMs))?.value ?? null;
+}
+
+async function readJson(
+  url: string,
+  timeoutMs = 4000,
+  ttlMs = PRICE_CACHE_TTL_MS,
+) {
   const cached = jsonCache.get(url);
-  if (cached && cached.expiresAt > Date.now()) return cached.value;
+  if (cached && cached.expiresAt > Date.now()) return cached;
   jsonCache.delete(url);
   // Share the first request too, before a response is available to cache.
   const pending = pendingJson.get(url);
@@ -46,13 +60,16 @@ export async function fetchJson(
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetch(url, {
+        cache: "no-store",
         signal: controller.signal,
         headers: { "User-Agent": "GemuzuApp/1.0" },
       });
       if (!response.ok) return null;
       const value: unknown = await response.json();
-      jsonCache.set(url, { expiresAt: Date.now() + PRICE_CACHE_TTL_MS, value });
-      return value;
+      const checkedAt = Date.now();
+      const read = { expiresAt: checkedAt + ttlMs, checkedAt, value };
+      if (ttlMs > 0) jsonCache.set(url, read);
+      return read;
     } catch {
       // Do not cache failures, so the next call can recover immediately.
       return null;
@@ -209,6 +226,26 @@ const dealSchema = z.object({
 const savings = (price: number, normal: number) =>
   normal > 0 ? Math.max(0, (1 - price / normal) * 100) : 0;
 const storeUrl = (id: number) => `https://store.steampowered.com/app/${id}/`;
+const storeListItem = z.object({
+  storeID: z.string(),
+  storeName: z.string().trim().min(1),
+});
+
+export async function fetchDealStoreNames() {
+  const read = await readJson(
+    "https://www.cheapshark.com/api/1.0/stores",
+    1200,
+    86_400_000,
+  );
+  const names = new Map<string, string>();
+  if (Array.isArray(read?.value)) {
+    for (const store of read.value) {
+      const parsed = storeListItem.safeParse(store);
+      if (parsed.success) names.set(parsed.data.storeID, parsed.data.storeName);
+    }
+  }
+  return names;
+}
 const dealUrl = (id: string) => {
   // CheapShark sometimes supplies an already percent-encoded ID.
   try {
@@ -240,6 +277,13 @@ export async function fetchGameMetadata(
   steamAppId: number,
 ): Promise<SteamGame | null> {
   if (isRiotGame(steamAppId)) return riotMetadata(steamAppId);
+  return (await readGameMetadata(steamAppId)).game;
+}
+
+async function readGameMetadata(steamAppId: number) {
+  const read = await readJson(
+    `https://store.steampowered.com/api/appdetails?appids=${steamAppId}&cc=us&l=en&filters=price_overview,basic`,
+  );
   const response = z
     .record(
       z.string(),
@@ -248,16 +292,14 @@ export async function fetchGameMetadata(
         data: z.unknown().optional(),
       }),
     )
-    .safeParse(
-      await fetchJson(
-        `https://store.steampowered.com/api/appdetails?appids=${steamAppId}&cc=us&l=en&filters=price_overview,basic`,
-      ),
-    );
+    .safeParse(read?.value);
   const game = response.success ? response.data[String(steamAppId)] : null;
   const parsed = steamGameSchema.safeParse(game?.success ? game.data : null);
-  if (parsed.success) return parsed.data;
+  if (parsed.success) return { game: parsed.data, checkedAt: read?.checkedAt };
   const cached = curatedGames.find((item) => item.steamAppId === steamAppId);
-  return cached ? { name: cached.title, header_image: cached.thumb } : null;
+  return {
+    game: cached ? { name: cached.title, header_image: cached.thumb } : null,
+  };
 }
 
 export function steamPrice(game: SteamGame | null) {
@@ -314,7 +356,8 @@ export async function fetchDealsWithStatus(
     // desc=1 reverses that order, rather than universally meaning descending.
     url = `https://www.cheapshark.com/api/1.0/deals?${params}`;
   }
-  const response = await fetchJson(url);
+  const read = await readJson(url);
+  const response = read?.value;
   const rows = Array.isArray(response) ? (response as unknown[]) : [];
   const deals = (
     await Promise.all(
@@ -329,29 +372,24 @@ export async function fetchDealsWithStatus(
         const discount = providerPrice.safeParse(deal.savings);
         const fallback =
           !price.success && steamAppId
-            ? await fetchPriceFallback(steamAppId)
+            ? await readGameMetadata(steamAppId)
             : null;
-        // Saved prices must never enter a batch presented as live offers.
-        if (fallback?.source === "catalog") return null;
-        const fallbackStore = fallback?.deals[0]?.storeID;
+        const fallbackPrice = steamPrice(fallback?.game ?? null);
         if (
-          fallback &&
-          ((options?.storeIds?.length &&
-            !options.storeIds.some((storeId) => storeId === fallbackStore)) ||
+          fallbackPrice &&
+          ((options?.storeIds?.length && !options.storeIds.includes("1")) ||
             (options?.maxPrice !== undefined &&
-              fallback.currentPrice > options.maxPrice) ||
-            (options?.steamOnly && fallbackStore !== "1") ||
-            (options?.onSale &&
-              fallback.currentPrice >= (fallback.deals[0]?.retailPrice ?? 0)))
+              fallbackPrice.current > options.maxPrice) ||
+            (options?.onSale && fallbackPrice.current >= fallbackPrice.normal))
         )
           return null;
         const cheapestPrice = price.success
           ? price.data
-          : fallback?.currentPrice;
+          : fallbackPrice?.current;
         if (cheapestPrice == null) return null;
         const normalPrice = retail.success
           ? retail.data
-          : (fallback?.deals[0]?.retailPrice ?? cheapestPrice);
+          : (fallbackPrice?.normal ?? cheapestPrice);
         const item = DealItemSchema.safeParse({
           id: deal.dealID,
           title: deal.title,
@@ -363,14 +401,17 @@ export async function fetchDealsWithStatus(
               : savings(cheapestPrice, normalPrice),
           steamAppId,
           thumb: deal.thumb,
-          ...(fallback ? { source: fallback.source } : {}),
-          ...(deal.storeID
-            ? { storeId: fallback?.deals[0]?.storeID ?? deal.storeID }
-            : {}),
-          url: fallback?.deals[0]?.url ?? dealUrl(deal.dealID),
-          steamRedeemable: fallback
-            ? fallback.deals[0]?.storeID === "1"
-            : deal.storeID === "1" || Boolean(options?.steamOnly),
+          source: fallbackPrice ? "steam" : "cheapshark",
+          storeId: fallbackPrice ? "1" : deal.storeID,
+          checkedAt: fallbackPrice ? fallback?.checkedAt : read?.checkedAt,
+          url:
+            fallbackPrice && steamAppId
+              ? storeUrl(steamAppId)
+              : dealUrl(deal.dealID),
+          steamRedeemable:
+            Boolean(fallbackPrice) ||
+            deal.storeID === "1" ||
+            Boolean(options?.steamOnly),
         });
         return item.success ? item.data : null;
       }),
@@ -405,6 +446,7 @@ export async function fetchDealsWithStatus(
         thumb: item.thumb,
         source: "catalog",
         storeId: item.storeID,
+        storeName: storeNames[item.storeID],
         url: dealUrl(item.dealID),
         steamRedeemable: item.storeID === "1",
       }),
@@ -423,47 +465,216 @@ export async function fetchDealsWithStatus(
   };
 }
 
-const steamPriceMap = z.record(
-  z.string(),
-  z.object({
-    success: z.boolean(),
-    data: z
-      .union([
-        z.object({
-          price_overview: z
-            .object({ final: z.number(), initial: z.number() })
-            .optional(),
-        }),
-        z.array(z.unknown()),
-      ])
-      .optional(),
-  }),
-);
+const steamQuoteEntry = z.object({
+  success: z.literal(true),
+  data: z.union([
+    z.object({
+      is_free: z.boolean().optional(),
+      price_overview: z
+        .object({
+          currency: z.literal("USD").optional(),
+          final: z.number().int().nonnegative().optional(),
+        })
+        .nullish(),
+      package_groups: z
+        .array(
+          z
+            .object({ subs: z.array(z.unknown()).catch([]) })
+            .catch({ subs: [] }),
+        )
+        .catch([]),
+    }),
+    z.tuple([]),
+  ]),
+});
+const steamPackage = z.object({
+  packageid: z.number().int().positive(),
+  option_text: z.string(),
+  price_in_cents_with_discount: z.number().int().nonnegative(),
+});
 
-/**
- * Steam's current USD price for many games in one request (appdetails accepts
- * several AppIDs when filtered to price_overview). Missing prices are omitted.
- */
-export async function fetchSteamPrices(steamAppIds: number[]) {
-  // Riot's games have no Steam price to ask for.
-  const ids = [...new Set(steamAppIds)]
-    .filter((id) => !isRiotGame(id))
-    .sort((a, b) => a - b);
-  if (!ids.length) return {};
-  const parsed = steamPriceMap.safeParse(
-    await fetchJson(
-      `https://store.steampowered.com/api/appdetails?appids=${ids.join(",")}&cc=us&filters=price_overview`,
+interface SteamAppPrices {
+  base: SteamQuote;
+  packages?: { title: string; packageId: number; price: number }[];
+}
+
+const priceCache = new Map<number, SteamAppPrices>();
+const pendingAppPrices = new Map<number, Promise<SteamAppPrices>>();
+const pendingBasePrices = new Map<number, Promise<SteamQuote>>();
+let nextPriceSweepAt = 0;
+
+function cachedPrices(appId: number) {
+  const now = Date.now();
+  if (now >= nextPriceSweepAt) {
+    for (const [id, prices] of priceCache) {
+      if (now - prices.base.checkedAt >= PRICE_CACHE_TTL_MS)
+        priceCache.delete(id);
+    }
+    nextPriceSweepAt = now + PRICE_CACHE_TTL_MS;
+  }
+  const prices = priceCache.get(appId);
+  if (prices && now - prices.base.checkedAt < PRICE_CACHE_TTL_MS) return prices;
+}
+
+function cachePrices(appId: number, prices: SteamAppPrices) {
+  if (prices.base.status === "unavailable") return;
+  const previous = cachedPrices(appId);
+  if (
+    !previous ||
+    (prices.packages && prices.base.checkedAt >= previous.base.checkedAt)
+  )
+    priceCache.set(appId, prices);
+}
+
+function unavailable(checkedAt = Date.now()): SteamAppPrices {
+  return { base: { status: "unavailable", checkedAt } };
+}
+
+async function readSteamApps(ids: number[], includePackages: boolean) {
+  const params = includePackages ? "l=en" : "filters=price_overview";
+  const read = await readJson(
+    `https://store.steampowered.com/api/appdetails?appids=${ids.join(",")}&cc=us&${params}`,
+    4000,
+    0,
+  );
+  const body = z.record(z.string(), z.unknown()).safeParse(read?.value);
+  const checkedAt = read?.checkedAt ?? Date.now();
+  return new Map(
+    ids.map((id): [number, SteamAppPrices] => {
+      const entry = steamQuoteEntry.safeParse(
+        body.success ? body.data[id] : undefined,
+      );
+      if (!entry.success) return [id, unavailable(checkedAt)];
+      const data = Array.isArray(entry.data.data) ? undefined : entry.data.data;
+      const final = data?.is_free ? 0 : data?.price_overview?.final;
+      const base: SteamQuote =
+        final == null
+          ? { status: "no-price", checkedAt }
+          : { status: "ok", price: final / 100, checkedAt };
+      const packages = includePackages
+        ? (data?.package_groups.flatMap(({ subs }) =>
+            subs.flatMap((sub) => {
+              const parsed = steamPackage.safeParse(sub);
+              if (!parsed.success) return [];
+              const { packageid, option_text, price_in_cents_with_discount } =
+                parsed.data;
+              return [
+                {
+                  title: normalizeSteamPackageTitle(option_text),
+                  packageId: packageid,
+                  price: price_in_cents_with_discount / 100,
+                },
+              ];
+            }),
+          ) ?? [])
+        : undefined;
+      return [id, { base, packages }];
+    }),
+  );
+}
+
+const waitingForAppPrices: (() => void)[] = [];
+let activeAppPrices = 0;
+
+export function fetchSteamAppPrices(appId: number) {
+  const cached = cachedPrices(appId);
+  if (cached?.packages) return Promise.resolve(cached);
+  const pending = pendingAppPrices.get(appId);
+  if (pending) return pending;
+  if (pendingAppPrices.size >= 120) return Promise.resolve(unavailable());
+
+  const request = (async () => {
+    // Package lookups and free-game checks share the same upstream slots.
+    if (activeAppPrices < 6) activeAppPrices++;
+    else
+      await new Promise<void>((resolve) => waitingForAppPrices.push(resolve));
+    try {
+      const prices =
+        (await readSteamApps([appId], true)).get(appId) ?? unavailable();
+      cachePrices(appId, prices);
+      return prices;
+    } finally {
+      pendingAppPrices.delete(appId);
+      const next = waitingForAppPrices.shift();
+      if (next) next();
+      else activeAppPrices--;
+    }
+  })();
+  pendingAppPrices.set(appId, request);
+  return request;
+}
+
+export function packageQuote(
+  prices: SteamAppPrices,
+  packageId: number,
+): SteamQuote {
+  const { base } = prices;
+  if (base.status === "unavailable") return base;
+  const price = prices.packages?.find(
+    (entry) => entry.packageId === packageId,
+  )?.price;
+  return price == null
+    ? { status: "no-price", checkedAt: base.checkedAt }
+    : { status: "ok", price, checkedAt: base.checkedAt };
+}
+
+/** Batch base-game quotes while sharing the per-app cache with edition checks. */
+export function queueSteamBaseQuotes(steamAppIds: number[]) {
+  const quotes = new Map<number, Promise<SteamQuote>>();
+  const missing: number[] = [];
+  for (const id of new Set(steamAppIds)) {
+    if (isRiotGame(id)) continue;
+    const cached = cachedPrices(id);
+    const appRequest = pendingAppPrices.get(id);
+    const request =
+      appRequest?.then(({ base }) => base) ?? pendingBasePrices.get(id);
+    if (cached) quotes.set(id, Promise.resolve(cached.base));
+    else if (request) quotes.set(id, request);
+    else missing.push(id);
+  }
+  if (missing.length) {
+    const batch = readSteamApps(missing, false);
+    for (const id of missing) {
+      const request = batch
+        .then(async (results) => {
+          const result = results.get(id) ?? unavailable();
+          // The filtered endpoint omits is_free when it has no price overview.
+          if (result.base.status === "no-price")
+            return (await fetchSteamAppPrices(id)).base;
+          cachePrices(id, result);
+          return result.base;
+        })
+        .finally(() => pendingBasePrices.delete(id));
+      pendingBasePrices.set(id, request);
+      quotes.set(id, request);
+    }
+  }
+  return quotes;
+}
+
+export async function fetchSteamPrices(
+  steamAppIds: number[],
+  packageId?: number,
+) {
+  const quotes =
+    packageId == null
+      ? queueSteamBaseQuotes(steamAppIds)
+      : steamAppIds
+          .filter((id) => !isRiotGame(id))
+          .map(
+            (id) =>
+              [
+                id,
+                fetchSteamAppPrices(id).then((prices) =>
+                  packageQuote(prices, packageId),
+                ),
+              ] as const,
+          );
+  return Object.fromEntries(
+    await Promise.all(
+      [...quotes].map(async ([id, quote]) => [id, await quote] as const),
     ),
   );
-  if (!parsed.success) return {};
-  const prices: Record<number, number> = {};
-  for (const id of ids) {
-    const entry = parsed.data[String(id)];
-    const data =
-      entry?.success && !Array.isArray(entry.data) ? entry.data : null;
-    if (data?.price_overview) prices[id] = data.price_overview.final / 100;
-  }
-  return prices;
 }
 
 const priceDealSchema = z.object({

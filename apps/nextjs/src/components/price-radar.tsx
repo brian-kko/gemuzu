@@ -4,6 +4,7 @@ import type { CSSProperties, KeyboardEvent } from "react";
 import { useRef, useState } from "react";
 
 import type { ComparedDeal } from "./deal-cards";
+import { offerUrl } from "./deal-comparison";
 import { price, storeName } from "./game-ui";
 
 interface Dot {
@@ -16,7 +17,9 @@ interface Dot {
 
 const centre = 110;
 const outerRadius = 100;
-const radiusFor = (fraction: number) => outerRadius * fraction ** 2;
+const radiusFor = (fraction: number) => 14 + 80 * fraction ** 2;
+const seller = (deal: Dot["deal"]) =>
+  storeName(deal.storeId, deal.storeName, offerUrl(deal));
 const rings = [
   { fraction: 0.5, dash: "2 3" },
   { fraction: 0.75, dash: "5 3" },
@@ -31,7 +34,7 @@ function radarSectors(groups: ComparedDeal[]) {
   const counts = new Map<string, number>();
   const dots = groups.flatMap<Dot>(({ key, deal, comparison }) => {
     if (comparison.kind !== "cheaper" && comparison.kind !== "same") return [];
-    const name = storeName(deal.storeId);
+    const name = seller(deal);
     counts.set(name, (counts.get(name) ?? 0) + 1);
     const savingCents =
       comparison.kind === "cheaper" ? comparison.savingCents : 0;
@@ -53,7 +56,7 @@ function radarSectors(groups: ComparedDeal[]) {
   const other = { name: "Other", dots: [] as Dot[] };
   for (const dot of dots) {
     const sector =
-      sectors.find(({ name }) => name === storeName(dot.deal.storeId)) ?? other;
+      sectors.find(({ name }) => name === seller(dot.deal)) ?? other;
     sector.dots.push(dot);
   }
   if (other.dots.length) sectors.push(other);
@@ -67,19 +70,23 @@ function labelFor({ deal, savingCents, titleMatch }: Dot) {
     savingCents > 0
       ? `${price(savingCents / 100)} less than Steam`
       : "same price as Steam";
-  return `${deal.title}: ${price(deal.cheapestPrice)} at ${storeName(deal.storeId)}, ${saving}${titleMatch ? " (matched by title)" : ""}`;
+  return `${deal.title}: ${price(deal.cheapestPrice)} at ${seller(deal)}, ${saving}${titleMatch ? " (matched by title)" : ""}`;
 }
 
 export function PriceRadar({
   groups,
   beatSteam,
   steamSales,
+  ties,
+  steamCheaper,
   cantCompare,
   biggest,
 }: {
   groups: ComparedDeal[];
   beatSteam: number;
   steamSales: number;
+  ties: number;
+  steamCheaper: number;
   cantCompare: number;
   biggest?: string;
 }) {
@@ -98,7 +105,7 @@ export function PriceRadar({
       const radius =
         dot.savingCents > 0
           ? radiusFor(Math.min(1, dot.fraction))
-          : 8 + (index % 3) * 6;
+          : 4 + (index % 3) * 3;
       return {
         ...dot,
         x: centre + radius * Math.cos(angle),
@@ -106,10 +113,15 @@ export function PriceRadar({
       };
     }),
   );
+  if (!dots.length) return null;
   const best = dots.find(({ key }) => key === biggest);
   const tabStop =
     dots.find(({ deal }) => deal.id === selected) ?? best ?? dots[0];
   const active = dots.find(({ deal }) => deal.id === (hovered ?? focused));
+  const summary =
+    beatSteam > 0
+      ? `${beatSteam} ${beatSteam === 1 ? "deal" : "deals"} below Steam`
+      : `${ties} ${ties === 1 ? "deal" : "deals"} at the same price as Steam`;
 
   function moveFocus(event: KeyboardEvent, index: number) {
     const { key } = event;
@@ -129,7 +141,7 @@ export function PriceRadar({
     <figure
       className="price-radar"
       role="group"
-      aria-label={`Price Radar: ${beatSteam} ${beatSteam === 1 ? "deal" : "deals"} below Steam${dots.length ? ", use arrow keys" : ""}`}
+      aria-label={`Price Radar: ${summary}, use arrow keys`}
     >
       <div className="price-radar-stage">
         <svg
@@ -229,7 +241,7 @@ export function PriceRadar({
         })}
       </div>
       <div className="price-radar-key">
-        <div className="price-visual-heading" aria-hidden="true">
+        <div className="price-radar-heading" aria-hidden="true">
           Price Radar
         </div>
         <div className="price-radar-scale" aria-label="Savings below Steam">
@@ -242,16 +254,28 @@ export function PriceRadar({
         </div>
         {/* A wrapping list, so no separator dangles at a line end. */}
         <ul className="price-radar-legend">
-          <li>● beats Steam</li>
-          <li>○ matched by title</li>
-          <li>◎ biggest saving</li>
-          <li>• same as Steam</li>
+          {dots.some((dot) => dot.savingCents > 0 && !dot.titleMatch) && (
+            <li>● beats Steam</li>
+          )}
+          {dots.some((dot) => dot.savingCents > 0 && dot.titleMatch) && (
+            <li>○ matched by title</li>
+          )}
+          {best && <li>◎ biggest saving</li>}
+          {ties > 0 && <li>• same as Steam</li>}
         </ul>
       </div>
       <figcaption className="price-radar-caption">
         <span>
-          {beatSteam} beat Steam · {steamSales} Steam{" "}
-          {steamSales === 1 ? "sale" : "sales"} · {cantCompare} can’t compare
+          {[
+            beatSteam > 0 && `${beatSteam} beat Steam`,
+            ties > 0 && `${ties} same as Steam`,
+            steamCheaper > 0 && `${steamCheaper} cheaper at Steam`,
+            steamSales > 0 &&
+              `${steamSales} Steam ${steamSales === 1 ? "sale" : "sales"}`,
+            cantCompare > 0 && `${cantCompare} can’t compare`,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </span>
         <span
           className="price-radar-detail"

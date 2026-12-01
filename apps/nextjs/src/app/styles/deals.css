@@ -21,7 +21,30 @@
     }
   }
 
+  .price-radar-heading {
+    font-size: 13px;
+    font-weight: 600;
+    word-spacing: 0.08em;
+  }
+
+  .deals-stat-wide {
+    display: none;
+  }
+
   @media (width >= 900px) {
+    .deals-stat-wide {
+      display: inline;
+    }
+
+    .deals-stat-coverage {
+      display: none;
+    }
+
+    .deals-page .page-heading {
+      /* Keep the toolbar close to its loading position if the radar is empty. */
+      min-height: max(0px, calc(252px - 8svh));
+    }
+
     .deals-page .page-heading:has(.price-radar, .deals-radar-space) {
       grid-template-columns: minmax(0, 1fr) 518px;
       min-height: 252px;
@@ -204,11 +227,31 @@
     font-weight: 600;
   }
 
+  .deal-ledger-rows {
+    position: relative;
+  }
+
+  .deal-ledger-header,
   .deal-row {
     display: grid;
     grid-template-columns: 120px minmax(0, 1fr) 70px 116px 90px 164px;
     align-items: center;
     gap: 0 10px;
+  }
+
+  .deal-ledger-header {
+    margin-bottom: -12px;
+    padding-inline: 8px;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    text-align: right;
+  }
+
+  .deal-ledger-header > :first-child {
+    grid-column: 3;
+  }
+
+  .deal-row {
     min-height: 68px;
     padding: 5px 8px 6px;
     border-bottom: 1px solid var(--border);
@@ -274,6 +317,11 @@
     font-size: 13px;
   }
 
+  .deal-row .deal-steam-amount .ledger-label {
+    font-family: var(--font-sans);
+    font-size: 12px;
+  }
+
   .deal-row .deal-steam-quote[data-stale] {
     line-height: 16px;
   }
@@ -319,7 +367,12 @@
     display: inline-flex;
     width: 100%;
     gap: 3px;
-    font-size: 12px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .deal-track-icon {
+    display: none;
   }
 
   .deal-row .track-toggle:not([data-open]) .track-toggle-body {
@@ -341,9 +394,14 @@
   }
 
   @media (width >= 1024px) {
+    .deal-ledger-header,
     .deal-row {
       grid-template-columns: 120px minmax(0, 1fr) 90px 152px 120px 222px;
       column-gap: 16px;
+    }
+
+    .deal-row .deal-steam-amount {
+      white-space: nowrap;
     }
 
     .deal-row .deal-actions {
@@ -464,6 +522,7 @@
 
   .deal-results :is(.deal-buy, .deal-find, .track-toggle-button):focus-visible,
   .deal-results .price-link:focus-visible,
+  .deal-steam-error .text-link:focus-visible,
   .deal-results .deal-title:has(a:focus-visible),
   .deal-results article:focus {
     outline: 2px solid var(--ring);
@@ -574,13 +633,19 @@
       display: inline !important;
     }
 
+    .deal-results .deal-featured .deal-heading {
+      grid-column: 1 / -1;
+    }
+
     .deal-results .deal-featured .deal-title {
+      -webkit-line-clamp: 3;
+      overflow-wrap: normal;
       font-size: 24px;
       line-height: 24px;
       text-wrap: initial;
     }
 
-    .deal-featured .deal-featured-eyebrow,
+    .deal-ledger-header,
     .deal-results .deal-heading > .deal-store,
     .deal-results .deal-ribbon,
     .deal-results .deal-price-meta {
@@ -659,13 +724,17 @@
     }
 
     .deal-results .track-toggle-button {
-      flex-direction: column;
-      gap: 1px;
-      font-size: 11px;
+      width: 44px;
+      height: 44px;
     }
 
-    .deal-results .track-toggle-button > [aria-hidden] {
-      line-height: 8px;
+    .deal-track-label,
+    .deal-track-chevron {
+      display: none;
+    }
+
+    .deal-track-icon {
+      display: block;
     }
 
     .deal-results .deal-buy-short {
@@ -713,9 +782,18 @@
       min-height: 44px;
     }
 
-    .deal-results .deal-steam-error .text-link {
-      min-width: 44px;
-      min-height: 44px;
+    .deal-steam-error .text-link {
+      position: relative;
+    }
+
+    .deal-steam-error .text-link::after {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(44px, 100%);
+      height: 44px;
+      content: "";
+      transform: translate(-50%, -50%);
     }
 
     @media (width < 768px) {
@@ -730,37 +808,45 @@
         min-width: 44px;
         content: "";
       }
-
-      .deal-results .deal-steam-error .text-link {
-        position: relative;
-      }
-
-      .deal-results .deal-steam-error .text-link::after {
-        position: absolute;
-        inset: -12px 0;
-        min-width: 44px;
-        content: "";
-      }
     }
   }
 
   /* 768–1023: the ledger keeps one 72px row and grid cards one-line actions. */
   @media (768px <= width < 1024px) {
+    .deal-results :is(.deal-ledger-header, .deal-row) {
+      grid-template-columns: 96px minmax(0, 1fr) 72px 106px 82px 170px;
+      column-gap: 6px;
+    }
+
     .deal-results .deal-row {
       padding-block: 4px;
+    }
+
+    .deal-row-art,
+    .deal-row-art .game-art {
+      width: 96px;
+      height: 45px;
+    }
+
+    .deal-grid .deal-steam-result {
+      display: block;
+    }
+
+    .deal-grid .deal-comparison-dot {
+      display: none;
     }
 
     .deal-results .deal-row .deal-title {
       display: -webkit-box;
       overflow: hidden;
       -webkit-box-orient: vertical;
-      -webkit-line-clamp: 2;
-      line-height: 17px;
+      -webkit-line-clamp: 3;
+      line-height: 16px;
     }
 
     .deal-results .deal-row .deal-heading > .deal-store {
       font-size: 12px;
-      line-height: 16px;
+      line-height: 13px;
     }
 
     .deal-grid > .deal-card:not(.deal-featured) .deal-buy-full {
@@ -802,6 +888,20 @@
       display: flex;
       align-items: center;
       min-height: var(--strip-row);
+    }
+  }
+
+  @media (768px <= width < 1024px) {
+    .wishlist-strip ul {
+      grid-auto-columns: minmax(380px, 1fr);
+    }
+
+    .wishlist-strip li {
+      grid-template-columns: 72px minmax(180px, 1fr) auto;
+    }
+
+    .wishlist-strip li .strip-meta {
+      -webkit-line-clamp: 1;
     }
   }
 

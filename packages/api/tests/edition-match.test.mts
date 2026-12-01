@@ -86,8 +86,8 @@ test("rechecks package prices independently of the 24-hour title mapping", async
     steamAppId: appId,
     matchedBy: "edition-package",
     packageId,
-    price: 99.99,
-    checkedAt: start,
+    baseTitle: "Example Game",
+    quote: { status: "ok", price: 99.99, checkedAt: start },
   });
   expect(search.mock.calls).toEqual([
     ["example game deluxe edition"],
@@ -105,17 +105,23 @@ test("rechecks package prices independently of the 24-hour title mapping", async
   const [refreshed] = await addSteamEditionMatches([offer]);
   expect(refreshed?.steamMatch).toEqual({
     ...initial?.steamMatch,
-    price: 4.99,
-    checkedAt: refreshedAt,
+    quote: { status: "ok", price: 4.99, checkedAt: refreshedAt },
   });
   expect(appdetails).toHaveBeenCalledTimes(2);
 
   available = false;
-  vi.setSystemTime(refreshedAt + 6 * minute);
-  expect(await addSteamEditionMatches([offer])).toEqual([offer]);
+  const failedAt = refreshedAt + 6 * minute;
+  vi.setSystemTime(failedAt);
+  const [failed] = await addSteamEditionMatches([offer]);
+  expect(failed?.steamMatch).toEqual({
+    ...initial?.steamMatch,
+    quote: { status: "unavailable", checkedAt: failedAt },
+  });
 
   vi.setSystemTime(start + 23 * 60 * minute);
-  expect(await addSteamEditionMatches([offer])).toEqual([refreshed]);
+  expect(
+    (await addSteamEditionMatches([offer]))[0]?.steamMatch?.quote?.status,
+  ).toBe("unavailable");
   expect(appdetails).toHaveBeenCalledTimes(4);
   expect(search).toHaveBeenCalledTimes(2);
 });
@@ -130,8 +136,7 @@ test("rechecks the base-game price for an exact title match", async () => {
   expect(initial?.steamMatch).toEqual({
     steamAppId: appId,
     matchedBy: "title",
-    price: 19.99,
-    checkedAt: start,
+    quote: { status: "ok", price: 19.99, checkedAt: start },
   });
 
   const refreshedAt = start + 6 * minute;
@@ -140,8 +145,7 @@ test("rechecks the base-game price for an exact title match", async () => {
   const [refreshed] = await addSteamEditionMatches([baseOffer]);
   expect(refreshed?.steamMatch).toEqual({
     ...initial?.steamMatch,
-    price: 9.99,
-    checkedAt: refreshedAt,
+    quote: { status: "ok", price: 9.99, checkedAt: refreshedAt },
   });
   expect(appdetails).toHaveBeenCalledTimes(2);
   expect(search).toHaveBeenCalledTimes(1);
@@ -173,10 +177,194 @@ test("returns at the budget and lets a hanging Steam read warm the cache", async
   const [warm] = await addSteamEditionMatches([offer]);
   expect(warm?.steamMatch).toMatchObject({
     packageId,
-    price: 4.99,
-    checkedAt: start + 1600,
+    quote: { status: "ok", price: 4.99, checkedAt: start + 1600 },
   });
   expect(appdetails).toHaveBeenCalledTimes(1);
   expect(search).toHaveBeenCalledTimes(2);
   expect(unenriched).toEqual([offer]);
+});
+
+test("base quotes retain the Steam read time across batches and edition reads", async () => {
+  const { appdetails } = mockSteam(() => appDetails(9999));
+  const { addSteamEditionMatches } = await import("../src/edition-match");
+  const { fetchSteamPrices } = await import("../src/steam-discovery");
+  const [matched] = await addSteamEditionMatches([offer]);
+  expect(matched?.steamMatch?.quote).toEqual({
+    status: "ok",
+    price: 99.99,
+    checkedAt: start,
+  });
+
+  vi.setSystemTime(start + 4 * minute);
+  const direct = {
+    ...offer,
+    id: "base-deal",
+    steamAppId: appId,
+    title: "Example Game",
+  };
+  const [enriched] = await addSteamEditionMatches([direct]);
+  const quote = { status: "ok", price: 19.99, checkedAt: start };
+  expect(enriched?.steamQuote).toEqual(quote);
+  expect(await fetchSteamPrices([appId])).toEqual({ [appId]: quote });
+  expect(appdetails).toHaveBeenCalledTimes(1);
+
+  vi.setSystemTime(start + 5 * minute);
+  expect(await fetchSteamPrices([appId])).toEqual({
+    [appId]: { ...quote, checkedAt: start + 5 * minute },
+  });
+  expect(appdetails).toHaveBeenCalledTimes(2);
+});
+
+test("a bulk read preserves valid prices, verified no-price, and unavailable independently", async () => {
+  const fetch = vi.fn(async (input: string) => {
+    const url = new URL(input);
+    if (!url.searchParams.has("filters")) {
+      return Response.json({
+        23456: { success: true, data: { is_free: false } },
+        34567: { success: true, data: { is_free: true } },
+      });
+    }
+    return Response.json({
+      [appId]: { success: true, data: { price_overview: { final: 1999 } } },
+      23456: { success: true, data: [] },
+      34567: { success: true, data: [] },
+      45678: { success: false },
+    });
+  });
+  vi.stubGlobal("fetch", fetch);
+  const { fetchSteamPrices } = await import("../src/steam-discovery");
+  const initial = await fetchSteamPrices([appId, 23456, 34567, 45678]);
+  expect(initial).toEqual({
+    [appId]: { status: "ok", price: 19.99, checkedAt: start },
+    23456: { status: "no-price", checkedAt: start },
+    34567: { status: "ok", price: 0, checkedAt: start },
+    45678: { status: "unavailable", checkedAt: start },
+  });
+
+  vi.setSystemTime(start + minute);
+  expect(await fetchSteamPrices([23456, appId, 34567])).toEqual({
+    [appId]: initial[appId],
+    23456: initial[23456],
+    34567: initial[34567],
+  });
+  expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+test("a provider failure can be retried without a cached unavailable result", async () => {
+  let available = false;
+  const { appdetails } = mockSteam(() =>
+    available ? appDetails(9999) : new Response(null, { status: 503 }),
+  );
+  const { fetchSteamPrices } = await import("../src/steam-discovery");
+  expect(await fetchSteamPrices([appId])).toEqual({
+    [appId]: { status: "unavailable", checkedAt: start },
+  });
+
+  available = true;
+  vi.setSystemTime(start + 100);
+  expect(await fetchSteamPrices([appId])).toEqual({
+    [appId]: { status: "ok", price: 19.99, checkedAt: start + 100 },
+  });
+  expect(appdetails).toHaveBeenCalledTimes(2);
+});
+
+test("enriches ready base quotes within the same budget as slow edition matches", async () => {
+  const { appdetails } = mockSteam(() => appDetails(9999));
+  const steamFetch = globalThis.fetch;
+  vi.stubGlobal("fetch", (input: string) => {
+    if (new URL(input).pathname.endsWith("/storesearch/"))
+      return new Promise(() => undefined);
+    return steamFetch(input);
+  });
+  const { addSteamEditionMatches } = await import("../src/edition-match");
+  const result = addSteamEditionMatches([
+    offer,
+    { ...offer, steamAppId: appId },
+  ]);
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(await result).toEqual([
+    offer,
+    {
+      ...offer,
+      steamAppId: appId,
+      steamQuote: { status: "ok", price: 19.99, checkedAt: start },
+    },
+  ]);
+  expect(appdetails).toHaveBeenCalledTimes(1);
+});
+
+test("retailer checks keep their original time and extra store names are cached for a day", async () => {
+  const fetch = vi.fn(async (input: string) => {
+    const { pathname } = new URL(input);
+    if (pathname.endsWith("/stores"))
+      return Response.json([{ storeID: "90", storeName: "Example Retailer" }]);
+    if (pathname.endsWith("/deals"))
+      return Response.json([
+        {
+          dealID: "base-deal",
+          title: "Example Game",
+          salePrice: "4.99",
+          storeID: "90",
+          steamAppID: appId,
+        },
+      ]);
+    return appDetails(9999);
+  });
+  vi.stubGlobal("fetch", fetch);
+  const { addSteamEditionMatches } = await import("../src/edition-match");
+  const { fetchDealsWithStatus } = await import("../src/steam-discovery");
+  const load = async () =>
+    addSteamEditionMatches((await fetchDealsWithStatus("Example Game")).offers);
+  expect((await load())[0]).toMatchObject({
+    checkedAt: start,
+    storeName: "Example Retailer",
+  });
+  vi.setSystemTime(start + minute);
+  expect((await load())[0]).toMatchObject({
+    checkedAt: start,
+    storeName: "Example Retailer",
+  });
+  vi.setSystemTime(start + 60 * minute);
+  expect((await load())[0]).toMatchObject({
+    checkedAt: start + 60 * minute,
+    storeName: "Example Retailer",
+  });
+  expect(
+    fetch.mock.calls.filter(([url]) => url.endsWith("/stores")),
+  ).toHaveLength(1);
+});
+
+test("a package retry preserves the mapping and distinguishes a removed Steam price", async () => {
+  let packageExists = true;
+  const { search, appdetails } = mockSteam(() =>
+    packageExists
+      ? appDetails(9999)
+      : Response.json({
+          [appId]: {
+            success: true,
+            data: { price_overview: { currency: "USD", final: 1999 } },
+          },
+        }),
+  );
+  const { addSteamEditionMatches } = await import("../src/edition-match");
+  const { fetchSteamPrices } = await import("../src/steam-discovery");
+
+  const [first] = await addSteamEditionMatches([offer]);
+  expect(first?.steamMatch?.quote).toEqual({
+    status: "ok",
+    price: 99.99,
+    checkedAt: start,
+  });
+  vi.setSystemTime(start + 6 * minute);
+  packageExists = false;
+  const quote = { status: "no-price", checkedAt: start + 6 * minute };
+  expect(await fetchSteamPrices([appId], packageId)).toEqual({
+    [appId]: quote,
+  });
+  expect((await addSteamEditionMatches([offer]))[0]?.steamMatch).toEqual({
+    ...first?.steamMatch,
+    quote,
+  });
+  expect(search).toHaveBeenCalledTimes(2);
+  expect(appdetails).toHaveBeenCalledTimes(2);
 });

@@ -161,6 +161,8 @@ export const DealItemSchema = z.object({
   thumb: z.string(),
   source: z.enum(["cheapshark", "steam", "catalog"]).optional(),
   storeId: z.string().optional(),
+  storeName: z.string().min(1).optional(),
+  checkedAt: z.number().int().nonnegative().optional(),
   url: z.url().optional(),
   steamRedeemable: z.boolean().optional(),
 });

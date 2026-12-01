@@ -30,8 +30,23 @@ export const price = (value: number | null | undefined) =>
 export const headerArt = (appId: number) => `/api/art/${appId}/header`;
 /** Wide card art (616×353 where Steam has it, else the header). */
 export const wideArt = (appId: number) => `/api/art/${appId}/wide`;
-export const storeName = (storeId: string | null | undefined) =>
-  (storeId ? storeNames[storeId] : undefined) ?? "partner store";
+export function storeName(
+  storeId: string | null | undefined,
+  listedName?: string,
+  url?: string,
+) {
+  const name = (storeId ? storeNames[storeId] : undefined) ?? listedName;
+  if (name) return name;
+  if (url) {
+    try {
+      const domain = new URL(url).hostname.replace(/^www\./u, "");
+      if (domain) return domain;
+    } catch {
+      // Without a valid host there is no more specific seller label.
+    }
+  }
+  return "partner store";
+}
 export const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
 
@@ -435,6 +450,7 @@ export function TrackActions({
   store,
   saved,
   offer,
+  wishlistBaseTitle,
 }: {
   steamAppId: number;
   title: string;
@@ -445,6 +461,7 @@ export function TrackActions({
   saved?: boolean;
   /** Verified offer context, retained in the wishlist follow-up. */
   offer?: TrackingOffer;
+  wishlistBaseTitle?: string;
 }) {
   const { save, items, isLoading } = useBacklog();
   const [error, setError] = useState("");
@@ -456,7 +473,14 @@ export function TrackActions({
     setError("");
     try {
       // Ownership alone says nothing about what was paid; the prompt asks.
-      await save({ steamAppId, title, isOwned }, { claim: true });
+      await save(
+        {
+          steamAppId,
+          title: isOwned ? title : (wishlistBaseTitle ?? title),
+          isOwned,
+        },
+        { claim: true },
+      );
       setJustAdded(isOwned ? "owned" : "wishlist");
     } catch {
       setError("Couldn’t save. Please try again.");
@@ -480,9 +504,14 @@ export function TrackActions({
             <button
               className="action secondary compact"
               disabled={pending || isLoading}
+              aria-label={
+                wishlistBaseTitle
+                  ? `+ Wishlist base game ${wishlistBaseTitle}`
+                  : undefined
+              }
               onClick={() => void track(false)}
             >
-              + Wishlist
+              {wishlistBaseTitle ? "+ Wishlist base game" : "+ Wishlist"}
             </button>
           )}
           <button
@@ -497,11 +526,11 @@ export function TrackActions({
       {justAdded === "wishlist" && (
         <TargetPrompt
           steamAppId={steamAppId}
-          title={title}
-          bestPrice={price}
+          title={wishlistBaseTitle ?? title}
+          bestPrice={wishlistBaseTitle ? undefined : price}
           priceLabel={saved ? "Saved price" : "Best now"}
           saved={saved}
-          offer={offer}
+          offer={wishlistBaseTitle ? undefined : offer}
         />
       )}
       {justAdded === "owned" && (

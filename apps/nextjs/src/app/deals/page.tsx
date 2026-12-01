@@ -2,13 +2,13 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useQueries } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 
+import type { SteamQuote } from "@acme/validators";
 import { cn } from "@acme/ui";
 import { SearchDealsInputSchema, storeNames } from "@acme/validators";
 
-import type { DealPlacement } from "~/components/deal-cards";
-import type { SteamQuote } from "~/components/deal-comparison";
+import type { ComparedDeal, DealPlacement } from "~/components/deal-cards";
 import { AddGameButton } from "~/components/add-game";
 import { useBacklog } from "~/components/backlog-provider";
 import {
@@ -19,8 +19,12 @@ import {
   rankDeals,
 } from "~/components/deal-cards";
 import {
+  attachedSteamQuote,
+  checkedAgo,
   dealComparison,
   hasSteamComparison,
+  isSavedDeal,
+  steamIdentity,
   steamQuoteMaxAge,
 } from "~/components/deal-comparison";
 import { EmptyArt } from "~/components/empty-art";
@@ -135,6 +139,11 @@ function WishlistOnSale() {
         <ul>
           {live.map(({ item, prices, state, alert }) => {
             const offer = bestOffer(prices);
+            const delta = steamDelta(prices, state);
+            const reason = targetGap(item, prices, state, alert)
+              ?.replace("under your target, worth buying", "under target")
+              .replace("At your target, worth buying", "At target");
+
             return (
               <li key={item.steamAppId}>
                 <GameArt appId={item.steamAppId} title={item.title} />
@@ -146,12 +155,8 @@ function WishlistOnSale() {
                     {item.title}
                   </Link>
                   <p className="strip-meta">
-                    {[
-                      targetGap(item, prices, state, alert),
-                      steamDelta(prices, state),
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
+                    {reason ??
+                      (delta === "Steam matches the best price" ? null : delta)}
                   </p>
                 </div>
                 {offer && (
@@ -214,6 +219,7 @@ const closeOnEscape = (event: React.KeyboardEvent<HTMLDetailsElement>) => {
 export default function DealsPage() {
   usePickerMenus();
   const trpc = useTRPC();
+  const queryClient = useQueryClient();
   const { items, isLoading } = useBacklog();
   const connection = usePriceConnection();
   const [now, setNow] = useState(() => Date.now());
@@ -235,7 +241,6 @@ export default function DealsPage() {
       items.filter((item) => item.isOwned).map((item) => item.steamAppId),
     );
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (!isLoading && hiddenOwned === null) setHiddenOwned(ownedNow());
   });
   const [search, setSearch] = useState("");
@@ -291,8 +296,9 @@ export default function DealsPage() {
         : {
             ...offer,
             lastCheckedAt:
-              (offer.source === "catalog" ? page.data?.snapshotAt : null) ??
-              page.dataUpdatedAt,
+              (offer.source === "catalog"
+                ? page.data?.snapshotAt
+                : offer.checkedAt) ?? page.dataUpdatedAt,
           },
     ),
   );
@@ -344,63 +350,125 @@ export default function DealsPage() {
     filters.steamOnly ||
     filters.minDiscount > 0;
   const candidates = groupDeals(filtered);
-  // Check the full candidate pool before cutting it down to the display size.
-  const steamIds = candidates.flatMap(({ deal }) =>
-    deal.steamAppId != null &&
-    deal.storeId !== "1" &&
-    !deal.steamMatch &&
-    deal.source !== "catalog"
-      ? [deal.steamAppId]
-      : [],
+  // Only request quotes the server could not finish within its reveal budget.
+  const missed = new Map(
+    candidates.flatMap(({ deal }) => {
+      const identity = steamIdentity(deal);
+      return identity &&
+        deal.storeId !== "1" &&
+        !isSavedDeal(deal) &&
+        !attachedSteamQuote(deal)
+        ? [[identity.key, identity] as const]
+        : [];
+    }),
   );
-  const steamBatches = Array.from(
-    { length: Math.ceil(steamIds.length / 60) },
-    (_, index) =>
-      steamIds.slice(index * 60, (index + 1) * 60).sort((a, b) => a - b),
-  );
+  const baseIds = [...missed.values()]
+    .filter(({ packageId }) => packageId == null)
+    .map(({ appId }) => appId)
+    .sort((a, b) => a - b);
+  const steamBatches = [
+    ...Array.from({ length: Math.ceil(baseIds.length / 60) }, (_, index) => ({
+      steamAppIds: baseIds.slice(index * 60, (index + 1) * 60),
+      packageId: undefined,
+    })),
+    ...[...missed.values()].flatMap(({ appId, packageId }) =>
+      packageId == null ? [] : [{ steamAppIds: [appId], packageId }],
+    ),
+  ];
   const steamChecks = useQueries({
-    queries: steamBatches.map((steamAppIds) =>
-      trpc.backlog.getSteamPrices.queryOptions(
-        { steamAppIds },
-        {
-          retry: false,
-          staleTime: steamQuoteMaxAge,
-          ...priceRefetchOptions,
-        },
-      ),
+    queries: steamBatches.map((input) =>
+      trpc.backlog.getSteamPrices.queryOptions(input, {
+        retry: false,
+        staleTime: steamQuoteMaxAge,
+        ...priceRefetchOptions,
+      }),
     ),
   });
-  const steamPrices = new Map<number, SteamQuote>();
-  const steamRequests = new Map<
-    number,
-    { checking: boolean; retry?: () => void }
-  >();
+  const lateQuotes = new Map<string, SteamQuote>();
+  const lateUnavailable = new Set<string>();
   steamChecks.forEach((check, index) => {
-    const prices = check.data;
-    const invalidated = !hasFreshPrices(check, connection);
-    const request = {
-      checking: connection.online && check.fetchStatus === "fetching",
-      retry:
-        connection.online && check.isError
-          ? () => void check.refetch()
-          : undefined,
-    };
-    for (const id of steamBatches[index] ?? []) {
-      steamRequests.set(id, request);
-      const price = prices?.[id];
-      if (price !== undefined)
-        steamPrices.set(id, {
-          price,
-          checkedAt: check.dataUpdatedAt,
-          invalidated,
-        });
+    const batch = steamBatches[index];
+    if (!batch) return;
+    for (const id of batch.steamAppIds) {
+      const key =
+        batch.packageId == null ? `app-${id}` : `sub-${batch.packageId}`;
+      const quote = check.data?.[id];
+      if (quote && !check.isError) lateQuotes.set(key, quote);
+      else if (check.isError || (check.isSuccess && !quote))
+        lateUnavailable.add(key);
     }
   });
 
-  const comparedDeals = candidates.map((group) => ({
-    ...group,
-    comparison: dealComparison(group.deal, steamPrices, now),
-  }));
+  const [retries, setRetries] = useState<{
+    filters: Filters;
+    quotes: Record<string, SteamQuote | "checking" | "unavailable">;
+  }>();
+  const retryQuotes = retries?.filters === filters ? retries.quotes : {};
+  function retrySteam({
+    appId,
+    packageId,
+    key,
+  }: NonNullable<ReturnType<typeof steamIdentity>>) {
+    function update(quote: SteamQuote | "checking" | "unavailable") {
+      setRetries((current) =>
+        quote !== "checking" && current?.filters !== filters
+          ? current
+          : {
+              filters,
+              quotes: {
+                ...(current?.filters === filters ? current.quotes : {}),
+                [key]: quote,
+              },
+            },
+      );
+    }
+    update("checking");
+    void queryClient
+      .fetchQuery(
+        trpc.backlog.getSteamPrices.queryOptions(
+          { steamAppIds: [appId], packageId },
+          { retry: false, staleTime: 0 },
+        ),
+      )
+      .then(
+        (prices) => update(prices[appId] ?? "unavailable"),
+        () => update("unavailable"),
+      );
+  }
+
+  const comparedDeals = candidates.map(
+    (group): ComparedDeal & { quote?: SteamQuote } => {
+      const identity = steamIdentity(group.deal);
+      const retry = identity ? retryQuotes[identity.key] : undefined;
+      const automatic =
+        attachedSteamQuote(group.deal) ??
+        (identity ? lateQuotes.get(identity.key) : undefined);
+      const quote =
+        typeof retry === "object" &&
+        (!automatic || retry.checkedAt >= automatic.checkedAt)
+          ? retry
+          : automatic;
+      const comparison = dealComparison(group.deal, quote, now);
+      const status = isSavedDeal(group.deal)
+        ? null
+        : typeof retry === "string"
+          ? retry
+          : identity && lateUnavailable.has(identity.key) && !quote
+            ? "unavailable"
+            : null;
+      return {
+        ...group,
+        comparison: status
+          ? { kind: status, winner: comparison.winner }
+          : comparison,
+        quote,
+        retrySteam:
+          identity && connection.online
+            ? () => retrySteam(identity)
+            : undefined,
+      };
+    },
+  );
   const comparing = steamChecks.some((check) => check.isFetching);
   const resultsReady =
     ready && !deals.isPending && !isLoading && candidates.length > 0;
@@ -410,11 +478,29 @@ export default function DealsPage() {
     const timer = window.setTimeout(() => setGraceExpiredFor(filters), 1500);
     return () => window.clearTimeout(timer);
   }, [resultsReady, comparing, filters]);
+  const [interactedFor, setInteractedFor] = useState<Filters>();
+  useEffect(() => {
+    const interact = () => setInteractedFor(filters);
+    const events = ["scroll", "pointerdown", "keydown"] as const;
+    for (const event of events)
+      window.addEventListener(event, interact, {
+        capture: true,
+        passive: true,
+        once: true,
+      });
+    return () => {
+      for (const event of events)
+        window.removeEventListener(event, interact, true);
+    };
+  }, [filters]);
   const [reveal, setReveal] = useState<{
     filters: Filters;
     placements: DealPlacement[];
+    latePending: boolean;
+    rowMoves: number;
   }>();
-  const previous = reveal?.filters === filters ? reveal.placements : [];
+  const current = reveal?.filters === filters ? reveal : undefined;
+  const previous = current?.placements ?? [];
   const awaitingSteam =
     resultsReady &&
     !previous.length &&
@@ -436,12 +522,41 @@ export default function DealsPage() {
   const newGroups = ranked
     .filter(({ key }) => !visibleKeys.has(key))
     .slice(0, room);
-  const placements = newGroups.length
+  let placements = newGroups.length
     ? placeDeals(newGroups, bestDeals, previous)
     : previous;
-  // Keep the first visible order and card sizes when Steam settles or expires.
-  if (resultsReady && !awaitingSteam && placements !== previous)
-    setReveal({ filters, placements });
+  const lateSettled = current?.latePending && !comparing;
+  let rowMoves = current?.rowMoves ?? 0;
+  if (bestDeals && lateSettled && interactedFor !== filters) {
+    const rowKeys = new Set(
+      placements.filter(({ slot }) => slot === "row").map(({ key }) => key),
+    );
+    const sortedRows = ranked.filter(({ key }) => rowKeys.has(key));
+    let row = 0;
+    const next = placements.map((placement) => {
+      const rankedRow =
+        placement.slot === "row" && byKey.has(placement.key)
+          ? sortedRows[row++]
+          : undefined;
+      return rankedRow ? { ...placement, key: rankedRow.key } : placement;
+    });
+    if (next.some(({ key }, index) => key !== placements[index]?.key)) {
+      placements = next;
+      rowMoves++;
+    }
+  }
+  // The first reveal fixes the billboard and cards. Only the ledger can move.
+  if (
+    resultsReady &&
+    !awaitingSteam &&
+    (placements !== previous || lateSettled)
+  )
+    setReveal({
+      filters,
+      placements,
+      latePending: current ? current.latePending && !lateSettled : comparing,
+      rowMoves,
+    });
 
   const groups = placements.flatMap(({ key, slot }) => {
     const group = byKey.get(key);
@@ -475,29 +590,55 @@ export default function DealsPage() {
     !filters.hideOwned;
   const reset = () => change({ ...defaults, query: filters.query });
   const cached = Boolean(deals.data) && !deals.live;
+  const ties = groups.filter(
+    ({ comparison }) => comparison.kind === "same",
+  ).length;
+  const steamCheaper = compared - beatSteam - ties;
   const showRadar =
-    !offline && !cached && !deals.isError && !awaitingSteam && compared > 0;
+    !offline &&
+    !cached &&
+    !deals.isError &&
+    !awaitingSteam &&
+    beatSteam + ties > 0;
   const reserveRadar =
     !offline &&
     !cached &&
     !deals.isError &&
-    (deals.isPending || (comparing && candidates.length > 0));
+    (deals.isPending || awaitingSteam || comparing);
+  const upstreamTimes = groups.flatMap(({ deal, quote }) =>
+    isSavedDeal(deal)
+      ? []
+      : [deal.checkedAt, quote?.checkedAt].filter((time) => time != null),
+  );
+  const checkedAt = upstreamTimes.length
+    ? Math.min(...upstreamTimes)
+    : undefined;
   return (
     <main className="page-shell deals-page">
       <PageHeading
         title="Deals"
         stat={
-          !showRadar ? null : beatSteam === 0 ? (
-            "No store deals beat Steam"
-          ) : compared === 1 ? (
+          groups.length && !offline && !cached && !deals.isError ? (
             <>
-              <strong>1</strong> store deal beats Steam
+              <span className="deals-stat-wide">
+                {beatSteam === 0 ? (
+                  "No store deals beat Steam"
+                ) : compared === 1 ? (
+                  <>
+                    <strong>1</strong> store deal beats Steam
+                  </>
+                ) : (
+                  <>
+                    <strong>{beatSteam}</strong> of {compared} store deals beat
+                    Steam
+                  </>
+                )}
+              </span>
+              <span className="deals-stat-coverage">
+                {beatSteam} beat Steam · {compared} of {groups.length} compared
+              </span>
             </>
-          ) : (
-            <>
-              <strong>{beatSteam}</strong> of {compared} store deals beat Steam
-            </>
-          )
+          ) : null
         }
         visual={
           showRadar ? (
@@ -505,6 +646,8 @@ export default function DealsPage() {
               groups={groups}
               beatSteam={beatSteam}
               steamSales={steamSales}
+              ties={ties}
+              steamCheaper={steamCheaper}
               cantCompare={groups.length - compared - steamSales}
               biggest={biggest}
             />
@@ -513,8 +656,7 @@ export default function DealsPage() {
           ) : undefined
         }
       >
-        Compare prices across {Object.keys(storeNames).length} PC stores, not
-        just Steam.
+        Compare PC game prices across Steam and other stores.
       </PageHeading>
       <section
         data-reveal
@@ -745,7 +887,9 @@ export default function DealsPage() {
                 groups.length === 0 && "invisible",
               )}
             >
-              Prices in USD
+              {checkedAt == null
+                ? "Prices in USD"
+                : `Prices ${checkedAgo(checkedAt, now)} · USD`}
             </p>
           </div>
           <div className="deal-sort flex flex-wrap items-center gap-3">
@@ -842,7 +986,7 @@ export default function DealsPage() {
           <DealCards
             groups={groups}
             now={now}
-            steamRequests={steamRequests}
+            rowMoves={rowMoves}
             biggest={biggest}
             steamOnlyAction={
               !filters.steamOnly && !offline && !cached && steamRedeemable > 0

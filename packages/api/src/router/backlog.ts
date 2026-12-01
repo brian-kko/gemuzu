@@ -18,8 +18,9 @@ import {
   PriceHistoryOutputSchema,
   priceHistorySteps,
   SearchDealsInputSchema,
+  SteamDealMatchSchema,
   SteamFeedInputSchema,
-  SteamMatchSchema,
+  SteamQuoteSchema,
   summarizePatch,
   UpsertBacklogItemSchema,
 } from "@acme/validators";
@@ -91,7 +92,10 @@ export const backlogRouter = {
     .output(
       z.object({
         offers: z.array(
-          DealItemSchema.extend({ steamMatch: SteamMatchSchema.optional() }),
+          DealItemSchema.extend({
+            steamMatch: SteamDealMatchSchema.optional(),
+            steamQuote: SteamQuoteSchema.optional(),
+          }),
         ),
         /** False when stores were unreachable; offers are then saved ones. */
         live: z.boolean(),
@@ -157,13 +161,19 @@ export const backlogRouter = {
 
   getSteamPrices: publicProcedure
     .input(
-      z.object({
-        steamAppIds: z
-          .array(z.number().int().positive().max(2147483647))
-          .max(60),
-      }),
+      z
+        .object({
+          steamAppIds: z
+            .array(z.number().int().positive().max(2147483647))
+            .max(60),
+          packageId: z.number().int().positive().optional(),
+        })
+        .refine(
+          ({ steamAppIds, packageId }) =>
+            packageId == null || steamAppIds.length === 1,
+        ),
     )
-    .query(({ input }) => fetchSteamPrices(input.steamAppIds)),
+    .query(({ input }) => fetchSteamPrices(input.steamAppIds, input.packageId)),
 
   getGamePrices: publicProcedure
     .input(

@@ -1,5 +1,31 @@
 import { z } from "zod/v4";
 
+const checkedAt = z.number().int().nonnegative();
+export const SteamQuoteSchema = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("ok"),
+    price: z.number().nonnegative(),
+    checkedAt,
+  }),
+  z.object({ status: z.literal("no-price"), checkedAt }),
+  z.object({ status: z.literal("unavailable"), checkedAt }),
+]);
+export type SteamQuote = z.infer<typeof SteamQuoteSchema>;
+
+const dealMatch = z.object({
+  steamAppId: z.number().int().positive().max(2147483647),
+  quote: SteamQuoteSchema.optional(),
+});
+export const SteamDealMatchSchema = z.discriminatedUnion("matchedBy", [
+  dealMatch.extend({ matchedBy: z.literal("title") }),
+  dealMatch.extend({
+    matchedBy: z.literal("edition-package"),
+    packageId: z.number().int().positive(),
+    baseTitle: z.string().min(1),
+  }),
+]);
+export type SteamDealMatch = z.infer<typeof SteamDealMatchSchema>;
+
 export const SteamMatchSchema = z.object({
   steamAppId: z.number().int().positive().max(2147483647),
   packageId: z.number().int().positive().optional(),

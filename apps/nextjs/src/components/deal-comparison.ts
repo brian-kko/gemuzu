@@ -1,17 +1,34 @@
 import type { RouterOutputs } from "@acme/api";
-import { compareToSteam, isSteamMatchFresh, toCents } from "@acme/validators";
+import type { SteamQuote } from "@acme/validators";
+import {
+  compareToSteam,
+  isRiotGame,
+  PRICE_CACHE_TTL_MS,
+  toCents,
+} from "@acme/validators";
 
 export type Deal = RouterOutputs["backlog"]["searchDeals"]["offers"][number] & {
   lastCheckedAt?: string | number;
 };
 
-export interface SteamQuote {
-  price: number;
-  checkedAt: number;
-  invalidated: boolean;
+export const steamQuoteMaxAge = PRICE_CACHE_TTL_MS;
+
+export function steamIdentity(deal: Deal) {
+  const appId = deal.steamMatch?.steamAppId ?? deal.steamAppId;
+  if (appId == null || isRiotGame(appId)) return;
+  const packageId =
+    deal.steamMatch?.matchedBy === "edition-package"
+      ? deal.steamMatch.packageId
+      : undefined;
+  return {
+    appId,
+    packageId,
+    key: packageId == null ? `app-${appId}` : `sub-${packageId}`,
+  };
 }
 
-export const steamQuoteMaxAge = 5 * 60_000;
+export const attachedSteamQuote = (deal: Deal) =>
+  deal.steamMatch ? deal.steamMatch.quote : deal.steamQuote;
 
 export const isSavedDeal = (deal: Deal) =>
   deal.source === "catalog" || deal.lastCheckedAt !== undefined;
@@ -36,11 +53,11 @@ interface Baseline {
 }
 
 export type DealComparison = { winner: Destination } & (
-  | { kind: "none" }
+  | { kind: "none" | "checking" | "no-price" | "unavailable" }
   | { kind: "steam-offer"; steamCents: number }
   | (Baseline &
       (
-        | { kind: "stale"; checkedAt?: number }
+        | { kind: "stale"; checkedAt?: number; storeCheck: boolean }
         | { kind: "cheaper"; savingCents: number }
         | { kind: "same" }
         | { kind: "steam-cheaper"; extraCents: number }
@@ -49,7 +66,7 @@ export type DealComparison = { winner: Destination } & (
 
 export function dealComparison(
   deal: Deal,
-  steamPrices: ReadonlyMap<number, SteamQuote>,
+  quote: SteamQuote | undefined,
   now: number,
 ): DealComparison {
   const offer = {
@@ -61,34 +78,24 @@ export function dealComparison(
   if (deal.storeId === "1")
     return { kind: "steam-offer", steamCents: offer.cents, winner: offer };
 
-  // Use the package quote to preserve the edition being compared.
   const match = deal.steamMatch;
-  const direct =
-    deal.steamAppId == null ? undefined : steamPrices.get(deal.steamAppId);
-  const quote = match ?? direct;
-  const appId = match?.steamAppId ?? deal.steamAppId;
-  if (!quote || appId == null) return { kind: "none", winner: offer };
+  const identity = steamIdentity(deal);
+  if (!identity) return { kind: "none", winner: offer };
+  if (!quote) return { kind: "checking", winner: offer };
+  if (quote.status !== "ok") return { kind: quote.status, winner: offer };
 
   const baseline = {
     steamCents: toCents(quote.price),
-    edition: Boolean(match),
+    edition: match?.matchedBy === "edition-package",
     titleMatch: match?.matchedBy === "title",
   };
-  const fresh = match
-    ? isSteamMatchFresh(match, now)
-    : direct &&
-      !direct.invalidated &&
-      now - direct.checkedAt <= steamQuoteMaxAge;
-  if (!fresh)
-    return {
-      ...baseline,
-      kind: "stale",
-      checkedAt: quote.checkedAt,
-      winner: offer,
-    };
+  const storeCheck = deal.checkedAt == null || deal.checkedAt < quote.checkedAt;
+  const checkedAt = storeCheck ? deal.checkedAt : quote.checkedAt;
+  if (checkedAt == null || now - checkedAt >= steamQuoteMaxAge)
+    return { ...baseline, kind: "stale", checkedAt, storeCheck, winner: offer };
 
   const comparison = compareToSteam(deal.cheapestPrice, quote.price);
-  if (!comparison) return { kind: "none", winner: offer };
+  if (!comparison) return { kind: "unavailable", winner: offer };
   return {
     ...baseline,
     ...comparison,
@@ -96,9 +103,9 @@ export function dealComparison(
       comparison.kind === "steam-cheaper"
         ? {
             url:
-              match?.packageId == null
-                ? steamAppUrl(appId)
-                : `https://store.steampowered.com/sub/${match.packageId}/`,
+              identity.packageId == null
+                ? steamAppUrl(identity.appId)
+                : `https://store.steampowered.com/sub/${identity.packageId}/`,
             storeId: "1",
             cents: baseline.steamCents,
           }

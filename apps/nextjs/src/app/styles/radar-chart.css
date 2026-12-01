@@ -119,21 +119,21 @@
   .price-radar-sector {
     position: absolute;
     top: calc(50% + var(--sector-y));
-    width: 76px;
+    width: 66px;
     color: var(--muted-foreground);
-    font-size: 11px;
-    line-height: 13px;
+    font-size: 12px;
+    line-height: 14px;
     overflow-wrap: anywhere;
     transform: translateY(-50%);
   }
 
   .price-radar-sector[data-side="left"] {
-    right: calc(50% + 106px);
+    right: calc(50% + 118px);
     text-align: right;
   }
 
   .price-radar-sector[data-side="right"] {
-    left: calc(50% + 106px);
+    left: calc(50% + 118px);
   }
 
   .price-radar-scale {

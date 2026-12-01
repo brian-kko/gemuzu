@@ -6,7 +6,9 @@ import {
   isSteamMatchFresh,
   normalizeEditionTitle,
   normalizeSteamPackageTitle,
+  SteamDealMatchSchema,
   SteamMatchSchema,
+  SteamQuoteSchema,
 } from "../edition-match";
 
 describe("normalizeEditionTitle", () => {
@@ -169,5 +171,47 @@ describe("isSteamMatchFresh", () => {
     );
     expect(isSteamMatchFresh({}, now)).toBe(false);
     expect(isSteamMatchFresh(undefined, now)).toBe(false);
+  });
+});
+
+describe("SteamQuoteSchema", () => {
+  it.each([
+    { status: "ok", price: 0, checkedAt: 1234 },
+    { status: "no-price", checkedAt: 1234 },
+    { status: "unavailable", checkedAt: 1234 },
+  ])("keeps the upstream check time for $status", (quote) => {
+    expect(SteamQuoteSchema.parse(quote)).toEqual(quote);
+  });
+
+  it("requires a read time and a price for successful quotes", () => {
+    expect(
+      SteamQuoteSchema.safeParse({ status: "ok", price: 10 }).success,
+    ).toBe(false);
+    expect(
+      SteamQuoteSchema.safeParse({ status: "ok", checkedAt: 1234 }).success,
+    ).toBe(false);
+  });
+});
+
+describe("SteamDealMatchSchema", () => {
+  it("requires the base title for package matches before or after the price arrives", () => {
+    const mapping = {
+      matchedBy: "edition-package",
+      steamAppId: 730,
+      packageId: 432906,
+    };
+    expect(SteamDealMatchSchema.safeParse(mapping).success).toBe(false);
+    expect(
+      SteamDealMatchSchema.parse({ ...mapping, baseTitle: "Base game" }),
+    ).toEqual({
+      ...mapping,
+      baseTitle: "Base game",
+    });
+    const match = {
+      ...mapping,
+      baseTitle: "Base game",
+      quote: { status: "unavailable", checkedAt: 1234 },
+    };
+    expect(SteamDealMatchSchema.parse(match)).toEqual(match);
   });
 });
