@@ -161,10 +161,13 @@
   }
 
   .price-radar-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 10px;
     color: var(--muted-foreground);
   }
 
-  .price-radar-legend span {
+  .price-radar-legend li {
     white-space: nowrap;
   }
 

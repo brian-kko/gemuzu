@@ -240,10 +240,13 @@ export function PriceRadar({
           ))}{" "}
           below Steam
         </div>
-        <p className="price-radar-legend">
-          <span>● beats Steam</span> · <span>○ matched by title</span> ·{" "}
-          <span>◎ biggest saving</span> · <span>• same as Steam</span>
-        </p>
+        {/* A wrapping list, so no separator dangles at a line end. */}
+        <ul className="price-radar-legend">
+          <li>● beats Steam</li>
+          <li>○ matched by title</li>
+          <li>◎ biggest saving</li>
+          <li>• same as Steam</li>
+        </ul>
       </div>
       <figcaption className="price-radar-caption">
         <span>
