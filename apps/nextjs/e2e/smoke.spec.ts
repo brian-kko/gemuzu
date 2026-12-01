@@ -283,6 +283,10 @@ const deadlockPatchPost = [
   "[/list]",
 ].join("");
 const browserErrors = new WeakMap<Page, string[]>();
+const wishlistHistoryFixtures = new WeakMap<
+  Page,
+  { ago: number; price: number; storeId: string }[]
+>();
 
 // Browser integration uses the actual tRPC serialization protocol with deterministic
 // upstream results, so tests do not depend on credentials, PostgreSQL, or live sales.
@@ -489,7 +493,7 @@ test.beforeEach(async ({ page }) => {
         .query(({ input }) => {
           const date = (ago: number) =>
             new Date(Date.now() - ago * 86_400_000).toISOString();
-          const observations = [
+          const observations = wishlistHistoryFixtures.get(page) ?? [
             { ago: 4, price: 34.99, storeId: "1" },
             { ago: 3, price: 29.99, storeId: "7" },
             { ago: 1, price: 24.99, storeId: "7" },
@@ -2780,7 +2784,7 @@ test("Wishlist draws observed steps, breaks gaps, and ends a drop with a down ar
   await page.goto("/wishlist");
   const chart = page.getByRole("group", { name: "Wishlist price history" });
   await expect(chart).toContainText("Helldivers 2 · at your price");
-  await expect(chart.getByRole("button", { name: "90 days" })).toHaveAttribute(
+  await expect(chart.getByRole("button", { name: "30 days" })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
@@ -2789,9 +2793,13 @@ test("Wishlist draws observed steps, breaks gaps, and ends a drop with a down ar
     /^M [\d.]+ [\d.]+ H [\d.]+ V [\d.]+ M [\d.]+ [\d.]+ H [\d.]+ V [\d.]+$/,
   );
   await expect(chart.getByText("No data", { exact: true })).toBeVisible();
-  await expect(chart.locator(".price-chart-gap title").last()).toHaveText(
+  await expect(chart.locator(".price-chart-gap")).toHaveCount(1);
+  await expect(chart.locator(".price-chart-gap title")).toHaveText(
     /^No data · \w+ \d+$/,
   );
+  await expect(
+    chart.locator(".price-chart-axis").getByText(/^Since /),
+  ).toHaveCount(1);
   await expect(chart.locator(".price-chart-arrow")).toHaveAttribute(
     "data-direction",
     "down",
@@ -2809,6 +2817,140 @@ test("Wishlist draws observed steps, breaks gaps, and ends a drop with a down ar
   await year.click();
   await page.reload();
   await expect(year).toHaveAttribute("aria-pressed", "true");
+});
+
+async function seedWishlistWatch(page: Page, targetPrice: number) {
+  await page.addInitScript((target) => {
+    localStorage.setItem(
+      "backlog-guest-v1",
+      JSON.stringify({
+        version: 1,
+        exportedAt: "2026-10-22T12:00:00.000Z",
+        items: [
+          {
+            steamAppId: 553850,
+            title: "Helldivers 2",
+            isOwned: false,
+            targetPrice: target,
+          },
+        ],
+      }),
+    );
+  }, targetPrice);
+}
+
+for (const target of [19.5, 19.99, 25]) {
+  test(`Wishlist chart target $${target} clears today's arrow and focus ring`, async ({
+    page,
+  }) => {
+    await seedWishlistWatch(page, target);
+    await page.goto("/wishlist");
+    const chart = page.getByRole("group", { name: "Wishlist price history" });
+    const label = chart.locator(".price-chart-target text");
+    const today = chart.locator(".price-chart-today");
+    await expect(label).toBeVisible();
+    await today.focus();
+    await expect(today.locator(".price-chart-focus")).toHaveCSS("opacity", "1");
+
+    for (const width of [390, 840, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect
+        .poll(
+          () =>
+            chart.evaluate((element) => {
+              const plot =
+                element.querySelector<SVGSVGElement>(".price-chart-plot");
+              const label = element.querySelector<SVGTextElement>(
+                ".price-chart-target text",
+              );
+              const line = element.querySelector(".price-chart-target path");
+              const arrow = element.querySelector(".price-chart-arrow");
+              const focus = element.querySelector<SVGCircleElement>(
+                ".price-chart-today .price-chart-focus",
+              );
+              if (!plot || !label || !line || !arrow || !focus) return false;
+              const lineY = Number(line.getAttribute("d")?.split(" ")[2]);
+              const nearToday = Math.abs(focus.cy.baseVal.value - lineY) <= 14;
+              const { right } = label.getBoundingClientRect();
+              return (
+                Math.abs(plot.viewBox.baseVal.width - plot.clientWidth) < 1 &&
+                label.y.baseVal.getItem(0).value > lineY === nearToday &&
+                right <=
+                  Math.min(
+                    arrow.getBoundingClientRect().left,
+                    focus.getBoundingClientRect().left - 1,
+                  ) -
+                    12
+              );
+            }),
+          { message: `Target clearance at ${width}px` },
+        )
+        .toBe(true);
+    }
+  });
+}
+
+test("Wishlist lists two non-adjacent observations without drawing a line", async ({
+  page,
+}) => {
+  await seedWishlistWatch(page, 25);
+  wishlistHistoryFixtures.set(page, [
+    { ago: 45, price: 34.99, storeId: "1" },
+    { ago: 3, price: 32.99, storeId: "1" },
+  ]);
+  await page.goto("/wishlist");
+  const chart = page.getByRole("group", { name: "Wishlist price history" });
+  const quarter = chart.getByRole("button", { name: "90 days" });
+  await expect(quarter).toHaveAttribute("aria-pressed", "true");
+  await expect(quarter).toBeEnabled();
+  await expect(chart.getByRole("button", { name: "365 days" })).toBeDisabled();
+  await chart.getByRole("button", { name: "30 days" }).press("Enter");
+  const observations = chart.getByRole("list", {
+    name: "Recent price observations",
+  });
+  await expect(observations.getByRole("listitem")).toHaveText([
+    /^\w+ \d+ \$32\.99$/,
+    /^→ \w+ \d+ \$19\.99 · Steam$/,
+  ]);
+  await expect(chart.getByRole("status")).toHaveText(
+    /^Tracking since \w+ \d+$/,
+  );
+  await expect(
+    chart.locator(".price-chart-line, .price-chart-arrow"),
+  ).toHaveCount(0);
+});
+
+test("Wishlist can return to a drawable period by keyboard after a sparse selection and reload", async ({
+  page,
+}) => {
+  await seedWishlistWatch(page, 25);
+  wishlistHistoryFixtures.set(page, [
+    { ago: 46, price: 32.99, storeId: "1" },
+    { ago: 45, price: 26.76, storeId: "1" },
+  ]);
+  await page.goto("/wishlist");
+  const chart = page.getByRole("group", { name: "Wishlist price history" });
+  const month = chart.getByRole("button", { name: "30 days" });
+  const quarter = chart.getByRole("button", { name: "90 days" });
+  const line = chart.locator(".price-chart-line");
+  await expect(quarter).toHaveAttribute("aria-pressed", "true");
+  await expect(line).toBeVisible();
+  await expect(
+    chart.locator(".price-chart-today .price-chart-mark"),
+  ).toBeVisible();
+  await expect(chart.locator(".price-chart-arrow")).toHaveCount(0);
+
+  for (const reload of [false, true]) {
+    await month.press("Enter");
+    if (reload) await page.reload();
+    await expect(month).toHaveAttribute("aria-pressed", "true");
+    await expect(chart.getByRole("status")).toHaveText(/1 price observed$/);
+    await expect(line).toHaveCount(0);
+    await expect(quarter).toBeEnabled();
+    await quarter.press("Space");
+    await expect(quarter).toHaveAttribute("aria-pressed", "true");
+    await expect(line).toBeVisible();
+  }
 });
 
 test("Wishlist counts same-day checks once and disables sparse periods", async ({
@@ -2859,26 +3001,52 @@ test("Wishlist counts same-day checks once and disables sparse periods", async (
     ).toHaveAttribute("aria-disabled", "true");
   }
   const month = chart.getByRole("button", { name: "30 days" });
-  await month.press("Enter");
-  await expect(month).toHaveAttribute("aria-pressed", "false");
+  const quarter = chart.getByRole("button", { name: "90 days" });
+  await quarter.press("Enter");
+  await expect(quarter).toHaveAttribute("aria-pressed", "false");
+  await expect(month).toHaveAttribute("aria-pressed", "true");
 });
 
-test("wishlist loading keeps saved targets and card geometry", async ({
+test("wishlist shows skeleton cards in title order and fills them in place", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   let release = () => undefined as void;
   const held = new Promise<void>((resolve) => (release = resolve));
+  let releaseHistory = () => undefined as void;
+  const historyHeld = new Promise<void>(
+    (resolve) => (releaseHistory = resolve),
+  );
   await page.route("**/api/trpc/**getGamePrices**", async (route) => {
     await held;
     await route.fallback();
   });
+  await page.route("**/api/trpc/**getPriceHistory**", async (route) => {
+    await historyHeld;
+    await route.fallback();
+  });
   await page.goto("/wishlist", { waitUntil: "domcontentloaded" });
-  const watch = page.locator(".watch-card").filter({
+  const cards = page
+    .getByRole("region", { name: "Saved games" })
+    .locator(".watch-card");
+  const titles = cards.getByRole("heading");
+  const watch = cards.filter({
     has: page.getByRole("heading", { name: "Helldivers 2", exact: true }),
   });
-  let loadingHeight = 0;
+  const chart = page.getByRole("group", { name: "Wishlist price history" });
+  const cardPositions = () =>
+    cards.evaluateAll((elements) =>
+      elements.map((element) => {
+        const { x, y, height } = element.getBoundingClientRect();
+        return { x, y: y + window.scrollY, height };
+      }),
+    );
+  let loadingPositions: Awaited<ReturnType<typeof cardPositions>> = [];
   try {
+    await expect(titles).toHaveText(["Hades", "Helldivers 2"]);
+    await expect(cards.locator(".watch-current-price")).toHaveText(["", ""]);
+    await expect(cards.locator(".watch-skeleton-price")).toHaveCount(2);
+    await expect(chart.getByText("More history needed")).toHaveCount(0);
     await expect(watch.locator('[data-field="target"]')).toContainText(
       "$25.00",
     );
@@ -2886,18 +3054,34 @@ test("wishlist loading keeps saved targets and card geometry", async ({
       watch.locator('[data-field="target"] .watch-skeleton'),
     ).toHaveCount(0);
     await expect(watch.locator(".watch-skeleton-price")).toBeVisible();
-    loadingHeight = await watch.evaluate(
-      (card) => card.getBoundingClientRect().height,
-    );
+    await expect(cards.first().locator(".watch-skeleton-price")).toBeVisible();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    loadingPositions = await cardPositions();
+    release();
+    await expect(chart.getByText("Loading price history…")).toBeVisible();
+    await expect(chart.getByText("More history needed")).toHaveCount(0);
   } finally {
     release();
+    releaseHistory();
   }
   await expect(watch.locator('[data-alert-state="TARGET_MET"]')).toBeVisible();
-  const loadedHeight = await watch.evaluate(
-    (card) => card.getBoundingClientRect().height,
-  );
-  expect(loadedHeight).toBeLessThanOrEqual(440);
-  expect(Math.abs(loadedHeight - loadingHeight)).toBeLessThanOrEqual(1);
+  await expect(chart.locator(".price-chart-line")).toBeVisible();
+  await expect(titles).toHaveText(["Hades", "Helldivers 2"]);
+  await expect(cards.locator(".watch-skeleton-price")).toHaveCount(0);
+  const loadedPositions = await cardPositions();
+  expect(loadedPositions).toHaveLength(loadingPositions.length);
+  for (const [index, loaded] of loadedPositions.entries()) {
+    const pending = loadingPositions[index];
+    expect(pending).toBeDefined();
+    if (!pending) continue;
+    expect(loaded.height).toBeLessThanOrEqual(440);
+    for (const dimension of ["x", "y", "height"] as const)
+      expect(
+        Math.abs(loaded[dimension] - pending[dimension]),
+      ).toBeLessThanOrEqual(1);
+  }
+  await page.getByLabel("Sort wishlist").selectOption("alerts");
+  await expect(titles).toHaveText(["Helldivers 2", "Hades"]);
 });
 
 for (const scenario of [
@@ -3017,6 +3201,8 @@ for (const scenario of [
         await expect(page.locator(".page-heading-visual")).toContainText(
           "Price history returns when store prices load.",
         );
+        await expect(page.locator(".price-chart-periods")).toHaveCount(0);
+        await expect(page.getByText("More history needed")).toHaveCount(0);
         await expect(page.locator(".summary-line")).toHaveCount(0);
       }
       const unchecked =

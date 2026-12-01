@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 
 import { cn } from "@acme/ui";
-import { isRiotGame, purchaseStoreFromDeal } from "@acme/validators";
+import { isRiotGame, purchaseStoreFromDeal, toCents } from "@acme/validators";
 
 import type { BacklogItem } from "~/components/backlog-provider";
 import type { Prices } from "~/components/price-ui";
@@ -91,7 +91,8 @@ function WatchCard({
   return (
     <article
       className="game-card watch-card"
-      aria-busy={saving}
+      aria-busy={pending || saving}
+      data-price-watch
       data-free={free || undefined}
     >
       <GameArt appId={item.steamAppId} title={item.title} />
@@ -469,40 +470,46 @@ export default function WishlistPage() {
     }
   }
   const [search, setSearch] = useState("");
-  const [sort, setSort] = useState("alerts");
-  // "Best to buy first" depends on prices, so the grid stays hidden (its space
-  // kept) until the first check settles, rather than reordering in view.
-  // A hung check releases it after 3 s.
-  const [settleExpired, setSettleExpired] = useState(false);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSettleExpired(true), 3000);
-    return () => window.clearTimeout(timer);
-  }, []);
-  const settling =
-    hasPriceWatches && sort === "alerts" && pending && !settleExpired;
+  const [sort, setSort] = useState("title");
+  const [priceOrder, setPriceOrder] = useState(new Map<number, number>());
+  const currentCents = ({ prices }: (typeof wishlist)[number]) =>
+    prices?.currentPrice == null ? Infinity : toCents(prices.currentPrice);
   const distance = (row: (typeof wishlist)[number]) =>
-    row.prices?.currentPrice == null
-      ? Infinity
-      : row.prices.currentPrice -
-        (row.item.targetPrice ?? row.prices.historicalLow ?? 0);
+    currentCents(row) -
+    toCents(row.item.targetPrice ?? row.prices?.historicalLow ?? 0);
   const rank = (row: (typeof wishlist)[number]) => {
     if (!("state" in row)) return 3;
     return alerts.includes(row) ? 0 : row.state === "unavailable" ? 2 : 1;
   };
+  function changeSort(value: string) {
+    setSort(value);
+    if (value === "title") return;
+
+    // Snapshot the requested order so subsequent price checks fill the same cards.
+    const sorted = [...wishlist].sort((a, b) => {
+      const difference =
+        value === "price"
+          ? currentCents(a) - currentCents(b)
+          : rank(a) - rank(b) || distance(a) - distance(b);
+      return difference || a.item.title.localeCompare(b.item.title);
+    });
+    setPriceOrder(
+      new Map(sorted.map(({ item }, index) => [item.steamAppId, index])),
+    );
+  }
+  const position = (item: BacklogItem) =>
+    sort === "title" ? 0 : (priceOrder.get(item.steamAppId) ?? wishlist.length);
   const visible = wishlist
     .filter(({ item }) =>
       item.title.toLowerCase().includes(search.trim().toLowerCase()),
     )
-    .sort((a, b) =>
-      !hasPriceWatches || sort === "title"
-        ? a.item.title.localeCompare(b.item.title)
-        : sort === "price"
-          ? (a.prices?.currentPrice ?? Infinity) -
-            (b.prices?.currentPrice ?? Infinity)
-          : rank(a) - rank(b) || distance(a) - distance(b),
+    .sort(
+      (a, b) =>
+        position(a.item) - position(b.item) ||
+        a.item.title.localeCompare(b.item.title),
     );
   return (
-    <main className="page-shell">
+    <main className="page-shell wishlist-page">
       <PageHeading
         title="Wishlist"
         stat={
@@ -664,11 +671,15 @@ export default function WishlistPage() {
               aria-label="Sort wishlist"
               value={sort}
               disabled={isLoading}
-              onChange={(event) => setSort(event.target.value)}
+              onChange={(event) => changeSort(event.target.value)}
             >
-              <option value="alerts">Best to buy first</option>
-              <option value="price">Lowest price</option>
               <option value="title">Title A–Z</option>
+              <option value="alerts" disabled={pending}>
+                Best to buy first
+              </option>
+              <option value="price" disabled={pending}>
+                Lowest price
+              </option>
             </select>
           )}
         </div>
@@ -683,12 +694,7 @@ export default function WishlistPage() {
         {isLoading ? (
           <p role="status">Loading your wishlist…</p>
         ) : visible.length ? (
-          <section
-            data-reveal
-            aria-label="Saved games"
-            aria-busy={settling || undefined}
-            className={cn("card-grid", settling && "invisible")}
-          >
+          <section aria-label="Saved games" className="card-grid">
             {visible.map((row) =>
               "state" in row ? (
                 <WatchCard

@@ -62,6 +62,8 @@ interface PageAudit {
   smallTargets: { text: string; w: number; h: number; inline: boolean }[];
   tinyText: number;
   clipped: string[];
+  chartOverlaps: string[];
+  narrowFeaturedTitles: string[];
   headings: string[];
   headingIssues: string[];
   brokenImages: string[];
@@ -289,6 +291,35 @@ function measure(page: Page, phone: boolean) {
       )
       .map((image) => image.alt || image.src.slice(-60));
 
+    const chartOverlaps = [
+      ...document.querySelectorAll(".price-chart"),
+    ].flatMap((chart) => {
+      const target = chart.querySelector(".price-chart-target text");
+      if (!target || !visible(target)) return [];
+      const text = target.getBoundingClientRect();
+      const marks = chart.querySelectorAll(
+        ".price-chart-arrow, .price-chart-today :is(.price-chart-mark, .price-chart-focus)",
+      );
+      return [...marks].flatMap((mark) => {
+        const box = mark.getBoundingClientRect();
+        // The SVG circle box omits the focus ring's 1px stroke on each side.
+        const pad = mark.classList.contains("price-chart-focus") ? 1 : 0;
+        return box.width > 0 &&
+          box.height > 0 &&
+          text.left < box.right + pad &&
+          text.right > box.left - pad &&
+          text.top < box.bottom + pad &&
+          text.bottom > box.top - pad
+          ? [`${target.textContent} intersects ${mark.getAttribute("class")}`]
+          : [];
+      });
+    });
+    const narrowFeaturedTitles = isPhone
+      ? [...document.querySelectorAll(".deal-featured .deal-title")]
+          .filter((title) => visible(title) && title.clientWidth < 300)
+          .map((title) => `${label(title)} (${title.clientWidth}px)`)
+      : [];
+
     return {
       overflowX: document.documentElement.scrollWidth > window.innerWidth + 1,
       cls: Math.round(cls * 1000) / 1000,
@@ -296,6 +327,8 @@ function measure(page: Page, phone: boolean) {
       smallTargets,
       tinyText,
       clipped: [...new Set(clipped)].slice(0, 10),
+      chartOverlaps,
+      narrowFeaturedTitles,
       headings,
       headingIssues,
       brokenImages,
@@ -925,6 +958,12 @@ test.afterAll(() => {
     "clipped text": pages
       .filter((audit) => audit.clipped.length)
       .map((audit) => audit.id),
+    "price chart target overlaps today's mark": pages
+      .filter((audit) => audit.chartOverlaps.length)
+      .map((audit) => audit.id),
+    "featured deal title below 300px on phone": pages
+      .filter((audit) => audit.narrowFeaturedTitles.length)
+      .map((audit) => audit.id),
     "heading structure": pages
       .filter((audit) => audit.headingIssues.length)
       .map((audit) => audit.id),
@@ -975,6 +1014,10 @@ test.afterAll(() => {
               `  - small target "${value.text}" ${value.w}×${value.h}${value.inline ? " (inline)" : ""}`,
           ),
         ...audit.clipped.map((value) => `  - clipped text: "${value}"`),
+        ...audit.chartOverlaps.map((value) => `  - chart overlap: ${value}`),
+        ...audit.narrowFeaturedTitles.map(
+          (value) => `  - narrow featured title: ${value}`,
+        ),
         ...audit.headingIssues.map((value) => `  - headings: ${value}`),
         ...audit.brokenImages.map((value) => `  - broken image: ${value}`),
         ...audit.consoleErrors
