@@ -2,13 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 
-import { purchaseStoreFromDeal } from "@acme/validators";
+import { cn } from "@acme/ui";
+import { isRiotGame, purchaseStoreFromDeal, toCents } from "@acme/validators";
 
 import type { BacklogItem } from "~/components/backlog-provider";
-import type { AlertState, Prices, PriceState } from "~/components/price-ui";
+import type { Prices } from "~/components/price-ui";
 import { AddGameButton } from "~/components/add-game";
 import { useBacklog } from "~/components/backlog-provider";
+import { EmptyArt } from "~/components/empty-art";
 import {
   GameArt,
   GameLink,
@@ -21,57 +24,71 @@ import {
   SampleTag,
 } from "~/components/game-ui";
 import { GuestBanner } from "~/components/guest-banner";
+import { PriceChart, useWishlistPriceChart } from "~/components/price-chart";
 import {
   AlertBadge,
   bestOffer,
+  lastChecked,
+  LegacyWatchNotice,
+  ONLY_STEAM,
   priceLabel,
   PriceTrack,
   steamDelta,
   targetGap,
+  useGamePriceOptions,
   useRelativeTime,
   useWishlistPrices,
+  watchTitle,
 } from "~/components/price-ui";
 
+const historicalLowMonth = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
 function WatchCard({
-  item,
-  prices,
-  state,
-  alert,
+  row: { item, prices, state, alert, free, buyNow, checkedAt },
+  pagePricesUnavailable,
+  observedLow,
   onOwned,
   moveBusy,
 }: {
-  item: BacklogItem;
-  prices: Prices | undefined;
-  state: PriceState;
-  alert: AlertState;
+  row: ReturnType<typeof useWishlistPrices>["rows"][number];
+  pagePricesUnavailable: boolean;
+  observedLow?: ReturnType<typeof useWishlistPriceChart>["observedLow"];
   onOwned: (item: BacklogItem, prices: Prices | undefined) => void;
   /** Another move is in flight; one at a time keeps the panel coherent. */
   moveBusy: boolean;
 }) {
   const pending = state === "checking";
-  const delta = steamDelta(prices);
+  const delta = steamDelta(prices, state);
   const [editing, setEditing] = useState(false);
   const { save } = useBacklog();
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
   const offer = bestOffer(prices);
   const verified = state === "live" || state === "steam-only";
-  const free = verified && offer?.price === 0;
-  const buyNow =
-    verified &&
-    (alert === "TARGET_MET" || alert === "ALL_TIME_LOW" || offer?.price === 0);
-  const source = pending
-    ? "Checking prices…"
-    : offer
-      ? `at ${offer.store}`
-      : "Couldn’t check";
-  const freshness = offer
-    ? state === "cached"
-      ? `Saved ${offer.checkedOn} · last known price`
-      : state === "steam-only"
-        ? "Other stores couldn’t be checked"
-        : `Checked ${offer.checkedOn} · ${plural(offer.stores, "store")} compared`
-    : "Try checking again in a moment";
+  const showHistory = pending || verified;
+  // Only when the other stores were actually checked (live) and had nothing.
+  const onlySteam =
+    delta === ONLY_STEAM ||
+    (state === "live" && offer?.stores === 1 && offer.store === "Steam");
+  const source =
+    state === "cached" && prices
+      ? lastChecked(checkedAt)
+      : onlySteam
+        ? ONLY_STEAM
+        : offer
+          ? `at ${offer.store} · ${state === "steam-only" ? "Other stores couldn’t be checked" : `${plural(offer.stores, "store")} compared`}`
+          : null;
+  const savedTarget = item.targetPrice !== undefined ? "Target saved" : null;
+  const decision =
+    state === "unavailable"
+      ? pagePricesUnavailable
+        ? (savedTarget ?? "No target set")
+        : ["No price for this game", savedTarget].filter(Boolean).join(" · ")
+      : targetGap(item, prices, state, alert);
   async function update(change: Partial<BacklogItem>, done: string) {
     setSaving(true);
     try {
@@ -93,7 +110,8 @@ function WatchCard({
   return (
     <article
       className="game-card watch-card"
-      aria-busy={saving}
+      aria-busy={pending || saving}
+      data-price-watch
       data-free={free || undefined}
     >
       <GameArt appId={item.steamAppId} title={item.title} />
@@ -101,14 +119,17 @@ function WatchCard({
         <div className="watch-heading">
           <div className="card-heading">
             <h2 className="card-title">
-              <Link href={`/game/${item.steamAppId}`}>{item.title}</Link>
+              <Link href={`/game/${item.steamAppId}`}>
+                {watchTitle(item, prices)}
+              </Link>
             </h2>
             <SampleTag item={item} />
           </div>
+          <LegacyWatchNotice item={item} prices={prices} />
         </div>
         <div className="watch-price-group">
           <div className="watch-current">
-            <span className="sr-only">{priceLabel(prices)}</span>
+            <span className="sr-only">{priceLabel(state)}</span>
             <p className="watch-current-price">
               {pending ? (
                 <span
@@ -118,12 +139,13 @@ function WatchCard({
               ) : offer ? (
                 price(offer.price)
               ) : (
-                "—"
+                // A dash alone reads as a broken card.
+                <span className="watch-price-missing">Price unavailable</span>
               )}
             </p>
             <p className="watch-source" role="status">
               {pending ? (
-                <>
+                <span className="w-full">
                   <span className="sr-only">Checking prices…</span>
                   <span
                     className="watch-skeleton watch-skeleton-store"
@@ -133,12 +155,9 @@ function WatchCard({
                     className="watch-skeleton watch-skeleton-freshness"
                     aria-hidden="true"
                   />
-                </>
+                </span>
               ) : (
-                <>
-                  <span title={source}>{source}</span>
-                  <span title={freshness}>{freshness}</span>
-                </>
+                source
               )}
             </p>
           </div>
@@ -148,21 +167,18 @@ function WatchCard({
                 className="watch-skeleton watch-skeleton-comparison"
                 aria-hidden="true"
               />
-            ) : (
+            ) : verified && offer && !onlySteam ? (
               (delta ?? "No live Steam comparison")
-            )}
+            ) : null}
           </p>
         </div>
-        <p className="gap-line watch-decision">
-          <AlertBadge state={state} alert={alert}>
-            {pending
-              ? "Checking prices…"
-              : (targetGap(item, prices) ??
-                (item.targetPrice === undefined
-                  ? "Try checking prices again."
-                  : "Your target is saved; try checking again."))}
-          </AlertBadge>
-        </p>
+        {(pending || decision) && (
+          <p className="gap-line watch-decision">
+            <AlertBadge state={state} alert={alert}>
+              {decision ?? undefined}
+            </AlertBadge>
+          </p>
+        )}
         <dl className="price-pair watch-secondary">
           <div data-field="target" hidden={free}>
             <dt>Your target</dt>
@@ -196,27 +212,47 @@ function WatchCard({
               </button>
             </dd>
           </div>
-          <div>
-            <dt>
-              {!pending && prices?.historicalLow == null
-                ? "History unavailable"
-                : prices?.historicalLowSource === "cheapshark"
-                  ? "Lowest ever"
-                  : prices?.historicalLowSource === "catalog"
-                    ? "Lowest recorded"
-                    : "Price history"}
-            </dt>
-            <dd className="watch-secondary-value">
-              {pending ? (
-                <span
-                  className="watch-skeleton watch-skeleton-value"
-                  aria-hidden="true"
-                />
-              ) : (
-                <>
-                  {price(prices?.historicalLow)}
-                  {prices?.historicalLow != null &&
-                    prices.historicalLowSource === "catalog" && (
+          {showHistory && (
+            <div>
+              <dt>
+                {prices?.historicalLowSource === "catalog"
+                  ? "Lowest recorded"
+                  : prices?.historicalLow == null && observedLow
+                    ? "Lowest seen"
+                    : "Lowest ever"}
+              </dt>
+              <dd className="watch-secondary-value">
+                {pending ? (
+                  <span
+                    className="watch-skeleton watch-skeleton-value"
+                    aria-hidden="true"
+                  />
+                ) : prices?.historicalLow == null ? (
+                  observedLow ? (
+                    <>
+                      {price(observedLow.price)}
+                      <span className="watch-history-note">
+                        {" "}
+                        · since {observedLow.since}
+                      </span>
+                    </>
+                  ) : (
+                    "Not known yet"
+                  )
+                ) : (
+                  <>
+                    {price(prices.historicalLow)}
+                    {prices.historicalLowSource === "cheapshark" &&
+                      prices.historicalLowDate && (
+                        <span className="watch-history-note">
+                          {" "}
+                          ·{" "}
+                          {historicalLowMonth.format(
+                            Date.parse(prices.historicalLowDate),
+                          )}
+                        </span>
+                      )}
+                    {prices.historicalLowSource === "catalog" && (
                       <span
                         className="watch-history-note"
                         title={`Saved ${prices.historicalLowAsOf ?? "catalog data"}`}
@@ -225,21 +261,21 @@ function WatchCard({
                         · saved
                       </span>
                     )}
-                </>
-              )}
-            </dd>
-          </div>
+                  </>
+                )}
+              </dd>
+            </div>
+          )}
         </dl>
-        {/* Keep the same footprint for loading, missing history and live data. */}
+        {/* Always mounted: a failed check leaves it empty rather than pulling
+            the actions up under the reader's pointer. */}
         <div className="watch-track-slot">
-          {pending ? (
+          {!showHistory ? null : pending ? (
             <div className="watch-track-placeholder" aria-hidden="true">
               <span className="watch-skeleton watch-skeleton-rail" />
               <span className="watch-skeleton watch-skeleton-legend" />
             </div>
-          ) : offer?.price == null ? (
-            <p className="watch-track-unavailable">Price track unavailable</p>
-          ) : (
+          ) : offer?.price != null ? (
             <PriceTrack
               current={offer.price}
               target={free ? undefined : item.targetPrice}
@@ -249,7 +285,7 @@ function WatchCard({
                   : null
               }
             />
-          )}
+          ) : null}
         </div>
         {editing && !free && (
           <PriceField
@@ -283,15 +319,20 @@ function WatchCard({
               <span aria-hidden="true">↗</span>
             </a>
           ) : (
-            <span className="watch-buy-placeholder" aria-hidden="true">
-              {pending ? "Checking stores…" : "Store unavailable"}
-            </span>
+            pending && (
+              <span className="watch-buy-placeholder" aria-hidden="true">
+                Checking stores…
+              </span>
+            )
           )}
           <button
-            className="action secondary"
+            className={cn(
+              "action secondary",
+              !offer && !pending && "col-span-full",
+            )}
             disabled={saving || moveBusy}
             data-own-button={item.steamAppId}
-            onClick={() => onOwned(item, prices)}
+            onClick={() => onOwned(item, verified ? prices : undefined)}
           >
             I own this
           </button>
@@ -308,8 +349,55 @@ function WatchCard({
   );
 }
 
+function FollowCard({
+  item,
+  moveBusy,
+  onOwned,
+}: {
+  item: BacklogItem;
+  moveBusy: boolean;
+  onOwned: () => void;
+}) {
+  return (
+    <article className="game-card watch-card">
+      <GameArt appId={item.steamAppId} title={item.title} />
+      <div className="card-body">
+        <div className="watch-heading">
+          <div className="card-heading">
+            <h2 className="card-title">
+              <Link href={`/game/${item.steamAppId}`}>{item.title}</Link>
+            </h2>
+            <SampleTag item={item} />
+          </div>
+          <p className="text-muted-foreground text-sm">Following updates</p>
+        </div>
+        <p className="text-sm">Free to play · Riot Client</p>
+        <div className="card-actions">
+          <button
+            className="action secondary"
+            disabled={moveBusy}
+            data-own-button={item.steamAppId}
+            onClick={onOwned}
+          >
+            Add to library
+          </button>
+        </div>
+        <div className="card-links">
+          <GameLink steamAppId={item.steamAppId} />
+          <RemoveGameButton steamAppId={item.steamAppId} title={item.title} />
+        </div>
+      </div>
+    </article>
+  );
+}
+
 export default function WishlistPage() {
+  const queryClient = useQueryClient();
+  const gamePriceOptions = useGamePriceOptions();
   const { items, isLoading, error } = useBacklog();
+  const following = items.filter(
+    (item) => !item.isOwned && isRiotGame(item.steamAppId),
+  );
   const {
     rows,
     alerts,
@@ -320,6 +408,26 @@ export default function WishlistPage() {
     refresh,
     refreshing,
   } = useWishlistPrices(items);
+  const chart = useWishlistPriceChart(rows, pending, offline);
+  const targetsMet = alerts.filter((row) => row.alert === "TARGET_MET").length;
+  const wishlist = [
+    ...rows,
+    ...following.map((item) => ({ item, prices: undefined })),
+  ];
+  const hasPriceWatches = rows.length > 0;
+  const pricesUnavailable = !pending && unchecked.length === rows.length;
+  const partialCoverage =
+    !pending && unchecked.length > 0 && !pricesUnavailable;
+  const retryFailedChecks = () =>
+    Promise.all(
+      unchecked.map(({ item }) =>
+        queryClient.refetchQueries({
+          queryKey: gamePriceOptions(item.steamAppId).queryKey,
+          exact: true,
+        }),
+      ),
+    );
+  const hideChart = offline || pricesUnavailable;
   const checked = useRelativeTime(checkedAt);
   const { save, isSample } = useBacklog();
   // Moving a game to the library is owned by the page, not the card (which
@@ -401,7 +509,7 @@ export default function WishlistPage() {
         ...(moved.wasSample ? {} : { targetPrice: moved.item.targetPrice }),
       });
       if (transaction.current !== id) return;
-      // Focus the returned card's "I own this" button once it renders, or the
+      // Focus the returned card's library action once it renders, or the
       // results region if a search keeps that card hidden.
       focusTarget.current = { appId: steamAppId, until: Date.now() + 1000 };
       setMoved(null);
@@ -417,81 +525,111 @@ export default function WishlistPage() {
     }
   }
   const [search, setSearch] = useState("");
-  const [sort, setSort] = useState("alerts");
-  const distance = (row: (typeof rows)[number]) =>
-    row.prices?.currentPrice == null
-      ? Infinity
-      : row.prices.currentPrice -
-        (row.item.targetPrice ?? row.prices.historicalLow ?? 0);
-  const rank = (row: (typeof rows)[number]) =>
-    alerts.includes(row) ? 0 : row.state === "unavailable" ? 2 : 1;
-  const visible = rows
+  const [sort, setSort] = useState("title");
+  const [priceOrder, setPriceOrder] = useState(new Map<number, number>());
+  const currentCents = ({ prices }: (typeof wishlist)[number]) =>
+    prices?.currentPrice == null ? Infinity : toCents(prices.currentPrice);
+  const distance = (row: (typeof wishlist)[number]) =>
+    currentCents(row) -
+    toCents(row.item.targetPrice ?? row.prices?.historicalLow ?? 0);
+  const rank = (row: (typeof wishlist)[number]) => {
+    if (!("state" in row)) return 3;
+    return alerts.includes(row) ? 0 : row.state === "unavailable" ? 2 : 1;
+  };
+  function changeSort(value: string) {
+    setSort(value);
+    if (value === "title") return;
+
+    // Snapshot the requested order so subsequent price checks fill the same cards.
+    const sorted = [...wishlist].sort((a, b) => {
+      const difference =
+        value === "price"
+          ? currentCents(a) - currentCents(b)
+          : rank(a) - rank(b) || distance(a) - distance(b);
+      return difference || a.item.title.localeCompare(b.item.title);
+    });
+    setPriceOrder(
+      new Map(sorted.map(({ item }, index) => [item.steamAppId, index])),
+    );
+  }
+  const position = (item: BacklogItem) =>
+    sort === "title" ? 0 : (priceOrder.get(item.steamAppId) ?? wishlist.length);
+  const visible = wishlist
     .filter(({ item }) =>
       item.title.toLowerCase().includes(search.trim().toLowerCase()),
     )
-    .sort((a, b) =>
-      sort === "price"
-        ? (a.prices?.currentPrice ?? Infinity) -
-          (b.prices?.currentPrice ?? Infinity)
-        : sort === "title"
-          ? a.item.title.localeCompare(b.item.title)
-          : rank(a) - rank(b) || distance(a) - distance(b),
+    .sort(
+      (a, b) =>
+        position(a.item) - position(b.item) ||
+        a.item.title.localeCompare(b.item.title),
     );
   return (
-    <main className="page-shell">
+    <main className="page-shell wishlist-page">
       <PageHeading
         title="Wishlist"
         stat={
-          rows.length > 0 && !pending ? (
-            unchecked.length === rows.length ? (
+          hasPriceWatches ? (
+            offline ? (
+              "Prices refresh when you reconnect"
+            ) : pending ? null : pricesUnavailable ? (
               "Prices unavailable"
             ) : unchecked.length ? (
               <>
-                <strong>{alerts.length}</strong> at your price ·{" "}
-                {unchecked.length} unchecked
+                {targetsMet === alerts.length
+                  ? `${targetsMet} at your price`
+                  : plural(alerts.length, "price alert")}{" "}
+                · {unchecked.length} unchecked
               </>
             ) : (
               <>
-                <strong>{alerts.length}</strong> of {rows.length} at your price
+                {targetsMet === alerts.length
+                  ? `${targetsMet} of ${rows.length} at your price`
+                  : plural(alerts.length, "price alert")}
               </>
             )
           ) : null
         }
-        art={rows.map((row) => row.item.steamAppId)}
+        visual={
+          hasPriceWatches &&
+          !offline && (
+            <PriceChart {...chart} unavailable={pricesUnavailable || pending} />
+          )
+        }
       >
-        Set the price you’re willing to pay. Each time you open Gemuzu it
-        compares stores and flags games at your target or their lowest price
-        ever.
+        {following.length && !hasPriceWatches
+          ? "Follow updates for Riot games you’ve saved."
+          : "Set the price you’re willing to pay. Each time you open Gemuzu it compares stores and flags games at your target or their lowest price ever."}
       </PageHeading>
       <GuestBanner compact />
-      {rows.length > 0 && (
+      {hasPriceWatches && !offline && (
         <div className="summary-row">
           <p className="summary-line" aria-live="polite">
-            {offline
-              ? "You’re offline. Prices will update when you reconnect."
+            {pricesUnavailable
+              ? "Couldn’t reach the stores just now. Your targets are saved."
               : pending
                 ? "Checking prices across stores…"
-                : unchecked.length === rows.length
-                  ? // Without any live price we can't say nothing hit a target.
-                    `Couldn’t check prices for ${plural(unchecked.length, "game")}. Your targets are saved.`
-                  : `${
-                      alerts.length
-                        ? `${plural(alerts.length, "game")} worth buying now.`
-                        : "Nothing has hit your targets yet."
-                    }${
-                      unchecked.length
-                        ? ` ${plural(unchecked.length, "game")} couldn’t be checked live.`
-                        : ""
-                    }`}
+                : alerts.length
+                  ? `${plural(alerts.length, "game")} worth buying now.`
+                  : partialCoverage
+                    ? `No target hits among ${rows.length - unchecked.length} of ${rows.length} games checked.`
+                    : "Nothing has hit your targets yet."}
           </p>
           <p className="checked-at">
-            {checkedAt > 0 && `Prices checked ${checked} · `}
+            {!pricesUnavailable &&
+              checkedAt > 0 &&
+              `Prices checked ${checked} · `}
             <button
               className="text-link"
               disabled={refreshing}
-              onClick={() => void refresh()}
+              onClick={() =>
+                void (partialCoverage ? retryFailedChecks() : refresh())
+              }
             >
-              {refreshing ? "Checking…" : "Check prices now"}
+              {refreshing
+                ? "Checking…"
+                : pricesUnavailable || partialCoverage
+                  ? "Try again"
+                  : "Check prices now"}
             </button>
           </p>
         </div>
@@ -561,22 +699,23 @@ export default function WishlistPage() {
               Couldn’t undo. Please try again.
             </p>
           )}
-          {(moved.status === "done" || moved.status === "undo-error") && (
-            <OwnPrompt
-              steamAppId={moved.item.steamAppId}
-              title={moved.item.title}
-              onPendingChange={setDetailsSaving}
-              paid={moved.prices?.currentPrice}
-              store={
-                moved.prices?.deals[0]
-                  ? purchaseStoreFromDeal(moved.prices.deals[0].storeID)
-                  : undefined
-              }
-            />
-          )}
+          {!isRiotGame(moved.item.steamAppId) &&
+            (moved.status === "done" || moved.status === "undo-error") && (
+              <OwnPrompt
+                steamAppId={moved.item.steamAppId}
+                title={moved.item.title}
+                onPendingChange={setDetailsSaving}
+                paid={moved.prices?.currentPrice}
+                store={
+                  moved.prices?.deals[0]
+                    ? purchaseStoreFromDeal(moved.prices.deals[0].storeID)
+                    : undefined
+                }
+              />
+            )}
         </aside>
       )}
-      {rows.length > 0 && (
+      {wishlist.length > 0 && (
         <div className="collection-search">
           <input
             type="search"
@@ -587,17 +726,23 @@ export default function WishlistPage() {
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
-          <select
-            className="form-control"
-            aria-label="Sort wishlist"
-            value={sort}
-            disabled={isLoading}
-            onChange={(event) => setSort(event.target.value)}
-          >
-            <option value="alerts">Best to buy first</option>
-            <option value="price">Lowest price</option>
-            <option value="title">Title A–Z</option>
-          </select>
+          {hasPriceWatches && (
+            <select
+              className="form-control"
+              aria-label="Sort wishlist"
+              value={sort}
+              disabled={isLoading}
+              onChange={(event) => changeSort(event.target.value)}
+            >
+              <option value="title">Title A–Z</option>
+              <option value="alerts" disabled={pending}>
+                Best to buy first
+              </option>
+              <option value="price" disabled={pending}>
+                Lowest price
+              </option>
+            </select>
+          )}
         </div>
       )}
       <div
@@ -610,25 +755,38 @@ export default function WishlistPage() {
         {isLoading ? (
           <p role="status">Loading your wishlist…</p>
         ) : visible.length ? (
-          <section data-reveal aria-label="Price watches" className="card-grid">
-            {visible.map(({ item, prices, state, alert }) => (
-              <WatchCard
-                key={item.steamAppId}
-                item={item}
-                prices={prices}
-                state={state}
-                alert={alert}
-                moveBusy={moveBusy}
-                onOwned={(owned, ownedPrices) =>
-                  void moveToLibrary(owned, ownedPrices)
-                }
-              />
-            ))}
+          <section aria-label="Saved games" className="card-grid">
+            {visible.map((row) =>
+              "state" in row ? (
+                <WatchCard
+                  key={row.item.steamAppId}
+                  row={row}
+                  pagePricesUnavailable={hideChart}
+                  observedLow={
+                    chart.game?.steamAppId === row.item.steamAppId
+                      ? chart.observedLow
+                      : undefined
+                  }
+                  moveBusy={moveBusy}
+                  onOwned={(owned, ownedPrices) =>
+                    void moveToLibrary(owned, ownedPrices)
+                  }
+                />
+              ) : (
+                <FollowCard
+                  key={row.item.steamAppId}
+                  item={row.item}
+                  moveBusy={moveBusy}
+                  onOwned={() => void moveToLibrary(row.item, undefined)}
+                />
+              ),
+            )}
           </section>
-        ) : rows.length ? (
+        ) : wishlist.length ? (
           <p className="empty-state">No games match your search.</p>
         ) : (
           <div className="empty-state space-y-4">
+            <EmptyArt name="wishlist" />
             <p>
               Your wishlist is empty. Add a game to compare its price across
               stores and get flagged when it drops.

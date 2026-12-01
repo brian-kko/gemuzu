@@ -144,7 +144,7 @@ export function Navbar() {
                 ? items.filter((item) =>
                     id === "library" ? item.isOwned : !item.isOwned,
                   ).length
-                : null;
+                : 0;
             return (
               <Link
                 key={id}
@@ -174,7 +174,7 @@ export function Navbar() {
                       {alerts.length === 1 ? " price alert" : " price alerts"}
                     </span>
                   </span>
-                ) : count !== null ? (
+                ) : count > 0 ? (
                   <span className="nav-count">
                     {count}
                     <span className="sr-only">

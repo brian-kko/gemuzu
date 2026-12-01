@@ -9,16 +9,14 @@ import { Toaster } from "@acme/ui/toast";
 import { AddGameProvider } from "~/components/add-game";
 import { AmbientBackground } from "~/components/ambient";
 import { NavHistory } from "~/components/back-link";
-import {
-  BacklogProvider,
-  guestStateCookie,
-} from "~/components/backlog-provider";
+import { BacklogProvider } from "~/components/backlog-provider";
 import { BootIntro, bootScript } from "~/components/boot-intro";
 import { MotionRoot } from "~/components/motion";
 import { Navbar } from "~/components/navbar";
 import { InstallButton, PwaSupport } from "~/components/pwa";
 import { env } from "~/env";
 import { TRPCReactProvider } from "~/trpc/react";
+import { guestStateCookie } from "~/utils/guest-cookie";
 
 import "~/app/styles.css";
 
@@ -118,6 +116,7 @@ export default async function RootLayout(props: { children: React.ReactNode }) {
                   <InstallButton />
                   <span>
                     Prices in USD from CheapShark and Steam · News from Steam
+                    and Riot Games
                   </span>
                 </footer>
               </AddGameProvider>

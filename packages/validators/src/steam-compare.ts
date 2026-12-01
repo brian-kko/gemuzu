@@ -1,3 +1,5 @@
+export const PRICE_CACHE_TTL_MS = 5 * 60_000;
+
 /**
  * How an offer compares with Steam's own price, in whole cents so that
  * floating-point dollars ($29.99 vs $29.98) can't flip the answer.

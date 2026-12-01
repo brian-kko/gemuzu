@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import type { RouterOutputs } from "@acme/api";
 import { cn } from "@acme/ui";
-import { digestNews, isAboutSequel } from "@acme/validators";
+import { isAboutSequel, isRiotGame, stripNewsIntro } from "@acme/validators";
 
 import { GameArt } from "~/components/game-ui";
 import { useTRPC } from "~/trpc/react";
@@ -32,27 +32,41 @@ const categoryLabel = (category: NewsItem["category"]) =>
 function PatchSummary({ item }: { item: NewsItem }) {
   const counts = item.patchCounts;
   if (!counts) return null;
-  const other = counts.adjusted + counts.new + counts.fix + counts.removed;
-  // Unclassified prose is not evidence of a concrete change.
-  if (counts.nerf + counts.buff + other < 3) return null;
+  // Same buckets and words as the patch reader's legend, so the numbers a
+  // reader clicks on are the numbers they land on.
+  const chips = [
+    { kind: "nerf", icon: "▼", count: counts.nerf, words: ["nerf", "nerfs"] },
+    { kind: "buff", icon: "▲", count: counts.buff, words: ["buff", "buffs"] },
+    {
+      kind: "new",
+      icon: "+",
+      count: counts.new,
+      words: ["addition", "additions"],
+    },
+    {
+      kind: "adjusted",
+      icon: "↻",
+      count: counts.adjusted + counts.removed,
+      words: ["change", "changes"],
+    },
+    { kind: "fix", icon: "✓", count: counts.fix, words: ["fix", "fixes"] },
+  ].filter((chip) => chip.count > 0);
+  if (!chips.length) return null;
   return (
     <Link
       className="news-patch-summary"
       href={`/patch/${item.steamAppId}/${item.id}`}
     >
-      <span className="news-patch-count" data-kind="nerf">
-        <span aria-hidden="true">▼</span> {counts.nerf}{" "}
-        {counts.nerf === 1 ? "nerf" : "nerfs"}
-      </span>
-      <span aria-hidden="true">·</span>
-      <span className="news-patch-count" data-kind="buff">
-        <span aria-hidden="true">▲</span> {counts.buff}{" "}
-        {counts.buff === 1 ? "buff" : "buffs"}
-      </span>
-      <span aria-hidden="true">·</span>
-      <span className="news-patch-count" data-kind="adjusted">
-        <span aria-hidden="true">↻</span> {other} other
-      </span>
+      {chips.map((chip) => (
+        <span
+          key={chip.kind}
+          className="news-patch-count"
+          data-kind={chip.kind}
+        >
+          <span aria-hidden="true">{chip.icon}</span> {chip.count}{" "}
+          {chip.count === 1 ? chip.words[0] : chip.words[1]}
+        </span>
+      ))}
       <span className="sr-only">: Read patch notes for {item.title}</span>
     </Link>
   );
@@ -77,8 +91,8 @@ export function NewsCards({
   return (
     <div className={compact ? "news-list news-list-compact" : "news-list"}>
       {items.map((item) => {
-        const { topics, line } = digestNews(item.cleanSummary, item.title);
-        const lead = line ?? item.cleanSummary;
+        const { topics, line } = item.digest;
+        const lead = line ?? stripNewsIntro(item.cleanSummary);
         return (
           <article
             key={`${item.steamAppId}-${item.id}`}
@@ -126,16 +140,18 @@ export function NewsCards({
                 </time>
               </div>
               <h3>{item.title}</h3>
-              {item.category === "patch_note" && /^\d+$/.test(item.id) && (
-                <PatchSummary item={item} />
-              )}
-              {topics.length > 0 && (
-                <ul className="news-topics" aria-label="Topics">
-                  {topics.map((topic) => (
-                    <li key={topic}>{topic}</li>
-                  ))}
-                </ul>
-              )}
+              <div className="news-digest-meta">
+                {item.category === "patch_note" && /^\d+$/.test(item.id) && (
+                  <PatchSummary item={item} />
+                )}
+                {topics.length > 0 && (
+                  <ul className="news-topics" aria-label="Topics">
+                    {topics.map((topic) => (
+                      <li key={topic}>{topic}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
               {lead && <p className="news-lead">{lead}</p>}
               <div className="news-links">
                 {item.category === "patch_note" && /^\d+$/.test(item.id) && (
@@ -149,12 +165,19 @@ export function NewsCards({
                 )}
                 {/^https?:\/\//i.test(item.url) && (
                   <a
-                    className="text-link"
+                    // Riot notes have no in-app reader, so this is the main link.
+                    className={cn(
+                      "text-link",
+                      item.source === "riot" && "news-read",
+                    )}
                     href={item.url}
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    Read on Steam<span className="sr-only">: {item.title}</span>{" "}
+                    {item.source === "riot"
+                      ? "Read on Riot Games"
+                      : "Read on Steam"}
+                    <span className="sr-only">: {item.title}</span>{" "}
                     <span aria-hidden="true">↗</span>
                   </a>
                 )}
@@ -269,50 +292,56 @@ export function NewsTabs({
     <section aria-label="Game news" className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div role="tablist" aria-label="News categories" className="tab-bar">
-          {(["patches", "events"] as const).map((value) => (
-            <button
-              key={value}
-              className="tab"
-              id={`tab-${value}`}
-              data-testid={`tab-${value}`}
-              role="tab"
-              aria-selected={tab === value}
-              aria-controls={`panel-${value}`}
-              tabIndex={tab === value ? 0 : -1}
-              onClick={() => setTab(value)}
-              onKeyDown={(event) => {
-                if (
-                  ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)
-                ) {
-                  event.preventDefault();
-                  const next =
-                    event.key === "Home"
-                      ? "patches"
-                      : event.key === "End"
-                        ? "events"
-                        : value === "patches"
+          {(["patches", "events"] as const).map((value) => {
+            const count =
+              (value === "patches" ? patches : events)?.filter(
+                (item) =>
+                  countSince === undefined ||
+                  item.publishedAt.getTime() > countSince,
+              ).length ?? 0;
+            return (
+              <button
+                key={value}
+                className="tab"
+                id={`tab-${value}`}
+                data-testid={`tab-${value}`}
+                role="tab"
+                aria-selected={tab === value}
+                aria-controls={`panel-${value}`}
+                tabIndex={tab === value ? 0 : -1}
+                onClick={() => setTab(value)}
+                onKeyDown={(event) => {
+                  if (
+                    ["ArrowLeft", "ArrowRight", "Home", "End"].includes(
+                      event.key,
+                    )
+                  ) {
+                    event.preventDefault();
+                    const next =
+                      event.key === "Home"
+                        ? "patches"
+                        : event.key === "End"
                           ? "events"
-                          : "patches";
-                  setTab(next);
-                  document.getElementById(`tab-${next}`)?.focus();
-                }
-              }}
-            >
-              <span className="sm:hidden">
-                {value === "patches" ? "Patches" : "Events"}
-              </span>
-              <span className="hidden sm:inline">
-                {value === "patches" ? "Patch notes" : "Events & announcements"}
-              </span>
-              <span className="tab-count">
-                {(value === "patches" ? patches : events)?.filter(
-                  (item) =>
-                    countSince === undefined ||
-                    item.publishedAt.getTime() > countSince,
-                ).length ?? 0}
-              </span>
-            </button>
-          ))}
+                          : value === "patches"
+                            ? "events"
+                            : "patches";
+                    setTab(next);
+                    document.getElementById(`tab-${next}`)?.focus();
+                  }
+                }}
+              >
+                <span className="sm:hidden">
+                  {value === "patches" ? "Patches" : "Events"}
+                </span>
+                <span className="hidden sm:inline">
+                  {value === "patches"
+                    ? "Patch notes"
+                    : "Events & announcements"}
+                </span>
+                {count > 0 && <span className="tab-count">{count}</span>}
+              </button>
+            );
+          })}
         </div>
         {children}
       </div>
@@ -342,12 +371,15 @@ function FeedStatus({
   error,
   retry,
   paused = false,
+  from = "Steam",
 }: {
   pending: boolean;
   error: boolean;
   retry: () => void;
   /** Query is waiting for the network to come back. */
   paused?: boolean;
+  /** Where this feed's posts come from. */
+  from?: "Steam" | "Riot Games";
 }) {
   if (paused)
     return (
@@ -355,14 +387,14 @@ function FeedStatus({
         You’re offline. News will load when you reconnect.
       </p>
     );
-  if (pending) return <p role="status">Loading Steam news…</p>;
+  if (pending) return <p role="status">Loading {from} news…</p>;
   if (error)
     return (
       // A designed outage state, not one line floating in empty space.
       <div role="alert" className="offline-panel">
         <p>
-          <strong>Steam news didn’t load.</strong> Your games, filters and read
-          state are saved; posts appear as soon as Steam responds.
+          <strong>{from} news didn’t load.</strong> Your games, filters and read
+          state are saved; posts appear as soon as {from} responds.
         </p>
         <button className="action secondary" onClick={retry}>
           Try again
@@ -387,6 +419,8 @@ export function BacklogFeed({
 } & NewsTabControls) {
   const trpc = useTRPC();
   const [includeCommunity, setIncludeCommunity] = useState(false);
+  // Riot's feed is all official posts; there are no community posts to add.
+  const riot = isRiotGame(steamAppId);
   // A failed server-side feed is retried here; fresh data replaces it.
   const query = useQuery(
     trpc.backlog.getSteamFeed.queryOptions(
@@ -402,6 +436,7 @@ export function BacklogFeed({
         pending={!feed && query.isPending}
         error={query.isError || feed?.available === false}
         retry={() => void query.refetch()}
+        from={riot ? "Riot Games" : "Steam"}
       />
     );
   const items = [...feed.patchNotes, ...feed.events]
@@ -415,19 +450,21 @@ export function BacklogFeed({
       onTabChange={onTabChange}
       countSince={countSince}
       emptyHint={
-        includeCommunity
+        includeCommunity || riot
           ? "for this game yet."
           : "from the developers yet. Community and press posts may have some."
       }
     >
-      <label className="check-label">
-        <input
-          type="checkbox"
-          checked={includeCommunity}
-          onChange={(event) => setIncludeCommunity(event.target.checked)}
-        />
-        Include community and press posts
-      </label>
+      {!riot && (
+        <label className="check-label">
+          <input
+            type="checkbox"
+            checked={includeCommunity}
+            onChange={(event) => setIncludeCommunity(event.target.checked)}
+          />
+          Include community and press posts
+        </label>
+      )}
     </NewsTabs>
   );
 }

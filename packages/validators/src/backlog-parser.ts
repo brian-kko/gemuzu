@@ -1,5 +1,7 @@
 import { z } from "zod/v4";
 
+import { isRiotGame } from "./riot";
+
 // Match PostgreSQL integer IDs and numeric(10, 2) prices.
 const SteamAppIdSchema = z.number().int().positive().max(2147483647);
 const PriceSchema = z.number().min(0).max(99999999.99).multipleOf(0.01);
@@ -43,6 +45,7 @@ export const PlatformSchema = z.enum([
   "gog",
   "epic",
   "ubisoft",
+  "riot",
   "other",
 ]);
 export type Platform = z.infer<typeof PlatformSchema>;
@@ -51,6 +54,7 @@ export const platformNames: Readonly<Record<Platform, string>> = {
   gog: "GOG Galaxy",
   epic: "Epic Games Launcher",
   ubisoft: "Ubisoft Connect",
+  riot: "Riot Client",
   other: "Another launcher",
 };
 
@@ -80,7 +84,10 @@ export function purchaseStoreFromDeal(storeId: string | null | undefined) {
  */
 export function defaultPlatform(
   store: PurchaseStore | null | undefined,
+  /** Riot's games always run in the Riot Client, wherever they came from. */
+  steamAppId?: number,
 ): Platform {
+  if (isRiotGame(steamAppId)) return "riot";
   return store === "gog" || store === "epic" || store === "ubisoft"
     ? store
     : store === "other"
@@ -88,11 +95,13 @@ export function defaultPlatform(
       : "steam";
 }
 
-/** Resolved launcher for an item: explicit choice, else inferred from store. */
+/** Riot games use the Riot Client. Other games use the override or store default. */
 export function itemPlatform(item: {
   platform?: Platform | null;
   purchaseStore?: PurchaseStore | null;
+  steamAppId?: number;
 }): Platform {
+  if (isRiotGame(item.steamAppId)) return "riot";
   return item.platform ?? defaultPlatform(item.purchaseStore);
 }
 
@@ -152,6 +161,8 @@ export const DealItemSchema = z.object({
   thumb: z.string(),
   source: z.enum(["cheapshark", "steam", "catalog"]).optional(),
   storeId: z.string().optional(),
+  storeName: z.string().min(1).optional(),
+  checkedAt: z.number().int().nonnegative().optional(),
   url: z.url().optional(),
   steamRedeemable: z.boolean().optional(),
 });

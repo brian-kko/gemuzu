@@ -8,6 +8,9 @@
 @import "./styles/updates.css";
 @import "./styles/patch.css";
 @import "./styles/home.css";
+@import "./styles/chrome.css";
+@import "./styles/art.css";
+@import "./styles/radar-chart.css";
 
 @source "../../../../packages/ui/src/*.{ts,tsx}";
 
@@ -117,8 +120,20 @@
   * {
     @apply border-border;
   }
+  /* One nav height for the bar, sticky offsets and the hero tuck-under;
+     a little extra breathing room above the bar on wide screens. */
+  :root {
+    --nav-h: 60px;
+    --nav-pad-top: 0px;
+  }
+  @media (min-width: 1024px) {
+    :root {
+      --nav-h: 68px;
+      --nav-pad-top: 6px;
+    }
+  }
   html {
-    scroll-padding-top: 76px;
+    scroll-padding-top: calc(var(--nav-h) + 16px);
   }
   /* Full-bleed sections use 100vw; never let that create sideways scroll. */
   body {
@@ -161,7 +176,7 @@
   .page-shell {
     @apply mx-auto flex w-full max-w-[1216px] flex-col gap-7 px-4 pt-7 pb-16 sm:px-6 sm:pt-9;
     /* At least a screen tall, so the footer never jumps into view as data loads. */
-    min-height: calc(100dvh - 60px);
+    min-height: calc(100dvh - var(--nav-h));
   }
   /* Transparent over the ambient background at the top; a near-solid tint
      (no blur) once content scrolls underneath. */
@@ -172,7 +187,9 @@
     /* Colour changes are instant; motion is transform/opacity only. */
   }
   .nav-shell {
-    @apply mx-auto flex h-[60px] max-w-[1216px] items-center gap-7 px-4 sm:px-6;
+    @apply mx-auto flex max-w-[1216px] items-center gap-7 px-4 sm:px-6;
+    height: var(--nav-h);
+    padding-top: var(--nav-pad-top);
   }
   .brand {
     @apply flex shrink-0 items-center gap-2.5;
@@ -189,7 +206,7 @@
     @apply relative flex min-w-0 items-center gap-0.5 self-stretch;
   }
   .nav-link {
-    @apply text-muted-foreground relative inline-flex items-center gap-2 px-3 text-sm font-medium whitespace-nowrap transition-colors;
+    @apply text-muted-foreground relative inline-flex items-center gap-2 px-3 text-sm font-medium whitespace-nowrap;
   }
   .nav-link svg {
     @apply hidden opacity-70;
@@ -256,7 +273,7 @@
   }
   /* A clear, tappable way back, named after where you came from. */
   .back-link {
-    @apply text-muted-foreground hover:text-foreground hover:bg-muted/60 -mb-3 -ml-2 inline-flex min-h-10 items-center gap-1.5 self-start rounded-md px-2 text-sm font-medium transition-colors;
+    @apply text-muted-foreground hover:text-foreground hover:bg-muted/60 -mb-3 -ml-2 inline-flex min-h-11 items-center gap-1.5 self-start rounded-md px-2 text-sm font-medium;
   }
   .back-link > span:first-child {
     @apply text-base leading-none;
@@ -292,7 +309,6 @@
       var(--foreground) 32%,
       transparent
     );
-    transition: text-decoration-color 0.12s ease-out;
   }
   .quiet-button {
     @apply text-muted-foreground hover:text-foreground inline-flex min-h-9 cursor-pointer items-center rounded-md px-2 text-sm font-medium disabled:opacity-50;
@@ -313,7 +329,7 @@
     scrollbar-width: none;
   }
   .filter-pill {
-    @apply text-muted-foreground hover:text-foreground bg-card inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm font-medium whitespace-nowrap transition-colors disabled:opacity-50;
+    @apply text-muted-foreground hover:text-foreground bg-card inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm font-medium whitespace-nowrap disabled:opacity-50;
     border-color: var(--control-border);
   }
   .filter-pill[aria-pressed="true"] {
@@ -325,7 +341,7 @@
     @apply flex gap-6 border-b;
   }
   .tab {
-    @apply text-muted-foreground hover:text-foreground relative inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm font-medium transition-colors;
+    @apply text-muted-foreground hover:text-foreground relative inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm font-medium;
   }
   .tab[aria-selected="true"] {
     @apply text-foreground;
@@ -432,6 +448,14 @@
     color: var(--signal);
     @apply min-h-5 text-xs;
   }
+  /* Any "Saved." message reads as a clear confirmation, not a footnote. */
+  .save-feedback:not(:empty) {
+    @apply rounded-full px-2.5 py-0.5 text-[13px] font-semibold;
+    width: fit-content;
+    color: color-mix(in srgb, var(--signal) 70%, var(--foreground));
+    background: color-mix(in srgb, var(--signal) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--signal) 40%, transparent);
+  }
   .save-state {
     @apply text-muted-foreground text-xs;
   }
@@ -450,7 +474,7 @@
     @apply bg-card rounded-lg border p-5 sm:p-6;
   }
   .game-card {
-    @apply bg-card flex min-w-0 flex-col overflow-hidden rounded-lg border transition-colors;
+    @apply bg-card flex min-w-0 flex-col overflow-hidden rounded-lg border;
   }
   .game-card:hover {
     border-color: color-mix(in srgb, var(--foreground) 30%, transparent);
@@ -699,7 +723,10 @@
     background: var(--signal);
     color: var(--primary-foreground);
   }
-  .nav-count.nav-alert {
+  /* Also on the current page, whose rule would otherwise set light text
+     on the lime badge. */
+  .nav-count.nav-alert,
+  .nav-link[aria-current="page"] .nav-count.nav-alert {
     background: var(--signal);
     color: var(--primary-foreground);
   }
@@ -708,9 +735,17 @@
     background: var(--signal);
   }
   /* A strip aligned to the page column, not loose text. */
+  /* A floating notice, so going offline never pushes the page down (it is
+     only known after hydration). Above the phone tab bar on small screens. */
   .offline-banner {
-    @apply mx-auto mt-3 w-[calc(100%-2rem)] max-w-[1168px] rounded-md border px-4 py-2.5 text-sm sm:w-[calc(100%-3rem)];
+    @apply bg-card fixed left-1/2 z-40 w-[min(560px,calc(100%-2rem))] -translate-x-1/2 rounded-md border px-4 py-2.5 text-sm shadow-lg;
+    bottom: 24px;
     border-left: 3px solid var(--warn);
+  }
+  @media (max-width: 639px) {
+    .offline-banner {
+      bottom: calc(68px + env(safe-area-inset-bottom));
+    }
   }
   .purchase-line {
     @apply text-muted-foreground flex items-center justify-between gap-3 text-sm;
@@ -776,6 +811,15 @@
   }
   .store-picker fieldset {
     @apply right-auto left-0 sm:right-0 sm:left-auto;
+  }
+  /* Fourteen stores in two columns instead of one tall scrolling list. */
+  @media (min-width: 640px) {
+    .store-picker fieldset {
+      @apply w-[26rem] grid-cols-2 gap-x-4;
+    }
+    .store-picker fieldset > :not(label) {
+      @apply col-span-full;
+    }
   }
   .popover-picker fieldset > label:not(.field-label) {
     @apply flex min-h-8 cursor-pointer items-center gap-3 text-sm;
@@ -861,7 +905,7 @@
     @apply text-muted-foreground text-xs;
   }
   .strip-price {
-    @apply flex flex-col items-end font-mono text-base font-medium tabular-nums hover:underline;
+    @apply flex min-h-11 flex-col items-end justify-center font-mono text-base font-medium tabular-nums hover:underline;
     color: var(--price-ink);
   }
   .strip-price span {
@@ -947,11 +991,14 @@
     content: "";
     @apply absolute inset-0;
     background:
-      /* Top fade keeps the transparent nav readable over bright art. */
+      /* Top fade keeps the transparent nav and the back link at ≥4.5:1
+         even over pure yellow art; it clears before the title art. */
       linear-gradient(
         to bottom,
-        color-mix(in srgb, var(--background) 82%, transparent) 0,
-        transparent 120px
+        color-mix(in srgb, var(--background) 92%, transparent) 0,
+        color-mix(in srgb, var(--background) 85%, transparent)
+          calc(var(--nav-h) + 56px),
+        transparent calc(var(--nav-h) + 160px)
       ),
       linear-gradient(
         to top,
@@ -969,26 +1016,28 @@
   .game-hero {
     @apply min-h-[360px] rounded-none border-x-0 border-t-0 sm:min-h-[440px];
     margin-inline: calc(50% - 50vw);
-    margin-top: calc(-60px - 1.75rem);
+    margin-top: calc(-1 * var(--nav-h) - 1.75rem);
   }
   @media (min-width: 640px) {
     .game-hero {
-      margin-top: calc(-60px - 2.25rem);
+      margin-top: calc(-1 * var(--nav-h) - 2.25rem);
     }
   }
   .hero-body {
-    @apply relative mx-auto w-full max-w-[1216px] space-y-4 px-4 pt-24 pb-8 sm:px-6 sm:pb-10;
+    @apply relative mx-auto w-full max-w-[1216px] space-y-4 px-4 pt-18 pb-8 sm:px-6 sm:pb-10;
   }
   .hero-body > :not(.back-link) {
     @apply max-w-2xl;
   }
   .hero-body .back-link {
-    @apply absolute top-[72px];
+    @apply flex w-fit;
+    position: static;
+    margin-block: 0 24px;
   }
   /* Same height whether the title ends up as a wordmark or as text, so
      swapping an emblem logo for the name doesn't shift the page. */
   .hero-title {
-    @apply flex min-h-[168px] flex-col justify-end sm:min-h-[200px];
+    @apply flex min-h-[128px] flex-col justify-end sm:min-h-[160px];
   }
   .hero-description {
     @apply text-muted-foreground max-w-prose leading-relaxed;
@@ -1003,7 +1052,9 @@
   }
   .hero-eyebrow {
     font-family: var(--font-display);
-    @apply mb-3 block text-sm font-semibold tracking-[0.14em] uppercase;
+    /* 20px line + 12px gap + the logo slot = the title's min-height, so the
+       logo loading (or giving way to the name) never moves the page. */
+    @apply mb-3 block text-sm leading-5 font-semibold tracking-[0.14em] uppercase;
     color: #d8f08a;
   }
   .hero-name {
@@ -1011,7 +1062,7 @@
     @apply block text-5xl leading-none font-bold uppercase sm:text-6xl;
   }
   .hero-logo {
-    @apply block h-auto max-h-32 w-auto max-w-[min(360px,80%)] object-contain object-left sm:max-h-40;
+    @apply block h-24 w-auto max-w-[min(360px,80%)] object-contain object-left sm:h-32;
   }
   .hub-art {
     @apply w-full shrink-0 rounded-lg md:max-w-[44%];
@@ -1204,10 +1255,13 @@
   .spotlight-art::after {
     content: "";
     @apply absolute inset-0;
+    /* Deep enough at the label line that "Playing" stays ≥4.5:1 on
+       bright art. */
     background: linear-gradient(
       to top,
       #121411 6%,
-      color-mix(in srgb, #121411 55%, transparent) 50%,
+      color-mix(in srgb, #121411 78%, transparent) 50%,
+      color-mix(in srgb, #121411 30%, transparent) 85%,
       transparent
     );
   }
@@ -1223,11 +1277,16 @@
     @apply w-full text-xs font-semibold tracking-[0.12em] uppercase;
     color: #d8f08a;
   }
+  /* A small ink chip: readable (≈13:1) over any cover art. */
+  .spotlight-status > span {
+    @apply inline-block rounded px-1.5 py-0.5;
+    background: #121411;
+  }
   .spotlight-list {
     @apply grid gap-1;
   }
   .spotlight-pick > button {
-    @apply hover:bg-muted/60 flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors;
+    @apply hover:bg-muted/60 flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left;
   }
   .spotlight-pick > button {
     box-shadow: inset 2px 0 0 transparent;
@@ -1364,6 +1423,9 @@
   .store-baseline {
     @apply bg-muted/60 -mx-2 rounded px-2;
   }
+  .baseline-age {
+    @apply text-muted-foreground font-sans text-xs font-normal;
+  }
   .baseline-tag {
     @apply text-muted-foreground ml-1 text-xs font-normal;
   }
@@ -1376,6 +1438,12 @@
   }
   .summary-row .summary-line {
     @apply mt-0;
+  }
+  /* Loading and failure share a two-line slot, so "Checking stores…"
+     turning into the outage message (two lines on phones) doesn't push the
+     collection editor down. */
+  .price-status {
+    min-height: 3rem;
   }
   .checked-at {
     @apply text-muted-foreground text-sm;
@@ -1401,6 +1469,42 @@
   }
   .own-prompt-title {
     @apply text-muted-foreground col-span-full text-xs;
+  }
+  /* Follow-up after adding a game: say plainly that it worked, then confirm
+     each detail as it saves. */
+  .target-prompt {
+    @apply grid gap-2 pt-1;
+  }
+  .prompt-added {
+    @apply col-span-full flex items-center gap-1.5 text-sm font-semibold;
+  }
+  .prompt-added > span {
+    color: var(--signal);
+  }
+  .save-status {
+    @apply min-h-7;
+  }
+  .save-status-text {
+    @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[13px];
+    color: var(--muted-foreground);
+  }
+  .save-status-text.is-saved {
+    @apply font-semibold;
+    color: color-mix(in srgb, var(--signal) 70%, var(--foreground));
+    background: color-mix(in srgb, var(--signal) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--signal) 40%, transparent);
+    animation: save-pop 240ms ease-out;
+  }
+  @keyframes save-pop {
+    from {
+      opacity: 0;
+      transform: translateY(4px) scale(0.97);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .save-status-text.is-saved {
+      animation: none;
+    }
   }
   .card-heading {
     @apply flex items-start justify-between gap-2;
@@ -1475,14 +1579,23 @@
   }
   .patch-hero {
     @apply relative isolate flex min-h-64 items-end overflow-hidden rounded-xl border;
-    background: #0d1215;
+    /* Artwork remains a dark surface in either page theme. */
+    --background: #121411;
+    --foreground: #f2f4eb;
+    --muted-foreground: #c3c9ba;
+    --border: #2c3227;
+    --signal: #c8ed78;
+    background: var(--background);
+    color: var(--foreground);
   }
   .patch-hero-art {
-    @apply absolute inset-0 -z-10 h-full w-full object-cover opacity-60;
+    @apply absolute inset-0 h-full w-full object-cover opacity-60;
+    z-index: -2;
   }
   .patch-hero::before {
     content: "";
-    @apply absolute inset-0 -z-10;
+    @apply absolute inset-0;
+    z-index: -1;
     background: linear-gradient(
       100deg,
       rgb(8 12 14 / 0.95) 0%,
@@ -1583,7 +1696,7 @@
     @apply flex flex-wrap gap-2;
   }
   .glance-tile {
-    @apply bg-background inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-md border py-1.5 pr-1.5 pl-3 text-left text-sm font-medium transition-colors;
+    @apply bg-background inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-md border py-1.5 pr-1.5 pl-3 text-left text-sm font-medium;
     border-left: 3px solid var(--kind);
   }
   .glance-tile:hover {
@@ -1776,9 +1889,11 @@
   /* ---------- Motion & interaction ----------
      Transform/opacity only (cheap in software rendering); all of it is
      neutralised by the reduced-motion block at the end of this file. */
+  /* Solid once content scrolls under it: a 95% tint let controls show
+     through and look like they overlapped the bar. */
   .site-nav[data-scrolled] {
     border-bottom-color: var(--border);
-    background: color-mix(in srgb, var(--background) 95%, transparent);
+    background: var(--background);
   }
   .nav-links::after {
     content: "";
@@ -1867,7 +1982,8 @@
     color: var(--signal);
   }
   .nav-count {
-    @apply absolute top-1.5 left-1/2 ml-2 min-w-4 px-1 text-[12px];
+    @apply absolute top-1.5 min-w-4 px-1 text-[12px];
+    left: calc(50% + 10px);
   }
   .nav-controls .action.secondary {
     @apply px-3;
@@ -1876,14 +1992,19 @@
     @apply min-h-9 px-3;
   }
   .nav-dot {
-    @apply absolute top-2 left-1/2 ml-2;
+    @apply absolute top-2;
+    left: calc(50% + 10px);
   }
   .view-toggle {
     display: none;
   }
   /* Hint that chip rows scroll sideways. */
   .chip-scroller {
-    mask-image: linear-gradient(to right, #000 85%, transparent);
+    mask-image: linear-gradient(
+      to right,
+      #000 calc(100% - var(--chip-fade, 15%)),
+      transparent
+    );
   }
   /* The add-game dialog becomes a top sheet so the keyboard can't cover results. */
   .add-game-dialog {
@@ -2161,7 +2282,6 @@
   :is(a, button).text-link:not(p *),
   .sample-note .text-link,
   .checked-at .text-link,
-  .back-link,
   .collection-counts a,
   .store-prices a,
   .section-heading .text-link,
@@ -2177,42 +2297,64 @@
     padding-block: 13px;
     margin-block: -13px;
   }
+  /* Phone Deals rows keep titles inline, so the hit area is the text box plus
+     padding; 13px leaves a 15px title at 43px. Padding doesn't move the text. */
+  @media (width < 768px) {
+    .deal-results .deal-title > a {
+      padding-block: 14px;
+    }
+  }
 }
 
 /* ---------- Ambient background ----------
-   One bounded region under the header (it scrolls away with the page). Only
-   the main field drifts, via transform: painted once, never repainted, so it
-   stays cheap with software rendering. Game and patch pages tint the second
-   field with a colour sampled from the game's artwork. */
+   Spans the whole page and scrolls with it. Only the main field drifts, via
+   transform; everything else is painted once, so it stays cheap with
+   software rendering. Each page colours the tint and aurora fields from its
+   own games' artwork (useAmbientPalette); without art they stay olive. */
+body {
+  position: relative;
+}
 :root {
   --ambient-main: 123 152 72;
   --ambient-tint: 66 102 25;
+  --ambient-aurora: var(--ambient-main);
   --ambient-main-alpha: 0.12;
   --ambient-tint-alpha: 0.06;
-  --ambient-dot: transparent;
+  --ambient-aurora-alpha: 0.07;
+  --ambient-deep-alpha: 0.05;
+  --ambient-dot: rgb(66 80 40 / 0.06);
 }
 :root.dark {
   --ambient-main: 123 152 72;
   --ambient-tint: 201 239 120;
   --ambient-main-alpha: 0.22;
   --ambient-tint-alpha: 0.08;
+  --ambient-aurora-alpha: 0.1;
+  --ambient-deep-alpha: 0.07;
   --ambient-dot: rgb(201 239 120 / 0.045);
 }
 .ambient {
   position: absolute;
-  inset: 0 0 auto;
+  inset: 0;
   z-index: -1;
-  height: 520px;
   overflow: hidden;
   pointer-events: none;
 }
+/* Dots strongest under the header, then a faint texture all the way down,
+   fading out gently rather than stopping at a line. */
 .ambient-grid {
   position: absolute;
-  inset: 0 0 auto;
-  height: 220px;
+  inset: 0;
   background-image: radial-gradient(var(--ambient-dot) 1px, transparent 1.5px);
   background-size: 24px 24px;
-  mask-image: linear-gradient(to bottom, #000, transparent);
+  mask-image: linear-gradient(
+    to bottom,
+    #000 0,
+    rgb(0 0 0 / 0.75) 160px,
+    rgb(0 0 0 / 0.3) 520px,
+    rgb(0 0 0 / 0.3) calc(100% - 320px),
+    transparent
+  );
 }
 .ambient-field {
   position: absolute;
@@ -2249,9 +2391,48 @@
     transparent 70%
   );
 }
+/* Aurora: a second, larger glow on the left in the colour of the page's
+   second game, overlapping the main field so the colours blend. */
+.ambient-aurora {
+  top: 120px;
+  left: max(-160px, calc(50% - 820px));
+  width: 680px;
+  height: 460px;
+  background: radial-gradient(
+    closest-side,
+    rgb(var(--ambient-aurora) / var(--ambient-aurora-alpha)),
+    transparent 72%
+  );
+}
+/* Still glows further down the page. */
+.ambient-deep {
+  width: 900px;
+  height: 640px;
+  background: radial-gradient(
+    closest-side,
+    rgb(var(--ambient-aurora) / var(--ambient-deep-alpha)),
+    transparent 72%
+  );
+}
+.ambient-deep-1 {
+  top: 900px;
+  left: max(-240px, calc(50% - 900px));
+}
+.ambient-deep-2 {
+  top: 1800px;
+  right: max(-240px, calc(50% - 900px));
+  background: radial-gradient(
+    closest-side,
+    rgb(var(--ambient-tint) / var(--ambient-deep-alpha)),
+    transparent 72%
+  );
+}
 /* A sampled artwork colour is a little stronger than the default lime. */
 :root[style*="--ambient-tint"] {
-  --ambient-tint-alpha: 0.08;
+  --ambient-tint-alpha: 0.12;
+}
+:root[style*="--ambient-aurora"] {
+  --ambient-aurora-alpha: 0.12;
 }
 @keyframes ambient-drift {
   to {
@@ -2260,11 +2441,10 @@
 }
 /* Phones: one still field, no dots. */
 @media (max-width: 767px) {
-  .ambient {
-    height: 360px;
-  }
   .ambient-grid,
-  .ambient-tint {
+  .ambient-tint,
+  .ambient-aurora,
+  .ambient-deep {
     display: none;
   }
   .ambient-main {

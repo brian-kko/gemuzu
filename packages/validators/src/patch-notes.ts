@@ -73,10 +73,13 @@ const costlyStat =
 // A line that describes new behaviour ("Pommel Hit now also disarms") is a
 // change even without an increase/decrease verb.
 const behaviourPattern = /\b(now|instead|anymore)\b/i;
+// "slow from -24% … to -28%": a value moved, even with no direction word.
+const fromToPattern = /\bfrom\b[^.!?]*?\bto\s*[-+]?\d/i;
 const adjustedPattern =
   /\b(chang\w*|adjust\w*|rework\w*|updat\w*|tweak\w*|rebalanc\w*)\b/i;
 const contextLabel =
   /^(problem|issue|why|context|intent|expectation|goal|reason|background|known issues?|developer('s)? notes?)\b/i;
+const knownIssuesHeading = /^\W*known issues?\b/i;
 const systemSection =
   /\b(system|general|gameplay|ui|ux|interface|performance|audio|server|network|quality of life|qol|balance|economy|progression|matchmaking|stability)\b/i;
 const versionPattern =
@@ -86,7 +89,18 @@ const versionPattern =
  * Classifies one change line. "Increased" is a buff unless the stat is one
  * where more is worse (cooldown, cost, recoil, ...), where it's a nerf.
  */
+// A line that leads with what was done is a change even when it mentions an
+// earlier patch ("Reverted the changes from the previous patch").
+const leadingChange =
+  /^\W*(?:fixed|added|increased|decreased|reduced|removed|adjusted|improved|resolved|corrected|rebalanced|changed|reworked|updated|tweaked|reverted|lowered|raised)\b/i;
+const previousPatch = /\b(?:previous|last|prior) (?:patch|update|hotfix)\b/i;
+
 export function classifyChange(text: string): ChangeKind {
+  // "The correct values are:" introduces values; it isn't a change itself.
+  if (text.trim().endsWith(":")) return "note";
+  // Context about an earlier patch ("…changes in the previous patch were
+  // calculated incorrectly") explains this one rather than changing anything.
+  if (previousPatch.test(text) && !leadingChange.test(text)) return "note";
   if (fixPattern.test(text)) return "fix";
   if (removedPattern.test(text)) return "removed";
   if (newPattern.test(text)) return "new";
@@ -99,7 +113,8 @@ export function classifyChange(text: string): ChangeKind {
   if (up && down) return "adjusted";
   return adjustedPattern.test(text) ||
     comparativePattern.test(text) ||
-    behaviourPattern.test(text)
+    behaviourPattern.test(text) ||
+    fromToPattern.test(text)
     ? "adjusted"
     : "note";
 }
@@ -263,7 +278,7 @@ export function parsePatchNotes(contents: string, title = ""): ParsedPatch {
       section = { title: heading, subjects: [] };
       sections.push(section);
       subject = null;
-      contextMode = false;
+      contextMode = knownIssuesHeading.test(heading);
       continue;
     }
     if (!trimmed.startsWith("\u0001") && dashBullet.test(trimmed))
@@ -275,6 +290,14 @@ export function parsePatchNotes(contents: string, title = ""): ParsedPatch {
       /^(?:\[(b|i|u)\]\s*)+([\s\S]+?)(?:\s*\[\/(?:b|i|u)\])+$/i.exec(body);
     const text = cleanSteamText(body);
     if (!text) continue;
+    // Publishers also use plain or emoji-prefixed labels instead of h-tags.
+    if (knownIssuesHeading.test(text)) {
+      section = { title: stripEmoji(text).replace(/:$/, ""), subjects: [] };
+      sections.push(section);
+      subject = null;
+      contextMode = true;
+      continue;
+    }
     if (!isItem && emphasised && isShortLabel(text) && !/[.!?]$/.test(text)) {
       // A bold "Label:" is either developer context or a category of changes
       // ("General:", "Heroes:"), which reads best as its own section.
@@ -300,11 +323,13 @@ export function parsePatchNotes(contents: string, title = ""): ParsedPatch {
         context: [],
       };
       section.subjects.push(subject);
-      contextMode = false;
+      contextMode = knownIssuesHeading.test(section.title);
       continue;
     }
     if (!isItem && text.endsWith(":") && isShortLabel(text)) {
-      contextMode = contextLabel.test(text);
+      contextMode =
+        knownIssuesHeading.test(section?.title ?? "") ||
+        contextLabel.test(text);
       continue;
     }
     if (!section && !isItem) {
@@ -380,7 +405,10 @@ export function summarizePatch(patch: ParsedPatch): PatchSummary {
     removed: 0,
     note: 0,
   };
-  const subjects = patch.sections.flatMap((section) => section.subjects);
+  const sections = patch.sections.filter(
+    (section) => !knownIssuesHeading.test(section.title),
+  );
+  const subjects = sections.flatMap((section) => section.subjects);
   for (const subject of subjects)
     for (const change of subject.changes) counts[change.kind] += 1;
   const groups = groupOrder
@@ -405,7 +433,7 @@ export function summarizePatch(patch: ParsedPatch): PatchSummary {
   ].filter(Boolean) as string[];
   // Name real sections; a post without headings only has the default one,
   // so say how many things changed instead of "across Patch notes".
-  const named = patch.sections
+  const named = sections
     .map((section) => section.title)
     .filter((title) => title && title !== "Patch notes");
   const areas = named.length

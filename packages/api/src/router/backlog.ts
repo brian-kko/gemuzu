@@ -11,17 +11,28 @@ import {
   DealItemSchema,
   GameSearchInputSchema,
   GameSearchResultSchema,
+  isRiotGame,
   parsePatchNotes,
   PatchNotesInputSchema,
+  PriceHistoryInputSchema,
+  PriceHistoryOutputSchema,
+  priceHistorySteps,
   SearchDealsInputSchema,
+  SteamDealMatchSchema,
+  SteamEditionLookupSchema,
   SteamFeedInputSchema,
+  SteamLookupStatusSchema,
+  SteamQuoteSchema,
   summarizePatch,
   UpsertBacklogItemSchema,
 } from "@acme/validators";
 
 import { catalogVerifiedAt } from "../curated-games";
+import { addSteamEditionMatches, lookupSteamEdition } from "../edition-match";
 import { summarizePatchWithAi } from "../patch-ai";
+import { getObservedPriceHistory } from "../price-history";
 import {
+  fetchCheapSharkAllTimeLow,
   fetchCollectionFeed,
   fetchDealsWithStatus,
   fetchGameMetadata,
@@ -82,7 +93,13 @@ export const backlogRouter = {
     .input(SearchDealsInputSchema)
     .output(
       z.object({
-        offers: z.array(DealItemSchema),
+        offers: z.array(
+          DealItemSchema.extend({
+            steamMatch: SteamDealMatchSchema.optional(),
+            steamQuote: SteamQuoteSchema.optional(),
+            steamLookupStatus: SteamLookupStatusSchema.optional(),
+          }),
+        ),
         /** False when stores were unreachable; offers are then saved ones. */
         live: z.boolean(),
         snapshotAt: z.string().nullable(),
@@ -92,9 +109,17 @@ export const backlogRouter = {
       const result = await fetchDealsWithStatus(input?.query, input);
       return {
         ...result,
+        offers: result.live
+          ? await addSteamEditionMatches(result.offers, 1500)
+          : result.offers,
         snapshotAt: result.live ? null : catalogVerifiedAt,
       };
     }),
+
+  getSteamEditionMatch: publicProcedure
+    .input(z.object({ title: z.string().trim().min(1).max(1000) }))
+    .output(SteamEditionLookupSchema)
+    .query(({ input }) => lookupSteamEdition(input.title)),
 
   // Free for everyone: structured notes plus a rules-based summary.
   getPatchNotes: publicProcedure
@@ -144,13 +169,19 @@ export const backlogRouter = {
 
   getSteamPrices: publicProcedure
     .input(
-      z.object({
-        steamAppIds: z
-          .array(z.number().int().positive().max(2147483647))
-          .max(60),
-      }),
+      z
+        .object({
+          steamAppIds: z
+            .array(z.number().int().positive().max(2147483647))
+            .max(60),
+          packageId: z.number().int().positive().optional(),
+        })
+        .refine(
+          ({ steamAppIds, packageId }) =>
+            packageId == null || steamAppIds.length === 1,
+        ),
     )
-    .query(({ input }) => fetchSteamPrices(input.steamAppIds)),
+    .query(({ input }) => fetchSteamPrices(input.steamAppIds, input.packageId)),
 
   getGamePrices: publicProcedure
     .input(
@@ -159,6 +190,24 @@ export const backlogRouter = {
     .query(async ({ input }) => ({
       prices: await fetchGamePrices(input.steamAppId),
     })),
+
+  getPriceHistory: publicProcedure
+    .input(PriceHistoryInputSchema)
+    .output(PriceHistoryOutputSchema)
+    .query(async ({ ctx, input: { steamAppId, days } }) => {
+      if (isRiotGame(steamAppId))
+        return { points: [], observedSince: null, allTimeLow: null, steps: [] };
+
+      const [history, allTimeLow] = await Promise.all([
+        getObservedPriceHistory(ctx.db, steamAppId, days),
+        fetchCheapSharkAllTimeLow(steamAppId),
+      ]);
+      return {
+        ...history,
+        allTimeLow,
+        steps: priceHistorySteps(history.points),
+      };
+    }),
 
   removeBacklogItem: protectedProcedure
     .input(
