@@ -88,6 +88,9 @@ KEEP (what must not regress)
 | 7     | —     | 9.2  | astra hit the Codex limit; Opus: AA over art, billboard art, patch counts, singleton was-price |
 | 8     | 9.0 (9.31 capped) | 9.0 (9.2 capped) | Deck everywhere, Riot games, aurora; capped by Deals placeholder overflow (both), deck a11y, −$0.00 ledger, Riot editor (astra) |
 | 9     | 9.0 (9.32 capped) | 9.3 | All audit gates pass; astra caps on stale offline savings and unknown spend; both flag Deals ranking/deck, Riot leftovers, transitions |
+| 10    | 9.0 (9.20 capped) | 9.0 (9.1 capped) | Price Radar, arrow chart, edition matching; capped by honesty/layout |
+| 11    | 9.0 (capped) | 9.0 (9.2 capped) | Gates: honesty, layout, states (astra); layout (Opus) |
+| 12    | 9.0 (9.31 capped) | 9.0 (9.2 capped) | astra: honesty (game-price route expiry), layout (gap vs target label), states (unfinished edition lookup) |
 
 ## Status and open items
 
@@ -401,3 +404,31 @@ row and "Price unavailable" cards; one offline notice on Deals; chart gaps as a
 hatched axis band. Audit: all gates; e2e 118/118.
 Lesson: when two stylesheets in the same layer target one element, the later
 file wins at equal specificity; scope page rules (`.deals-page …`).
+
+**Round 12 astra (2026-12-01): 9.0 (9.31 weighted), capped by honesty, layout
+and states.** Review: `ux/reviews/astra-r12.md`. Reviewed after the Opus fixes.
+Round-13 blocking list:
+1. Honesty: `getGamePrices` stamps cache hits with `verifiedAt` = now, so a
+   9-minute-old read still shows "$95.00 less than Steam" on Wishlist, Home
+   price watch and game detail. Carry retailer and Steam read times through
+   the route (incl. Steam fallback); expire each claim from its inputs; chart
+   snapshot uses the original observation date.
+2. States: a cold edition lookup past the server cutoff returns `none` → "No
+   Steam match". Return a per-offer lookup status: "Checking Steam…" while a
+   follow-up is pending, "Steam check unavailable · Retry" on failure, "No
+   Steam match" only after a completed miss.
+3. Grouping: two confirmed packages (Deluxe 1001, Digital Deluxe 1002) collapse
+   into one row. Group by package ID; merge title-only aliases only when one
+   identity fits. Legacy edition-title watches for a base app must show the
+   base title and say the target is a base-game target before alerting.
+4. Layout: chart "No data" gap label can overlap "Your target $25.00". Move
+   the target into the caption when boxes intersect; extend the audit gate to
+   both labels at 840/1024.
+5. Ledger: 1024 truncates the edition ("Realms of Ruin…"); give the suffix its
+   own line or the three-line title through 1279. At split widths use "No
+   match" / "Not sold" with full accessible text.
+6. Partial coverage: "No target hits among 1 of 2 games checked" + retry on
+   Deals strip and Wishlist summary; wide Deals eyebrow "0 of 24 compared".
+Also open from Opus 3: longer chart periods only when they add coverage.
+Nits: reclaim the empty observations line at 840; "Only Steam listed a price".
+
