@@ -92,6 +92,7 @@ KEEP (what must not regress)
 | 11    | 9.0 (capped) | 9.0 (9.2 capped) | Gates: honesty, layout, states (astra); layout (Opus) |
 | 12    | 9.0 (9.31 capped) | 9.0 (9.2 capped) | astra: honesty (game-price route expiry), layout (gap vs target label), states (unfinished edition lookup) |
 | 13    | — (Opus B stand-in: 9.0, 9.28 capped) | 9.3 (9.26, no cap) | Codex out of usage: two Opus reviewers. B caps on states (aged price shown as outage); A: first round with no gate fail since round 9 |
+| 14    | 9.0 (9.35 capped) | 9.0 (9.34 capped) | Both cap on layout (target label on the gap band); astra also honesty (game-detail ledger saving after Steam expiry) and states (aged reads counted as checked) |
 
 ## Status and open items
 
@@ -508,3 +509,31 @@ Integration: the coarse-pointer block in styles.css is unlayered, so it beats
 every page stylesheet; phone Deals title padding (13 → 14 px, 43 → 45 px tall)
 had to go there. Audit: all gates (106 captures); e2e 150/150; validators 269;
 api 16; lint 10 known.
+
+**Round 14 reviews (2026-12-01): astra 9.0 (9.35 weighted; honesty, layout,
+states), Opus 9.0 (9.34 weighted; layout).** Reviews: `ux/reviews/astra-r14.md`,
+`ux/reviews/opus-r14.md`. Round-15 list:
+1. Chart target text on the hatched gap band (both, layout gate): include the
+   gap rectangle in the target text's collision test (3 px margin), fall back
+   to the caption; audit must measure text box vs band.
+2. One freshness result per render (astra 1, honesty): game-detail ledger shows
+   −$95 after the Steam read expired while the headline withdrew it; Deals
+   comparison accepts reads 10 min ahead. Check each timestamp at render
+   (TTL + 2 min forward tolerance) for headline, ledger, age label, Deals.
+3. Count fresh checks explicitly (astra 3) and close the expiry gap (Opus 3):
+   zero fresh results must not read "Nothing has hit your targets yet";
+   re-check ~30 s before expiry; cap server cache reuse at 60 s so a re-check
+   gets a new read; alerts/nav badge must not blink on idle pages.
+4. Back off after a failed expiry refresh (astra 4): currently retries every
+   1 s on 503; next automatic attempt at 60 s, manual Retry immediate.
+5. Legacy edition watch in the Wishlist masthead (astra 2): base title, no
+   target line or verdict until "Keep target for base game".
+6. "Lowest seen" (astra 5): compute from stored observations plus the live
+   read; today's live rise must not hide today's stored low.
+7. Deals uncompared Buy link (Opus 2, layout gate): overflows into Find at
+   768–1279 and wraps everywhere; use the empty "You save" cell. Uncompared
+   tier still ~57 % of ledger height at 1440.
+8. Wishlist masthead loading (Opus 4): text over a blank block, then a 43 px
+   (desktop) / 93 px (phone) jump when history lands; today's mark is a plain
+   dot; the arrowhead never shows in captures.
+
