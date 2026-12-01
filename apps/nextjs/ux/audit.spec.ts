@@ -697,7 +697,8 @@ test("layout: gap and target chart labels at split and laptop widths", async ({
         {
           name: "backlog-guest",
           value: "saved",
-          url: `http://localhost:${process.env.UX_PORT ?? 3100}`,
+          domain: "localhost",
+          path: "/",
         },
       ]);
       await page.addInitScript((mode) => {
