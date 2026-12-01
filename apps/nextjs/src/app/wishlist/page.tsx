@@ -225,26 +225,26 @@ function WatchCard({
             </div>
           )}
         </dl>
-        {showHistory && (
-          <div className="watch-track-slot">
-            {pending ? (
-              <div className="watch-track-placeholder" aria-hidden="true">
-                <span className="watch-skeleton watch-skeleton-rail" />
-                <span className="watch-skeleton watch-skeleton-legend" />
-              </div>
-            ) : offer?.price != null ? (
-              <PriceTrack
-                current={offer.price}
-                target={free ? undefined : item.targetPrice}
-                low={
-                  prices?.historicalLowSource === "cheapshark"
-                    ? prices.historicalLow
-                    : null
-                }
-              />
-            ) : null}
-          </div>
-        )}
+        {/* Always mounted: a failed check leaves it empty rather than pulling
+            the actions up under the reader's pointer. */}
+        <div className="watch-track-slot">
+          {!showHistory ? null : pending ? (
+            <div className="watch-track-placeholder" aria-hidden="true">
+              <span className="watch-skeleton watch-skeleton-rail" />
+              <span className="watch-skeleton watch-skeleton-legend" />
+            </div>
+          ) : offer?.price != null ? (
+            <PriceTrack
+              current={offer.price}
+              target={free ? undefined : item.targetPrice}
+              low={
+                prices?.historicalLowSource === "cheapshark"
+                  ? prices.historicalLow
+                  : null
+              }
+            />
+          ) : null}
+        </div>
         {editing && !free && (
           <PriceField
             label="Target price"

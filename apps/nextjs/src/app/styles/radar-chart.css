@@ -84,7 +84,7 @@
   }
 
   .price-radar {
-    grid-template-columns: 150px 368px;
+    grid-template-columns: 130px 388px;
     grid-template-rows: auto auto;
     align-items: start;
     align-content: start;
@@ -119,11 +119,12 @@
   .price-radar-sector {
     position: absolute;
     top: calc(50% + var(--sector-y));
-    width: 66px;
+    /* All the room beside the rim; store names break only between words. */
+    width: calc(50% - 118px);
     color: var(--muted-foreground);
     font-size: 12px;
     line-height: 14px;
-    overflow-wrap: anywhere;
+    overflow-wrap: normal;
     transform: translateY(-50%);
   }
 

@@ -3223,8 +3223,11 @@ for (const scenario of [
               has: page.getByRole("heading", { name: "Hades", exact: true }),
             });
       await expect(unchecked.getByText("History unavailable")).toHaveCount(0);
+      // The track slot stays mounted (so nothing moves) but shows nothing.
       await expect(
-        unchecked.locator(".watch-track-slot, .watch-buy-placeholder"),
+        unchecked.locator(
+          ".watch-track-slot:not(:empty), .watch-buy-placeholder",
+        ),
       ).toHaveCount(0);
       await expect(unchecked.locator('[data-field="target"]')).toBeVisible();
       const own = unchecked.getByRole("button", { name: "I own this" });

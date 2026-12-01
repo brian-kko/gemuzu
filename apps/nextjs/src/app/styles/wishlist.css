@@ -14,6 +14,13 @@
     min-height: 416px;
   }
 
+  /* Wider cards wrap less; this matches a live card, so no blank tail. */
+  @media (width >= 640px) {
+    .game-card.watch-card[data-price-watch] {
+      min-height: 390px;
+    }
+  }
+
   .game-card.watch-card > .game-art {
     width: 100%;
     margin: 0;
