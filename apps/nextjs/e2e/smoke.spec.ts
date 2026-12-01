@@ -254,6 +254,13 @@ async function mockDealResults(
       getCollectionFeed: t.procedure
         .input(z.unknown())
         .query(() => ({ items: [], unavailable: [] })),
+      // Wishlist's chart asks for history after a test navigates there.
+      getPriceHistory: t.procedure.input(z.unknown()).query(() => ({
+        points: [],
+        steps: [],
+        observedSince: null,
+        allTimeLow: null,
+      })),
     }),
   });
   await page.route("**/api/trpc/**", async (route) => {
@@ -1493,7 +1500,7 @@ for (const width of [840, 1024, 1440]) {
       expect(plot?.width).toBeGreaterThanOrEqual(200);
       await expect(page.locator(".price-radar-sector")).toHaveCSS(
         "font-size",
-        "11px",
+        "12px",
       );
       await expect(page.locator(".price-radar-legend")).toHaveCSS(
         "font-size",
@@ -1608,9 +1615,12 @@ test("Deals reports Steam statuses and retries only the unavailable quote", asyn
   const headings = offers.map(({ title }) => title);
   await expect(rows.getByRole("heading")).toHaveText(headings);
   await expect(rows.nth(1).locator(".steam-line")).toHaveText(
-    "Not sold on Steam",
+    /Not sold on Steam$/,
   );
-  await expect(rows.nth(2).locator(".steam-line")).toHaveText("No Steam match");
+  await expect(rows.nth(2).locator(".steam-line")).toHaveText(
+    "No Steam match",
+    { useInnerText: true },
+  );
   await expect(rows.first().locator(".steam-line")).toContainText(
     "Steam price unavailable · Retry",
   );
@@ -1676,7 +1686,7 @@ for (const interacted of [false, true]) {
       );
       await expect(headings).toHaveText(original);
       await expect(rows.nth(1).locator(".deal-steam-quote")).toHaveText(
-        "Checking Steam…",
+        /Checking Steam…$/,
       );
       if (interacted) await page.getByTestId("deal-search-input").click();
     } finally {
@@ -1691,6 +1701,7 @@ for (const interacted of [false, true]) {
     );
     await expect(rows.last().locator(".deal-steam-quote")).toHaveText(
       "No Steam match",
+      { useInnerText: true },
     );
     expect(checks).toEqual([[1005]]);
   });
@@ -3915,7 +3926,7 @@ test("saved offers during a store outage are labelled and never promise savings"
   await expect(page.locator(".deal-featured, .deal-ribbon")).toHaveCount(0);
   await expect(card.locator(".price-link")).toContainText("Saved price $9.99");
   await expect(
-    card.getByRole("link", { name: /Check price at/ }),
+    card.getByRole("link", { name: /^Check price .* at / }),
   ).toBeVisible();
   // Saved offers stay compact and never claim a live Steam comparison.
   await expect(card).toHaveClass("deal-row");

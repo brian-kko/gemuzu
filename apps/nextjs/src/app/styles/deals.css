@@ -42,7 +42,7 @@
 
     .deals-page .page-heading {
       /* Keep the toolbar close to its loading position if the radar is empty. */
-      min-height: max(0px, calc(252px - 8svh));
+      min-height: max(0px, calc(244px - 8svh));
     }
 
     .deals-page .page-heading:has(.price-radar, .deals-radar-space) {
