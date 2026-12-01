@@ -186,8 +186,15 @@ function SteamQuoteLine({
   return (
     <>
       <span className="deal-steam-amount">
-        <span className="ledger-label">
-          {comparison.edition ? "Steam edition" : "Steam"}
+        {/* Narrow ledgers show "ed." (CSS) under a "Steam" column header;
+            the full words stay for screen readers. */}
+        <span
+          className="ledger-label"
+          data-edition={comparison.edition || undefined}
+        >
+          <span className="ledger-label-long">
+            {comparison.edition ? "Steam edition" : "Steam"}
+          </span>
         </span>{" "}
         <span className="ledger-value">
           {price(comparison.steamCents / 100)}
@@ -214,7 +221,8 @@ function SteamResult({
   if (comparison.kind === "cheaper")
     return (
       <strong className="deal-saving">
-        save {price(comparison.savingCents / 100)}
+        <span className="deal-saving-word">save </span>
+        {price(comparison.savingCents / 100)}
         {featured && (
           <span className="deal-steam-discount">
             {" "}

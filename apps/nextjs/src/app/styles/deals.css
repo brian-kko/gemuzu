@@ -913,4 +913,27 @@
       min-height: 44px;
     }
   }
+
+  /* 768–1023: the ledger's column headers ("Steam", "You save") carry the
+     words, so cells keep one line; the words stay for screen readers. */
+  @media (768px <= width < 1024px) {
+    .deal-results .deal-row :is(.ledger-label-long, .deal-saving-word) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    /* Generated, with empty alt text, so it isn't announced or copied. */
+    .deal-results .deal-row .ledger-label[data-edition]::after {
+      content: "ed." / "";
+      font-size: 12px;
+    }
+
+    .deal-results .deal-row :is(.deal-steam-amount, .deal-saving) {
+      white-space: nowrap;
+    }
+  }
 }
