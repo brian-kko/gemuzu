@@ -137,6 +137,7 @@ function fixturePrices(steamAppId: number) {
     ...prices,
     currentPrice: 14.98,
     historicalLow: 0,
+    historicalLowDate: "2025-03-12T00:00:00.000Z",
     steamPrice: 19.99,
     deals: [
       {
@@ -444,9 +445,9 @@ test.beforeEach(async ({ page }) => {
           const date = (ago: number) =>
             new Date(Date.now() - ago * 86_400_000).toISOString();
           const observations = [
-            { ago: 45, price: 34.99, storeId: "1" },
-            { ago: 44, price: 29.99, storeId: "7" },
-            { ago: 2, price: 24.99, storeId: "7" },
+            { ago: 4, price: 34.99, storeId: "1" },
+            { ago: 3, price: 29.99, storeId: "7" },
+            { ago: 1, price: 24.99, storeId: "7" },
           ];
           const points =
             input.steamAppId === 553850
@@ -457,14 +458,21 @@ test.beforeEach(async ({ page }) => {
                     price,
                     storeId,
                   }))
-              : [];
+              : input.steamAppId === 1145360
+                ? [{ date: date(0).slice(0, 10), price: 25.99, storeId: "7" }]
+                : [];
           return {
             points,
             steps: priceHistorySteps(points),
-            observedSince: points.length ? date(45).slice(0, 10) : null,
-            allTimeLow: points.length
-              ? { price: 17.99, date: date(105), source: "cheapshark" as const }
-              : null,
+            observedSince: points[0]?.date ?? null,
+            allTimeLow:
+              input.steamAppId === 553850
+                ? {
+                    price: 17.99,
+                    date: date(105),
+                    source: "cheapshark" as const,
+                  }
+                : null,
           };
         }),
       upsertBacklogItem: t.procedure
@@ -572,6 +580,19 @@ test("guest dashboard previews and persistent navigation cover all main routes",
   ).toContainText("less than Steam");
   await expect(page.getByRole("heading", { name: "Play next" })).toBeVisible();
   await expect(page.locator(".queue-card")).toHaveCount(2);
+  const queue = page.getByRole("list", { name: "Up next" });
+  await expect(queue.locator(".spotlight-index").first()).toHaveText("01");
+  await expect(queue.getByRole("button").first()).toContainText("Elden Ring");
+  await expect(queue.getByRole("button", { name: /Cyberpunk/ })).toHaveCount(0);
+  await queue.getByRole("button", { name: /Feature Elden Ring/ }).click();
+  await expect(
+    page
+      .locator(".spotlight-feature")
+      .getByRole("link", { name: "Elden Ring" }),
+  ).toBeFocused();
+  await expect(queue.getByRole("button").first()).toContainText(
+    "Cyberpunk 2077",
+  );
   await expect(
     page
       .locator("section")
@@ -632,12 +653,9 @@ test("empty mastheads collapse to their title blocks", async ({ page }) => {
     await expect(page.getByText(emptyCopy)).toBeVisible();
     await expectCompactMasthead();
   }
-  // Home deliberately keeps its masthead size when empty: the server renders
-  // the sample collection, and collapsing after hydration moved the whole
-  // page (layout shift 0.37). It shows no deck, just reserved space.
   await page.goto("/");
   await expect(page.getByText(/^Nothing in progress/)).toBeVisible();
-  await expect(masthead.locator(".cover-deck")).toHaveCount(0);
+  await expectCompactMasthead();
 
   await page.goto("/deals?q=deckless");
   await expect(
@@ -660,6 +678,68 @@ test("empty mastheads collapse to their title blocks", async ({ page }) => {
   await expect(radar).toHaveCount(0);
   await expectCompactMasthead();
 });
+
+for (const width of [390, 1440]) {
+  test(`empty Home stays compact and hides zero nav badges at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        "backlog-guest-v1",
+        JSON.stringify({
+          version: 1,
+          exportedAt: "2026-10-22T12:00:00.000Z",
+          items: [],
+        }),
+      );
+    });
+    await page.goto("/");
+    const guest = page.getByRole("complementary", { name: "Guest mode" });
+    await expect(guest).toContainText("Your games are saved in this browser");
+    await expect(
+      page.getByRole("link", { name: "Set a target on a wishlist game" }),
+    ).toBeVisible();
+    for (const name of ["library", "wishlist"]) {
+      await expect(
+        page.getByTestId(`nav-${name}`).locator(".nav-count"),
+      ).toHaveCount(0);
+    }
+    const gap = await guest.evaluate((element) => {
+      const description = document.querySelector(".page-description");
+      if (!description) throw new Error("Home description is missing");
+      return (
+        element.getBoundingClientRect().top -
+        description.getBoundingClientRect().bottom
+      );
+    });
+    expect(gap).toBeLessThanOrEqual(40);
+    const cls = await page.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          let total = 0;
+          const observer = new PerformanceObserver((list) => {
+            for (const entry of list.getEntries()) {
+              if (
+                "hadRecentInput" in entry &&
+                !entry.hadRecentInput &&
+                "value" in entry &&
+                typeof entry.value === "number"
+              ) {
+                total += entry.value;
+              }
+            }
+          });
+          observer.observe({ type: "layout-shift", buffered: true });
+          setTimeout(() => {
+            observer.disconnect();
+            resolve(total);
+          }, 300);
+        }),
+    );
+    expect(cls).toBeLessThan(0.1);
+  });
+}
 
 test("empty-state illustration motion starts and finishes at rest", async ({
   page,
@@ -730,7 +810,7 @@ test("Library deck links follow the visual order and open from the keyboard", as
   await expect(links).toHaveCount(titles.length);
   await expect(deck.getByRole("img")).toHaveCount(0);
   await expect(
-    page.getByText("Steam (unconfirmed) · Paid $29.99", { exact: true }),
+    page.getByText("Steam · not confirmed · Paid $29.99", { exact: true }),
   ).toBeVisible();
   const leftEdges = await links.evaluateAll((elements) =>
     elements.map((element) => element.getBoundingClientRect().left),
@@ -1694,7 +1774,9 @@ test("guest library launches, filters, exports valid JSON, and imports backups",
     page
       .getByTestId("library-card")
       .filter({ hasText: "Counter-Strike 2" })
-      .getByText("Steam (unconfirmed) · Got it free at Steam", { exact: true }),
+      .getByText("Steam · not confirmed · Got it free at Steam", {
+        exact: true,
+      }),
   ).toBeVisible();
   // Table view is remembered and sortable.
   await page.getByRole("button", { name: "Table", exact: true }).click();
@@ -2037,7 +2119,7 @@ test("dynamic game hub displays prices, news, tracking and desktop launch", asyn
   ).toBeVisible();
   // Editing a sample made it the user's own and dropped its invented price.
   await expect(
-    page.getByText("GOG Galaxy (unconfirmed) · Price not recorded at GOG"),
+    page.getByText("GOG Galaxy · not confirmed · Price not recorded at GOG"),
   ).toBeVisible();
 });
 
@@ -2054,7 +2136,7 @@ test("game store prices compare whole cents and show a free historical low", asy
   await expect(gog.locator(".store-saving")).toHaveCount(0);
   await expect(ledger.locator(".store-saving")).toHaveText("−$5.01");
   await expect(
-    page.getByText("Lowest ever Free", { exact: true }),
+    page.getByText("Lowest ever Free · Mar 2025 (CheapShark)", { exact: true }),
   ).toBeVisible();
 });
 
@@ -2134,23 +2216,38 @@ test("Game Hub consolidates an outage and retries details, prices and news", asy
   });
   await page.goto("/game/1091500");
   const retry = page.getByRole("button", { name: "Try again", exact: true });
-  await expect(page.getByText(/Steam isn’t responding/)).toBeVisible();
+  const priceCard = page.locator(".hub-grid > .panel").filter({
+    has: page.getByRole("heading", { name: "Prices across stores" }),
+  });
+  const status = priceCard.locator(".price-status");
+  await expect(status.getByRole("status")).toHaveText(
+    "Steam isn't responding. Prices, details and news will load when it does.",
+  );
+  await expect(status.getByRole("button", { name: "Try again" })).toBeVisible();
   await expect(retry).toHaveCount(1);
+  await expect(page.locator("main > aside.offline-panel")).toHaveCount(0);
   await expect(
-    page.getByText("Couldn’t check store prices", { exact: true }),
+    page.getByText("Waiting for Steam", { exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Steam store page", exact: true }),
   ).toHaveCount(1);
-  const prices = await page
-    .getByText("Couldn’t check store prices")
-    .boundingBox();
+  await page.setViewportSize({ width: 840, height: 900 });
+  const prices = await priceCard.boundingBox();
   const news = await page
     .getByRole("heading", { name: "Patch notes & events" })
     .boundingBox();
-  expect(news?.x).toBeLessThanOrEqual(prices?.x ?? 0);
-  expect(news?.y).toBeLessThan((prices?.y ?? 0) + 140);
+  if (!prices || !news)
+    throw new Error("Price card or news heading is missing");
+  expect(news.x).toBeLessThanOrEqual(prices.x);
+  expect(news.y - (prices.y + prices.height)).toBeLessThanOrEqual(20);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const retryBox = await retry.boundingBox();
+  if (!retryBox) throw new Error("Price retry is missing");
+  expect(retryBox.y).toBeGreaterThanOrEqual(0);
+  expect(retryBox.y + retryBox.height).toBeLessThan(844);
 
+  await page.setViewportSize({ width: 840, height: 900 });
   checked.clear();
   available = true;
   await retry.click();
@@ -2468,6 +2565,10 @@ test("Wishlist draws observed steps, breaks gaps, and ends a drop with a down ar
     "d",
     /^M [\d.]+ [\d.]+ H [\d.]+ V [\d.]+ M [\d.]+ [\d.]+ H [\d.]+ V [\d.]+$/,
   );
+  await expect(chart.getByText("No data", { exact: true })).toBeVisible();
+  await expect(chart.locator(".price-chart-gap title").last()).toHaveText(
+    /^No data · \w+ \d+$/,
+  );
   await expect(chart.locator(".price-chart-arrow")).toHaveAttribute(
     "data-direction",
     "down",
@@ -2481,27 +2582,62 @@ test("Wishlist draws observed steps, breaks gaps, and ends a drop with a down ar
   await expect(chart.locator(".price-chart-caption")).toHaveText(
     /· \$24\.99 at GOG$/,
   );
+  const year = chart.getByRole("button", { name: "365 days" });
+  await year.click();
+  await page.reload();
+  await expect(year).toHaveAttribute("aria-pressed", "true");
 });
 
-test("Wishlist shows the checked price and target with a single observation", async ({
+test("Wishlist counts same-day checks once and disables sparse periods", async ({
   page,
 }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "backlog-guest-v1",
+      JSON.stringify({
+        version: 1,
+        exportedAt: "2026-10-22T12:00:00.000Z",
+        items: [
+          {
+            steamAppId: 553850,
+            title: "Helldivers 2",
+            isOwned: false,
+            targetPrice: 100,
+          },
+          {
+            steamAppId: 1145360,
+            title: "Hades",
+            isOwned: false,
+            targetPrice: 10,
+          },
+        ],
+      }),
+    );
+  });
   await page.goto("/wishlist");
   const chart = page.getByRole("group", { name: "Wishlist price history" });
-  const period = chart.getByRole("button", { name: "30 days" });
-  await expect(period).toBeEnabled();
-  await period.click();
-  await expect(chart).toContainText(
-    /Tracking since .+ · 1 price observed\. The chart fills in as Gemuzu checks prices\./,
+  await expect(chart).toContainText("Hades · $9.99 above your target");
+  await expect(chart.getByRole("status")).toHaveText(
+    /^Tracking since .+ · 1 price observed$/,
   );
   await expect(chart).toContainText(
-    "Checked today · $19.99 at Steam · Your target $25.00",
+    "$19.99 today · Steam · $9.99 above your $10.00 target",
   );
+  await expect(chart.locator(".price-chart-current")).toHaveCount(1);
   await expect(
-    chart.locator(".price-chart-line, .price-chart-arrow"),
+    chart.locator(".price-chart-line, .price-chart-arrow, .price-chart-target"),
   ).toHaveCount(0);
-  await page.reload();
-  await expect(period).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    chart.getByText("More history needed", { exact: true }),
+  ).toBeVisible();
+  for (const days of [30, 90, 365]) {
+    await expect(
+      chart.getByRole("button", { name: `${days} days` }),
+    ).toHaveAttribute("aria-disabled", "true");
+  }
+  const month = chart.getByRole("button", { name: "30 days" });
+  await month.press("Enter");
+  await expect(month).toHaveAttribute("aria-pressed", "false");
 });
 
 test("wishlist loading keeps saved targets and card geometry", async ({
@@ -2617,27 +2753,23 @@ for (const scenario of [
         });
         window.dispatchEvent(new Event("offline"));
       });
-      await expect(page.getByText("Reconnect to check prices")).toBeVisible();
+      await expect(page.locator(".page-stat")).toHaveText(
+        "Prices refresh when you reconnect",
+      );
+      await expect(page.locator(".page-heading-visual")).toBeHidden();
       await expect(
         page.getByRole("button", { name: "Check prices now" }),
       ).toHaveCount(0);
       const watch = cards.filter({
         has: page.getByRole("heading", { name: "Helldivers 2", exact: true }),
       });
-      await expect(watch.locator(".watch-decision")).toHaveText(
-        "Checks when you’re back online",
-      );
+      await expect(watch.locator(".watch-decision")).toHaveText("Target saved");
       await expect(watch.locator('[data-field="target"]')).toContainText(
         "$25.00",
       );
       await expect(watch.locator(".watch-steam-comparison")).toBeEmpty();
       await expect(watch).not.toContainText(/try checking|Couldn’t check/i);
-      await expect(
-        page.getByText(
-          "Your targets are saved; prices refresh when you reconnect.",
-          { exact: true },
-        ),
-      ).toBeVisible();
+      await expect(page.locator(".summary-line")).toHaveCount(0);
       await page.evaluate(() => {
         Object.defineProperty(navigator, "onLine", {
           configurable: true,
@@ -2657,6 +2789,10 @@ for (const scenario of [
           { exact: true },
         ),
       ).toBeVisible();
+      if (scenario === "unavailable") {
+        await expect(page.locator(".page-heading-visual")).toBeHidden();
+        await expect(page.locator(".summary-line")).toHaveCount(0);
+      }
       const unchecked =
         scenario === "unavailable"
           ? cards.first()
@@ -2668,11 +2804,13 @@ for (const scenario of [
         unchecked.locator(".watch-track-slot, .watch-buy-placeholder"),
       ).toHaveCount(0);
       await expect(unchecked.locator('[data-field="target"]')).toBeVisible();
-      await expect(
-        unchecked.getByRole("button", { name: "I own this" }),
-      ).toHaveClass(/col-span-full/);
-      await expect(unchecked.locator(".watch-decision")).toContainText(
-        "Prices didn’t load",
+      const own = unchecked.getByRole("button", { name: "I own this" });
+      await expect(own).toHaveClass(/\bcol-span-full\b/);
+      await expect(own).toHaveClass(/\bsecondary\b/);
+      await expect(unchecked.locator(".watch-decision")).toHaveText(
+        scenario === "unavailable"
+          ? "Target saved"
+          : "No price for this game · Target saved",
       );
       await expect(unchecked.locator(".watch-current-price")).toHaveText("—");
       await expect(unchecked.locator(".watch-steam-comparison")).toBeEmpty();
@@ -2698,6 +2836,14 @@ for (const scenario of [
         "$25.00",
       );
       if (scenario === "free") {
+        const chart = page.getByRole("group", {
+          name: "Wishlist price history",
+        });
+        await expect(
+          chart.getByText("Free right now · Steam", { exact: true }),
+        ).toBeVisible();
+        await expect(chart.locator(".price-chart-target")).toHaveCount(0);
+        await expect(chart).not.toContainText(/your target/i);
         await expect(
           watch.getByText("Free right now", { exact: true }),
         ).toBeVisible();
@@ -3120,7 +3266,7 @@ test("library search, removal undo, and owning a wishlist game keep purchase dat
   await page.getByTestId("nav-library").click();
   await page.getByLabel("Find in your library", { exact: true }).fill("Hades");
   await expect(
-    page.getByText("Steam (unconfirmed) · Price not recorded", {
+    page.getByText("Steam · not confirmed · Price not recorded", {
       exact: true,
     }),
   ).toBeVisible();
@@ -3201,7 +3347,7 @@ for (const signedIn of [false, true]) {
       page
         .getByRole("combobox", { name: /^Plays on/ })
         .locator("option:checked"),
-    ).toHaveText("Steam (unconfirmed)");
+    ).toHaveText("Steam · not confirmed");
     await expect(
       page.getByText("Lowest ever $14.99", { exact: true }),
     ).toBeVisible();

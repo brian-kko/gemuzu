@@ -406,7 +406,7 @@ export function OwnPrompt({
             }
           >
             <option value="">
-              {`${platformNames[defaultPlatform(item.purchaseStore, steamAppId)]} (unconfirmed)`}
+              {`${platformNames[defaultPlatform(item.purchaseStore, steamAppId)]} · not confirmed`}
             </option>
             {(Object.keys(platformNames) as Platform[]).map((key) => (
               <option key={key} value={key}>

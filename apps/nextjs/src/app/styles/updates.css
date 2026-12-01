@@ -43,6 +43,10 @@
     white-space: nowrap;
   }
 
+  .news-patch-count:is([data-kind="fix"], [data-kind="adjusted"]) {
+    --kind: var(--muted-foreground);
+  }
+
   @media (pointer: coarse) {
     .news-patch-summary {
       min-height: 44px;
