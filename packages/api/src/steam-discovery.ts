@@ -541,9 +541,17 @@ async function readSteamApps(ids: number[], includePackages: boolean) {
   const checkedAt = read?.checkedAt ?? Date.now();
   return new Map(
     ids.map((id): [number, SteamAppPrices] => {
-      const entry = steamQuoteEntry.safeParse(
-        body.success ? body.data[id] : undefined,
-      );
+      const raw = body.success ? body.data[id] : undefined;
+      // Steam answered but has no store page for this app (delisted or not
+      // sold in the region): that's "not sold", not a failure to retry.
+      if (
+        raw &&
+        typeof raw === "object" &&
+        "success" in raw &&
+        raw.success === false
+      )
+        return [id, { base: { status: "no-price", checkedAt } }];
+      const entry = steamQuoteEntry.safeParse(raw);
       if (!entry.success) return [id, unavailable(checkedAt)];
       const data = Array.isArray(entry.data.data) ? undefined : entry.data.data;
       const final = data?.is_free ? 0 : data?.price_overview?.final;

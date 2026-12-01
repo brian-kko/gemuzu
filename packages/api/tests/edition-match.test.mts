@@ -222,8 +222,10 @@ test("a bulk read preserves valid prices, verified no-price, and unavailable ind
       return Response.json({
         23456: { success: true, data: { is_free: false } },
         34567: { success: true, data: { is_free: true } },
+        45678: { success: false },
       });
     }
+    // 56789 is missing from Steam's answer: that's a failed read.
     return Response.json({
       [appId]: { success: true, data: { price_overview: { final: 1999 } } },
       23456: { success: true, data: [] },
@@ -233,12 +235,14 @@ test("a bulk read preserves valid prices, verified no-price, and unavailable ind
   });
   vi.stubGlobal("fetch", fetch);
   const { fetchSteamPrices } = await import("../src/steam-discovery");
-  const initial = await fetchSteamPrices([appId, 23456, 34567, 45678]);
+  const initial = await fetchSteamPrices([appId, 23456, 34567, 45678, 56789]);
   expect(initial).toEqual({
     [appId]: { status: "ok", price: 19.99, checkedAt: start },
     23456: { status: "no-price", checkedAt: start },
     34567: { status: "ok", price: 0, checkedAt: start },
-    45678: { status: "unavailable", checkedAt: start },
+    // Steam answered success:false: delisted or not sold here, not a failure.
+    45678: { status: "no-price", checkedAt: start },
+    56789: { status: "unavailable", checkedAt: start },
   });
 
   vi.setSystemTime(start + minute);
@@ -247,7 +251,8 @@ test("a bulk read preserves valid prices, verified no-price, and unavailable ind
     23456: initial[23456],
     34567: initial[34567],
   });
-  expect(fetch).toHaveBeenCalledTimes(3);
+  // One filtered batch plus one full check per no-price app; then all cached.
+  expect(fetch).toHaveBeenCalledTimes(4);
 });
 
 test("a provider failure can be retried without a cached unavailable result", async () => {

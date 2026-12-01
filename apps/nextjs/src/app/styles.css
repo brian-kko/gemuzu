@@ -723,7 +723,10 @@
     background: var(--signal);
     color: var(--primary-foreground);
   }
-  .nav-count.nav-alert {
+  /* Also on the current page, whose rule would otherwise set light text
+     on the lime badge. */
+  .nav-count.nav-alert,
+  .nav-link[aria-current="page"] .nav-count.nav-alert {
     background: var(--signal);
     color: var(--primary-foreground);
   }

@@ -105,7 +105,8 @@ function writeFilters(value: Filters) {
 /** Wishlist games with a fresh price, best buys first. */
 function WishlistOnSale() {
   const { items } = useBacklog();
-  const { rows, alerts, pending } = useWishlistPrices(items);
+  const { rows, alerts, pending, offline, unchecked } =
+    useWishlistPrices(items);
   // Only games worth buying now; the full list lives on the wishlist.
   const live = alerts.slice(0, 3);
   if (!rows.length)
@@ -133,7 +134,11 @@ function WishlistOnSale() {
         <p className="strip-meta" role="status">
           {pending
             ? "Checking your wishlist prices…"
-            : "Nothing on your wishlist is at a price worth buying yet. Games show here when they hit your target or their lowest price."}
+            : offline
+              ? "Wishlist prices refresh when you’re back online."
+              : unchecked.length === rows.length
+                ? "Wishlist prices couldn’t be checked right now."
+                : "Nothing on your wishlist is at a price worth buying yet. Games show here when they hit your target or their lowest price."}
         </p>
       ) : (
         <ul>
