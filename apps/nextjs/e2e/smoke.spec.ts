@@ -3841,3 +3841,21 @@ test("deal filter pickers open one at a time and close on outside click or Escap
   await expect(more).not.toHaveAttribute("open");
   await expect(page.locator(".more-filters summary")).toBeFocused();
 });
+
+test("Home price watch expires while the tab stays online", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2026-11-19T12:00:00Z") });
+  await page.goto("/");
+
+  const watch = page.locator(".watch-row").filter({ hasText: "Helldivers 2" });
+  await expect(watch.getByText("$5.00 less than Steam")).toBeVisible();
+  await expect(watch.locator('[data-alert-state="TARGET_MET"]')).toBeVisible();
+
+  await page.clock.fastForward("06:00");
+
+  expect(await page.evaluate(() => navigator.onLine)).toBe(true);
+  await expect(watch.getByText(/^Last checked /)).toBeVisible();
+  await expect(watch).not.toContainText("less than Steam");
+  await expect(watch.locator('[data-alert-state="UNKNOWN"]')).toBeVisible();
+});

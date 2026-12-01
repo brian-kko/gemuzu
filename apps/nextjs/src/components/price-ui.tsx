@@ -1,7 +1,7 @@
 "use client";
 
 import type { QueryFunctionContext } from "@tanstack/react-query";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { useQueries } from "@tanstack/react-query";
 
 import type { RouterOutputs } from "@acme/api";
@@ -9,6 +9,7 @@ import {
   compareToSteam,
   evaluateDealAlert,
   isRiotGame,
+  PRICE_CACHE_TTL_MS,
   toCents,
 } from "@acme/validators";
 
@@ -35,6 +36,36 @@ export type PriceState =
   | "unavailable";
 export type AlertState = "ALL_TIME_LOW" | "TARGET_MET" | "WAIT" | null;
 
+const priceClockListeners = new Set<() => void>();
+let priceClock: number | undefined;
+let priceTime = 0;
+
+function subscribePriceClock(onChange: () => void) {
+  priceClockListeners.add(onChange);
+  if (priceClock === undefined) {
+    priceTime = Date.now();
+    priceClock = window.setInterval(() => {
+      priceTime = Date.now();
+      for (const listener of priceClockListeners) listener();
+    }, 30_000);
+  }
+  return () => {
+    priceClockListeners.delete(onChange);
+    if (priceClockListeners.size === 0) {
+      window.clearInterval(priceClock);
+      priceClock = undefined;
+    }
+  };
+}
+
+function usePriceClock() {
+  return useSyncExternalStore(
+    subscribePriceClock,
+    () => priceTime,
+    () => 0,
+  );
+}
+
 // Keep the connection change across route changes and query observers.
 let connectionChangedAt = 0;
 
@@ -58,6 +89,8 @@ function subscribeConnection(onChange: () => void) {
 }
 
 export function usePriceConnection() {
+  // A successful query can expire while the connection stays online.
+  usePriceClock();
   const connection = useSyncExternalStore(
     subscribeConnection,
     () => (navigator.onLine ? connectionChangedAt : -1),
@@ -74,7 +107,8 @@ export function hasFreshPrices(
     connection.online &&
     query.fetchStatus !== "paused" &&
     query.isSuccess &&
-    query.dataUpdatedAt > connection.changedAt
+    query.dataUpdatedAt > connection.changedAt &&
+    Date.now() - query.dataUpdatedAt < PRICE_CACHE_TTL_MS
   );
 }
 
@@ -121,7 +155,7 @@ export function useGamePriceOptions() {
     const options = trpc.backlog.getGamePrices.queryOptions(input, {
       enabled,
       retry: false,
-      staleTime: 5 * 60 * 1000,
+      staleTime: PRICE_CACHE_TTL_MS,
       ...priceRefetchOptions,
     });
     return {
@@ -379,13 +413,9 @@ export function PriceTrack({
   );
 }
 
-/** "just now" / "5 min ago", refreshed each minute. */
+/** "just now" / "5 min ago", refreshed by the shared price clock. */
 export function useRelativeTime(time: number) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
+  const now = usePriceClock();
   const minutes = Math.max(0, Math.floor((now - time) / 60_000));
   return minutes < 1
     ? "just now"

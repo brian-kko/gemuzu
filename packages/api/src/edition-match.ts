@@ -4,37 +4,43 @@ import type { DealItemSchema, SteamMatch } from "@acme/validators";
 import {
   baseTitle,
   isRiotGame,
+  isSteamMatchFresh,
   normalizeEditionTitle,
   normalizeSteamPackageTitle,
   parseSteamStoreSearch,
+  PRICE_CACHE_TTL_MS,
 } from "@acme/validators";
 
-import { fetchGameMetadata, fetchJson, steamPrice } from "./steam-discovery";
+import { fetchJson } from "./steam-discovery";
 
 type Deal = z.infer<typeof DealItemSchema>;
-interface TitleMatch {
-  steamAppId: number;
-  matchedBy: "title";
-}
-interface PackageMatch extends SteamMatch {
-  matchedBy: "edition-package";
-  packageId: number;
-}
+type EnhancedDeal = Deal & { steamMatch?: SteamMatch };
+type SteamMapping = { steamAppId: number } & (
+  | { matchedBy: "title" }
+  | { matchedBy: "edition-package"; packageId: number }
+);
 interface SteamPackage {
   title: string;
   packageId: number;
   price: number;
 }
+interface SteamAppPrices {
+  checkedAt: number;
+  basePrice: number | undefined;
+  packages: SteamPackage[];
+}
 
 const matchTtlMs = 24 * 60 * 60 * 1000;
-const matchBudgetMs = 6000;
+const matchesPerRequest = 40;
 const titleCache = new Map<
   string,
-  { match: TitleMatch | PackageMatch | null; expiresAt: number }
+  { match: SteamMapping | null; expiresAt: number }
 >();
-const packageCache = new Map<
-  number,
-  { packages: SteamPackage[]; expiresAt: number }
+const priceCache = new Map<number, SteamAppPrices>();
+const pendingPrices = new Map<number, Promise<SteamAppPrices | undefined>>();
+const pendingMatches = new Map<
+  string,
+  Promise<SteamMatch | null | undefined>
 >();
 let nextSweepAt = 0;
 
@@ -43,12 +49,18 @@ const packageSubSchema = z.object({
   option_text: z.string(),
   price_in_cents_with_discount: z.number().int().nonnegative(),
 });
-const appPackageDetailsSchema = z.record(
+const appDetailsSchema = z.record(
   z.string(),
   z.object({
     success: z.literal(true),
     data: z.object({
-      price_overview: z.object({ currency: z.string() }).nullish(),
+      is_free: z.boolean().optional(),
+      price_overview: z
+        .object({
+          currency: z.string(),
+          final: z.number().int().nonnegative().optional(),
+        })
+        .nullish(),
       package_groups: z
         .array(
           z
@@ -76,115 +88,141 @@ async function searchSteam(title: string) {
   }
 }
 
-async function fetchSteamPackages(steamAppId: number) {
-  const cached = packageCache.get(steamAppId);
-  if (cached && cached.expiresAt > Date.now()) return cached.packages;
-
-  const response = appPackageDetailsSchema.safeParse(
-    await fetchJson(
+async function readSteamPrices(steamAppId: number) {
+  try {
+    // This cache owns the upstream timestamp, including on a shared read.
+    const response = await fetch(
       `https://store.steampowered.com/api/appdetails?appids=${steamAppId}&cc=us&l=en`,
-      4000,
-    ),
-  );
-  const details = response.success
-    ? response.data[steamAppId]?.data
-    : undefined;
-  if (!details) return;
+      {
+        cache: "no-store",
+        signal: AbortSignal.timeout(4000),
+        headers: { "User-Agent": "GemuzuApp/1.0" },
+      },
+    );
+    if (!response.ok) return;
+    const body: unknown = await response.json();
+    const checkedAt = Date.now();
+    const parsed = appDetailsSchema.safeParse(body);
+    const details = parsed.success ? parsed.data[steamAppId]?.data : undefined;
+    if (!details) return;
 
-  const packages: SteamPackage[] = [];
-  if (!details.price_overview || details.price_overview.currency === "USD") {
-    for (const { subs } of details.package_groups) {
-      for (const sub of subs) {
-        const parsed = packageSubSchema.safeParse(sub);
-        if (!parsed.success) continue;
-        const { packageid, option_text, price_in_cents_with_discount } =
-          parsed.data;
-        packages.push({
-          title: normalizeSteamPackageTitle(option_text),
-          packageId: packageid,
-          price: price_in_cents_with_discount / 100,
-        });
+    const packages: SteamPackage[] = [];
+    const overview = details.price_overview;
+    if (!overview || overview.currency === "USD") {
+      for (const { subs } of details.package_groups) {
+        for (const sub of subs) {
+          const parsed = packageSubSchema.safeParse(sub);
+          if (!parsed.success) continue;
+          const { packageid, option_text, price_in_cents_with_discount } =
+            parsed.data;
+          packages.push({
+            title: normalizeSteamPackageTitle(option_text),
+            packageId: packageid,
+            price: price_in_cents_with_discount / 100,
+          });
+        }
       }
     }
+    const final = overview?.currency === "USD" ? overview.final : undefined;
+    const prices: SteamAppPrices = {
+      checkedAt,
+      basePrice: details.is_free ? 0 : final == null ? undefined : final / 100,
+      packages,
+    };
+    priceCache.set(steamAppId, prices);
+    return prices;
+  } catch {
+    // Keep the previous timestamp and price across upstream failures.
   }
-  packageCache.set(steamAppId, {
-    packages,
-    expiresAt: Date.now() + matchTtlMs,
+}
+
+function isPriceFresh(prices: SteamAppPrices, now: number) {
+  return now - prices.checkedAt < PRICE_CACHE_TTL_MS;
+}
+
+function fetchSteamPrices(steamAppId: number) {
+  const cached = priceCache.get(steamAppId);
+  if (cached && isPriceFresh(cached, Date.now()))
+    return Promise.resolve(cached);
+  const pending = pendingPrices.get(steamAppId);
+  if (pending) return pending;
+
+  const request = readSteamPrices(steamAppId).finally(() => {
+    pendingPrices.delete(steamAppId);
   });
-  return packages;
+  pendingPrices.set(steamAppId, request);
+  return request;
 }
 
 async function findSteamMatch(
   title: string,
-  deadlineAt: number,
-): Promise<TitleMatch | PackageMatch | null | undefined> {
+): Promise<SteamMapping | null | undefined> {
   const exactApps = await searchSteam(title);
   const exact = exactApps?.[0];
   if (exact) return { steamAppId: exact.steamAppId, matchedBy: "title" };
 
   const base = baseTitle(title);
   if (!base || base === title) return exactApps ? null : undefined;
-  if (performance.now() >= deadlineAt) return;
-
   const baseApps = await searchSteam(base);
   if (!baseApps) return;
 
-  // An outage or deadline can leave a candidate unchecked. Cache definitive misses only.
+  // An outage can leave a candidate unchecked. Cache definitive misses only.
   let complete = exactApps !== undefined;
   for (const { steamAppId } of baseApps.slice(0, 3)) {
-    if (performance.now() >= deadlineAt) return;
-    const packages = await fetchSteamPackages(steamAppId);
-    const match = packages?.find((sub) => sub.title === title);
+    const prices = await fetchSteamPrices(steamAppId);
+    const match = prices?.packages.find((sub) => sub.title === title);
     if (match) {
       return {
         steamAppId,
         packageId: match.packageId,
-        price: match.price,
         matchedBy: "edition-package",
       };
     }
-    if (!packages) complete = false;
+    if (!prices) complete = false;
   }
   return complete ? null : undefined;
+}
+
+function cachedMapping(title: string, now: number) {
+  const entry = titleCache.get(title);
+  if (entry && entry.expiresAt > now) return entry.match;
+}
+
+function makeSteamMatch(mapping: SteamMapping, prices: SteamAppPrices) {
+  const price =
+    mapping.matchedBy === "title"
+      ? prices.basePrice
+      : prices.packages.find((sub) => sub.packageId === mapping.packageId)
+          ?.price;
+  return price == null
+    ? null
+    : { ...mapping, price, checkedAt: prices.checkedAt };
 }
 
 const waiting: (() => void)[] = [];
 let active = 0;
 
-async function matchSteamEdition(
-  title: string,
-  deadlineAt: number,
-): Promise<SteamMatch | null> {
-  const normalized = normalizeEditionTitle(title);
-  if (!normalized) return null;
-
+async function matchSteamEdition(title: string) {
   // Share six in-flight slots across requests to limit load on Steam.
   if (active < 6) active++;
   else await new Promise<void>((resolve) => waiting.push(resolve));
+
   try {
-    if (performance.now() >= deadlineAt) return null;
-    const cached = titleCache.get(normalized);
-    let match = cached?.match;
-    if (!cached || cached.expiresAt <= Date.now()) {
-      match = await findSteamMatch(normalized, deadlineAt);
-      if (match !== undefined) {
-        // Reusing appdetails must not extend the lifetime of its price.
-        const packageExpiresAt =
-          match?.matchedBy === "edition-package"
-            ? packageCache.get(match.steamAppId)?.expiresAt
-            : undefined;
-        titleCache.set(normalized, {
-          match,
-          expiresAt: packageExpiresAt ?? Date.now() + matchTtlMs,
+    let mapping = cachedMapping(title, Date.now());
+    if (mapping === undefined) {
+      mapping = await findSteamMatch(title);
+      if (mapping !== undefined) {
+        titleCache.set(title, {
+          match: mapping,
+          expiresAt: Date.now() + matchTtlMs,
         });
       }
     }
-    if (!match || performance.now() >= deadlineAt) return null;
-    if (match.matchedBy === "edition-package") return match;
-
-    // App-title matches use the existing short live price cache.
-    const price = steamPrice(await fetchGameMetadata(match.steamAppId));
-    return price ? { ...match, price: price.current } : null;
+    if (!mapping) return mapping;
+    const prices = await fetchSteamPrices(mapping.steamAppId);
+    if (prices) return makeSteamMatch(mapping, prices);
+  } catch {
+    // Edition enrichment is optional, including after the request returns.
   } finally {
     const next = waiting.shift();
     if (next) next();
@@ -192,12 +230,25 @@ async function matchSteamEdition(
   }
 }
 
-export async function addSteamEditionMatches(offers: Deal[]) {
+function queueSteamMatch(title: string) {
+  const existing = pendingMatches.get(title);
+  if (existing) return existing;
+  // Bound queued background work even when many requests arrive during an outage.
+  if (pendingMatches.size >= 3 * matchesPerRequest) return;
+
+  const pending = matchSteamEdition(title).finally(() => {
+    pendingMatches.delete(title);
+  });
+  pendingMatches.set(title, pending);
+  return pending;
+}
+
+export async function addSteamEditionMatches(offers: Deal[], budgetMs = 1500) {
+  const enriched: EnhancedDeal[] = [...offers];
   const unmatched = offers
     .map((offer, index) => ({ offer, index }))
     .filter(({ offer }) => offer.steamAppId == null)
-    .slice(0, 40);
-  const enriched: (Deal & { steamMatch?: SteamMatch })[] = [...offers];
+    .slice(0, matchesPerRequest);
   if (!unmatched.length) return enriched;
 
   const now = Date.now();
@@ -205,30 +256,63 @@ export async function addSteamEditionMatches(offers: Deal[]) {
     for (const [key, entry] of titleCache) {
       if (entry.expiresAt <= now) titleCache.delete(key);
     }
-    for (const [key, entry] of packageCache) {
-      if (entry.expiresAt <= now) packageCache.delete(key);
+    for (const [key, prices] of priceCache) {
+      if (now - prices.checkedAt >= matchTtlMs) priceCache.delete(key);
     }
     nextSweepAt = now + matchTtlMs;
   }
 
-  const deadlineAt = performance.now() + matchBudgetMs;
+  const deadlineAt = performance.now() + budgetMs;
+  let acceptingMatches = true;
+  const pending: Promise<void>[] = [];
+  for (const { offer, index } of unmatched) {
+    const title = normalizeEditionTitle(offer.title);
+    if (!title) continue;
+
+    const mapping = cachedMapping(title, now);
+    if (mapping === null) continue;
+    const prices = mapping ? priceCache.get(mapping.steamAppId) : undefined;
+    if (mapping && prices) {
+      const lastMatch = makeSteamMatch(mapping, prices);
+      if (isPriceFresh(prices, now)) {
+        if (lastMatch) enriched[index] = { ...offer, steamMatch: lastMatch };
+        continue;
+      }
+      // Omit expired prices while the client could still count them as savings.
+      if (lastMatch && !isSteamMatchFresh(lastMatch, now))
+        enriched[index] = { ...offer, steamMatch: lastMatch };
+    }
+
+    const lookup = queueSteamMatch(title);
+    if (lookup) {
+      pending.push(
+        lookup.then((steamMatch) => {
+          if (
+            !acceptingMatches ||
+            steamMatch === undefined ||
+            performance.now() >= deadlineAt
+          )
+            return;
+          enriched[index] = steamMatch ? { ...offer, steamMatch } : offer;
+        }),
+      );
+    }
+  }
+  if (!pending.length) return enriched;
+
   let timeout: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<void>((resolve) => {
-    timeout = setTimeout(resolve, matchBudgetMs);
-  });
   try {
     await Promise.race([
-      deadline,
-      Promise.all(
-        unmatched.map(async ({ offer, index }) => {
-          const steamMatch = await matchSteamEdition(offer.title, deadlineAt);
-          if (steamMatch && performance.now() < deadlineAt) {
-            enriched[index] = { ...offer, steamMatch };
-          }
-        }),
-      ),
+      Promise.all(pending),
+      new Promise<void>((resolve) => {
+        timeout = setTimeout(
+          resolve,
+          Math.max(0, deadlineAt - performance.now()),
+        );
+      }),
     ]);
   } finally {
+    acceptingMatches = false;
     clearTimeout(timeout);
   }
   return enriched;

@@ -103,7 +103,7 @@ export const backlogRouter = {
       return {
         ...result,
         offers: result.live
-          ? await addSteamEditionMatches(result.offers)
+          ? await addSteamEditionMatches(result.offers, 1500)
           : result.offers,
         snapshotAt: result.live ? null : catalogVerifiedAt,
       };

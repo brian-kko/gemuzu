@@ -10,6 +10,7 @@ import {
   isRiotGame,
   parsePatchNotes,
   parseSteamStoreSearch,
+  PRICE_CACHE_TTL_MS,
   SearchDealsInputSchema,
   searchRiotGames,
   stripNewsIntro,
@@ -22,7 +23,6 @@ import { fetchRiotFeed, riotMetadata } from "./riot-discovery";
 
 const jsonCache = new Map<string, { expiresAt: number; value: unknown }>();
 const pendingJson = new Map<string, Promise<unknown>>();
-const cacheTtlMs = 5 * 60 * 1000;
 
 // All upstream I/O, including reading JSON, has a deadline and fails closed into
 // the next provider. Provider outages must never become failed public tRPC calls.
@@ -51,7 +51,7 @@ export async function fetchJson(
       });
       if (!response.ok) return null;
       const value: unknown = await response.json();
-      jsonCache.set(url, { expiresAt: Date.now() + cacheTtlMs, value });
+      jsonCache.set(url, { expiresAt: Date.now() + PRICE_CACHE_TTL_MS, value });
       return value;
     } catch {
       // Do not cache failures, so the next call can recover immediately.
