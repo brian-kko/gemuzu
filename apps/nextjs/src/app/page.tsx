@@ -366,6 +366,7 @@ function PlayNext() {
 
 /** "3 owned · 1 playing · 2 on your wishlist", beside the heading. */
 function CollectionCounts({ items }: { items: BacklogItem[] }) {
+  if (!items.length) return null;
   const owned = items.filter((item) => item.isOwned);
   const playing = owned.filter((item) => item.completionStatus === "playing");
   const wished = items.length - owned.length;
@@ -479,9 +480,10 @@ export default function HomePage() {
               : null
           }
           actions={
-            !isLoading && items.length ? (
-              <CollectionCounts items={items} />
-            ) : undefined
+            // Always mounted (and min-height reserved in home.css), so the
+            // server's sample counts giving way to an empty collection
+            // doesn't move the page.
+            <CollectionCounts items={isLoading ? [] : items} />
           }
           deck={dashboardDeck}
         >

@@ -804,4 +804,12 @@
       min-height: var(--strip-row);
     }
   }
+
+  @media (pointer: coarse) {
+    .deal-results a.price-link {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+    }
+  }
 }

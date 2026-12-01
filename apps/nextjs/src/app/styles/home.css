@@ -23,6 +23,34 @@
     }
   }
 
+  /* The server renders the sample collection's counts; a visitor's empty
+     collection replaces them after hydration. Keep the line's height. */
+  .dash-hero .page-heading > .page-actions,
+  .dash-hero .page-heading:not(:has(.cover-deck)) > .page-actions:empty {
+    display: block;
+    min-height: 1.5rem;
+  }
+
+  /* Top-aligned beside the deck, so the text stays put when an empty
+     collection removes the server-rendered sample deck. */
+  .dash-hero .page-heading {
+    align-items: flex-start;
+  }
+
+  /* Home's text column keeps the deck layout's width when an empty
+     collection removes the deck, so the description doesn't reflow. */
+  @media (768px <= width < 1024px) {
+    .dash-hero .page-heading:not(:has(.cover-deck)) {
+      padding-right: 312px;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .dash-hero .page-heading:not(:has(.cover-deck)) .page-heading-content {
+      max-width: 640px;
+    }
+  }
+
   .home-alert-prompt {
     display: inline-flex;
     align-items: center;
