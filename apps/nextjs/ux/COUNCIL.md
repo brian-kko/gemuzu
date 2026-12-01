@@ -330,7 +330,27 @@ Follow-ups:
   Match against the base game's `package_groups` in Steam appdetails
   instead.
 - **Updates masthead:** still undecided.
-- **Next:** the round-10 audit and reviews.
+- **Next:** the round-10 audit and reviews (done; see below).
 - **Later features:** Steam import, then patch alerts (which need a
   deployment and scheduled job).
 
+
+**Round 10 (2026-11-19): astra 9.0 (9.20 capped), Opus 9.0 (9.1 capped).**
+Both reviewers failed the honesty gate on the same thing: Steam edition prices
+were cached 24 h and shown as checked just now. Reviews:
+`ux/reviews/astra-r10.md` and `ux/reviews/opus-r10.md`. All audit gates passed
+(worst CLS 0.092). The Wishlist "I own this" class bug is fixed.
+
+**Round 11 workers (2026-12-01), `gpt-6.2-sol`, specs in
+`../gemuzu-wt/specs11/`:** base commit adds `SteamMatch.checkedAt` and
+`isSteamMatchFresh` (15 min).
+- `r11-data`: match cached 24 h, price re-read every 5 min with a true
+  `checkedAt`; searchDeals waits ≤ 1.5 s; the shared price hook expires after
+  5 min while online.
+- `r11-deals`: one cent-based comparison drives eyebrow, radar, ledger and Buy
+  (Steam offers never win; a cheaper Steam package gets the Buy); billboard art
+  and light-theme contrast; ledger rows after the first three cards; Radar with
+  store sectors, 50/75/90 rings, HTML labels and legend, one tab stop.
+- `r11-states`: Wishlist chart sparse state, gaps and free games; the game
+  outage message moves into the price card; Home, nav badge, Updates chip and
+  "Steam · not confirmed" leftovers.
