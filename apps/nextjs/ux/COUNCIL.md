@@ -354,3 +354,26 @@ were cached 24 h and shown as checked just now. Reviews:
 - `r11-states`: Wishlist chart sparse state, gaps and free games; the game
   outage message moves into the price card; Home, nav badge, Updates chip and
   "Steam · not confirmed" leftovers.
+
+**Round 11 (2026-12-01): astra 9.0 (gates: honesty, layout, states), Opus 9.0
+(9.2 weighted; layout gate by hand).** Reviews: `ux/reviews/astra-r11.md`,
+`ux/reviews/opus-r11.md`. Audit: every gate passes; e2e 108/108.
+Round-10 fixes 1–3 and 6 resolved per Opus; Deals is half as long and its LCP
+went from 3.4 s to 1.8 s. Integration lessons:
+- The Tailwind Prettier plugin trims a leading space inside className template
+  literals (`" col-span-full"`); use `cn()` for conditional classes.
+- Late client data must not reorder visible content: hold ranked lists hidden
+  (space kept) until the first check settles, capped at 3 s.
+Open for round 12 (owner to approve before dispatch):
+- Honesty: + Wishlist on an edition saves the base app (its price can trigger
+  the edition's target); direct Steam quotes need the upstream `checkedAt`;
+  a provider failure must read "Steam price unavailable · Retry", not "No Steam match".
+- Layout: chart target label under the arrowhead; phone billboard title broken
+  mid-word; 768 strip reason clipped; "· save" orphan at 840.
+- Deals: late base-game prices leave a saving below "No Steam match" rows;
+  ledger names ("Track", "Find on Steam") need the game; 12 px Track; wraps;
+  "partner store" seller names.
+- Radar: count ties and Steam-cheaper results; collapse at zero dots; small
+  savings collapse on the centre; legend only for shown symbols; "PriceRadar".
+- Chart: two sparse days draw no segment; per-period availability; a 3 s blank
+  Wishlist while loading.
