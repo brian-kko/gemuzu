@@ -389,3 +389,15 @@ Integration: phone Retry is a real 44 px box; radar labels break only between
 words; Wishlist cards keep their track slot in an outage; default Wishlist sort
 is Title A–Z (no reorder in view). Audit: all gates pass; e2e 117/117.
 Phone Deals is 5,275 px (was 10,515).
+
+**Round 12 Opus (2026-12-01): 9.0 (9.2 weighted), capped by a11y and layout,
+both one-line cascade bugs.** Review: `ux/reviews/opus-r12.md`. Fixed the same
+morning before astra's review: the Wishlist alert badge on its own page (dark
+text on lime); the Deals strip's ≥ 768 rules (scoped to `.deals-page` to beat
+`md:grid-cols-3`); Steam `success:false` = "Not sold on Steam"; honest offline
+strip copy; one-line ledger cells at 768–1023; one row per edition (client
+grouping + server alias match when exactly one package fits); Wishlist outage
+row and "Price unavailable" cards; one offline notice on Deals; chart gaps as a
+hatched axis band. Audit: all gates; e2e 118/118.
+Lesson: when two stylesheets in the same layer target one element, the later
+file wins at equal specificity; scope page rules (`.deals-page …`).
