@@ -117,7 +117,8 @@ function WatchCard({
               ) : offer ? (
                 price(offer.price)
               ) : (
-                "—"
+                // A dash alone reads as a broken card.
+                <span className="watch-price-missing">Price unavailable</span>
               )}
             </p>
             <p className="watch-source" role="status">
@@ -550,15 +551,15 @@ export default function WishlistPage() {
       <GuestBanner compact />
       {hasPriceWatches && !offline && (
         <div className="summary-row">
-          {!pricesUnavailable && (
-            <p className="summary-line" aria-live="polite">
-              {pending
+          <p className="summary-line" aria-live="polite">
+            {pricesUnavailable
+              ? "Couldn’t reach the stores just now. Your targets are saved."
+              : pending
                 ? "Checking prices across stores…"
                 : alerts.length
                   ? `${plural(alerts.length, "game")} worth buying now.`
                   : "Nothing has hit your targets yet."}
-            </p>
-          )}
+          </p>
           <p className="checked-at">
             {!pricesUnavailable &&
               checkedAt > 0 &&
@@ -568,7 +569,11 @@ export default function WishlistPage() {
               disabled={refreshing}
               onClick={() => void refresh()}
             >
-              {refreshing ? "Checking…" : "Check prices now"}
+              {refreshing
+                ? "Checking…"
+                : pricesUnavailable
+                  ? "Try again"
+                  : "Check prices now"}
             </button>
           </p>
         </div>

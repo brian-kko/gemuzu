@@ -52,6 +52,18 @@ const normalTitle = (title: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
+/**
+ * Stores name the same edition differently: "Back 4 Blood Deluxe" and
+ * "Back 4 Blood: Deluxe Edition", "Hogwarts Legacy: Deluxe Edition" and
+ * "…Digital Deluxe Edition". One row per edition, cheapest offer first.
+ */
+const editionKey = (title: string) =>
+  normalTitle(title)
+    .replace(/\bdigital deluxe\b/g, "deluxe")
+    .replace(/\bedition\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
 /** Collapses one-offer-per-store results into one row per game. */
 export function groupDeals(deals: Deal[]): DealGroup[] {
   const groups = new Map<string, { deal: Deal; stores: Set<string> }>();
@@ -62,7 +74,7 @@ export function groupDeals(deals: Deal[]): DealGroup[] {
       appByTitle.set(normalTitle(deal.title), deal.steamAppId);
   for (const deal of deals) {
     const appId = deal.steamAppId ?? appByTitle.get(normalTitle(deal.title));
-    const key = appId ? `app-${appId}` : normalTitle(deal.title);
+    const key = appId ? `app-${appId}` : editionKey(deal.title);
     const group = groups.get(key);
     if (!group)
       groups.set(key, { deal, stores: new Set([deal.storeId ?? deal.id]) });
@@ -425,7 +437,7 @@ function DealOffer({
           <p className="deal-store">
             {store}
             {deal.steamRedeemable && deal.storeId !== "1" ? " · Steam key" : ""}
-            {otherStores > 0 && deal.steamAppId
+            {otherStores > 0
               ? ` · +${otherStores} ${otherStores === 1 ? "store" : "stores"}`
               : ""}
           </p>

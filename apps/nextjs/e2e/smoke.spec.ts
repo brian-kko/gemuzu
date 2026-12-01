@@ -3195,8 +3195,9 @@ for (const scenario of [
         });
         window.dispatchEvent(new Event("online"));
       });
+      // Checks that failed while offline offer "Try again" on reconnect.
       await expect(
-        page.getByRole("button", { name: "Check prices now" }),
+        page.getByRole("button", { name: /^(Check prices now|Try again)$/ }),
       ).toBeVisible();
     } else if (scenario === "unavailable" || scenario === "partial") {
       await expect(
@@ -3214,7 +3215,12 @@ for (const scenario of [
         );
         await expect(page.locator(".price-chart-periods")).toHaveCount(0);
         await expect(page.getByText("More history needed")).toHaveCount(0);
-        await expect(page.locator(".summary-line")).toHaveCount(0);
+        await expect(page.locator(".summary-line")).toHaveText(
+          "Couldn’t reach the stores just now. Your targets are saved.",
+        );
+        await expect(
+          page.getByRole("button", { name: "Try again" }),
+        ).toBeVisible();
       }
       const unchecked =
         scenario === "unavailable"
@@ -3238,7 +3244,9 @@ for (const scenario of [
           ? "Target saved"
           : "No price for this game · Target saved",
       );
-      await expect(unchecked.locator(".watch-current-price")).toHaveText("—");
+      await expect(unchecked.locator(".watch-current-price")).toHaveText(
+        "Price unavailable",
+      );
       await expect(unchecked.locator(".watch-steam-comparison")).toBeEmpty();
       await expect(
         unchecked.locator('[data-alert-state="UNKNOWN"]'),
@@ -4580,4 +4588,44 @@ test("Home price watch expires while the tab stays online", async ({
   await expect(watch.getByText(/^Last checked /)).toBeVisible();
   await expect(watch).not.toContainText("less than Steam");
   await expect(watch.locator('[data-alert-state="UNKNOWN"]')).toBeVisible();
+});
+
+test("Deals shows one row per edition however stores spell it", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const titles = [
+    ["Back 4 Blood Deluxe", 7.99],
+    ["Back 4 Blood: Deluxe Edition", 9],
+    ["Back 4 Blood Ultimate", 8.88],
+    ["Back 4 Blood: Ultimate Edition", 10],
+    ["Hogwarts Legacy: Deluxe Edition", 6.19],
+    ["Hogwarts Legacy: Digital Deluxe Edition", 7],
+  ] as const;
+  const base = deals[11];
+  if (!base) throw new Error("Missing deal fixture");
+  const offers = titles.map(([title, cheapestPrice], index) => ({
+    ...base,
+    id: `edition-${index}`,
+    steamAppId: null,
+    title,
+    cheapestPrice,
+    storeId: index % 2 ? "8" : "7",
+    url: `https://example.com/edition-${index}`,
+  }));
+  await mockDealResults(page, offers, {});
+  await page.goto("/deals");
+  const cards = page.getByTestId("deal-card");
+  await expect(cards).toHaveCount(3);
+  // The cheapest offer leads each edition and counts the other store.
+  for (const title of [
+    "Hogwarts Legacy: Deluxe Edition",
+    "Back 4 Blood Deluxe",
+    "Back 4 Blood Ultimate",
+  ])
+    await expect(
+      cards.filter({ has: page.getByRole("heading", { name: title }) }),
+    ).toHaveCount(1);
+  for (const card of await cards.all())
+    await expect(card).toContainText("+1 store");
 });

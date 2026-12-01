@@ -308,4 +308,11 @@
       flex-basis: 100%;
     }
   }
+
+  .watch-card .watch-price-missing {
+    color: var(--muted-foreground);
+    font-family: var(--font-sans, inherit);
+    font-size: 13px;
+    font-weight: 500;
+  }
 }
