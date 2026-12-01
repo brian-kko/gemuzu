@@ -345,26 +345,17 @@
     transform-origin: left;
   }
 
-  /* Prices arrive after the chart mounts; below 1024 the caption can wrap,
-     so it keeps two lines (and the observations row one). From 1024 it fits
-     on one line and the observations row only appears with the chart. */
+  /* Two caption lines accommodate a wrapped price or the target key. */
   .price-chart-caption,
   .price-chart-low-note {
     min-height: 2lh;
   }
 
-  .price-chart-observations {
-    min-height: 1lh;
-  }
-
-  @media (min-width: 1024px) {
-    .price-chart-caption {
-      min-height: 1lh;
-    }
-
-    .price-chart-observations {
-      min-height: 0;
-    }
+  .price-chart-target-note {
+    display: block;
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: 12px;
   }
 
   .price-chart-observations {
@@ -379,7 +370,7 @@
     display: grid;
     align-content: start;
     gap: 4px;
-    min-height: calc(var(--price-chart-plot-height) + 3lh + 8px);
+    min-height: calc(var(--price-chart-plot-height) + 2lh + 4px);
   }
 
   .price-chart-recent {

@@ -3,6 +3,10 @@ import path from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { initTRPC } from "@trpc/server";
+import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
+import SuperJSON from "superjson";
+import { z } from "zod/v4";
 
 /*
  * Gemuzu UX audit. Produces ux/report/{report.md,report.json,shots/*.png}
@@ -294,24 +298,26 @@ function measure(page: Page, phone: boolean) {
     const chartOverlaps = [
       ...document.querySelectorAll(".price-chart"),
     ].flatMap((chart) => {
-      const target = chart.querySelector(".price-chart-target text");
-      if (!target || !visible(target)) return [];
-      const text = target.getBoundingClientRect();
-      const marks = chart.querySelectorAll(
-        ".price-chart-arrow, .price-chart-today :is(.price-chart-mark, .price-chart-focus)",
-      );
-      return [...marks].flatMap((mark) => {
-        const box = mark.getBoundingClientRect();
-        // The SVG circle box omits the focus ring's 1px stroke on each side.
-        const pad = mark.classList.contains("price-chart-focus") ? 1 : 0;
-        return box.width > 0 &&
-          box.height > 0 &&
-          text.left < box.right + pad &&
-          text.right > box.left - pad &&
-          text.top < box.bottom + pad &&
-          text.bottom > box.top - pad
-          ? [`${target.textContent} intersects ${mark.getAttribute("class")}`]
-          : [];
+      const annotations = [
+        ...chart.querySelectorAll(
+          ".price-chart-target text, .price-chart-gap-label, .price-chart-today",
+        ),
+      ].filter(visible);
+      return annotations.flatMap((first, index) => {
+        const a = first.getBoundingClientRect();
+        const padA = first.matches(".price-chart-today") ? 1 : 0;
+        return annotations.slice(index + 1).flatMap((second) => {
+          const b = second.getBoundingClientRect();
+          const padB = second.matches(".price-chart-today") ? 1 : 0;
+          return a.left - padA < b.right + padB &&
+            a.right + padA > b.left - padB &&
+            a.top - padA < b.bottom + padB &&
+            a.bottom + padA > b.top - padB
+            ? [
+                `${first.getAttribute("class") ?? first.textContent} intersects ${second.getAttribute("class") ?? second.textContent}`,
+              ]
+            : [];
+        });
       });
     });
     const narrowFeaturedTitles = isPhone
@@ -680,6 +686,130 @@ test("states: empty collection, filters, views, dialogs", async ({
   }
 });
 
+test("layout: gap and target chart labels at split and laptop widths", async ({
+  browser,
+}) => {
+  for (const viewport of ["split", "laptop"] as const) {
+    for (const theme of ["dark", "light"] as const) {
+      const { context, page, log } = await newPage(browser, viewport, theme);
+      // A guest with a saved list has this cookie from earlier visits.
+      await context.addCookies([
+        {
+          name: "backlog-guest",
+          value: "saved",
+          url: `http://localhost:${process.env.UX_PORT ?? 3100}`,
+        },
+      ]);
+      await page.addInitScript((mode) => {
+        localStorage.setItem("theme-mode", mode);
+        localStorage.setItem(
+          "backlog-guest-v1",
+          JSON.stringify({
+            version: 1,
+            exportedAt: new Date().toISOString(),
+            items: [
+              {
+                steamAppId: 553850,
+                title: "Helldivers 2",
+                isOwned: false,
+                targetPrice: 25,
+              },
+            ],
+          }),
+        );
+      }, theme);
+      const points = [13, 12].map((ago) => ({
+        date: new Date(Date.now() - ago * 86_400_000)
+          .toISOString()
+          .slice(0, 10),
+        price: 20,
+        storeId: "1",
+      }));
+      const t = initTRPC.create({ transformer: SuperJSON });
+      const router = t.router({
+        backlog: t.router({
+          getCollectionFeed: t.procedure
+            .input(z.unknown())
+            .query(() => ({ items: [], unavailable: [] })),
+          getGamePrices: t.procedure.input(z.unknown()).query(() => ({
+            prices: {
+              title: "Helldivers 2",
+              currentPrice: 60,
+              steamPrice: 60,
+              source: "cheapshark",
+              verifiedAt: new Date().toISOString(),
+              offersCheckedAt: new Date().toISOString(),
+              steamCheckedAt: new Date().toISOString(),
+              historicalLow: null,
+              historicalLowSource: null,
+              deals: [
+                {
+                  storeID: "1",
+                  dealID: "gap-fixture",
+                  price: 60,
+                  retailPrice: 60,
+                  savings: 0,
+                  url: "https://store.steampowered.com/app/553850/",
+                },
+              ],
+            },
+          })),
+          getPriceHistory: t.procedure.input(z.unknown()).query(() => ({
+            points,
+            steps: [],
+            observedSince: points[0]?.date ?? null,
+            allTimeLow: null,
+          })),
+        }),
+      });
+      await page.route("**/api/auth/get-session**", (route) =>
+        route.fulfill({ json: null }),
+      );
+      await page.route("**/api/trpc/**", async (route) => {
+        const request = route.request();
+        const response = await fetchRequestHandler({
+          endpoint: "/api/trpc",
+          router,
+          createContext: () => ({}),
+          req: new Request(request.url(), {
+            headers: await request.allHeaders(),
+          }),
+        });
+        await route.fulfill({
+          status: response.status,
+          headers: Object.fromEntries(response.headers),
+          body: await response.text(),
+        });
+      });
+      await page.goto("/wishlist");
+      await settle(page);
+      await expect(page.locator(".price-chart-target-note")).toHaveText(
+        "- - Your target $25.00",
+      );
+      await expect(page.locator(".price-chart-target text")).toHaveCount(0);
+      await expect(page.locator(".price-chart-gap")).toHaveAttribute(
+        "height",
+        "8",
+      );
+      await expect(page.locator(".price-chart-gap-label")).toHaveText(
+        "No data",
+      );
+      await page.locator(".price-chart-today").focus();
+      const metrics = await measure(page, false);
+      expect(metrics.chartOverlaps).toEqual([]);
+      await auditPage(
+        page,
+        log,
+        `${viewport}-${theme}-wishlist-gap-target`,
+        "/wishlist",
+        viewport,
+        theme,
+      );
+      await context.close();
+    }
+  }
+});
+
 test("states: loading, outage and offline", async ({ browser }) => {
   for (const viewport of ["desktop", "phone"] as const) {
     const id = (name: string) => `${viewport}-dark-state-${name}`;
@@ -958,7 +1088,7 @@ test.afterAll(() => {
     "clipped text": pages
       .filter((audit) => audit.clipped.length)
       .map((audit) => audit.id),
-    "price chart target overlaps today's mark": pages
+    "price chart labels or today's mark overlap": pages
       .filter((audit) => audit.chartOverlaps.length)
       .map((audit) => audit.id),
     "featured deal title below 300px on phone": pages

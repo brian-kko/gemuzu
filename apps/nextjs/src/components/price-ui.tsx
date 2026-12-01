@@ -1,7 +1,7 @@
 "use client";
 
 import type { QueryFunctionContext } from "@tanstack/react-query";
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useQueries } from "@tanstack/react-query";
 
 import type { RouterOutputs } from "@acme/api";
@@ -9,12 +9,15 @@ import {
   compareToSteam,
   evaluateDealAlert,
   isRiotGame,
+  needsBaseGameTargetConfirmation,
   PRICE_CACHE_TTL_MS,
+  priceFreshness,
   toCents,
 } from "@acme/validators";
 
 import type { BacklogItem } from "./backlog-provider";
 import { useTRPC, useTRPCClient } from "~/trpc/react";
+import { useBacklog } from "./backlog-provider";
 import { money, price, storeName } from "./game-ui";
 
 export type Prices = NonNullable<
@@ -47,7 +50,7 @@ function subscribePriceClock(onChange: () => void) {
     priceClock = window.setInterval(() => {
       priceTime = Date.now();
       for (const listener of priceClockListeners) listener();
-    }, 30_000);
+    }, 1000);
   }
   return () => {
     priceClockListeners.delete(onChange);
@@ -90,13 +93,13 @@ function subscribeConnection(onChange: () => void) {
 
 export function usePriceConnection() {
   // A successful query can expire while the connection stays online.
-  usePriceClock();
+  const now = usePriceClock();
   const connection = useSyncExternalStore(
     subscribeConnection,
     () => (navigator.onLine ? connectionChangedAt : -1),
     () => 0,
   );
-  return { online: connection >= 0, changedAt: connection };
+  return { online: connection >= 0, changedAt: connection, now };
 }
 
 export function hasFreshPrices(
@@ -117,7 +120,13 @@ export function priceState(
   { pending = false, fresh = true } = {},
 ): PriceState {
   if (prices?.currentPrice == null) return pending ? "checking" : "unavailable";
-  if (!fresh) return "cached";
+  const reads = priceFreshness(prices, Date.now());
+  if (
+    !fresh ||
+    !reads.live ||
+    (prices.deals[0]?.storeID === "1" && !reads.steam)
+  )
+    return "cached";
   return prices.source === "cheapshark"
     ? "live"
     : prices.source === "steam"
@@ -129,7 +138,9 @@ export function alertFor(
   item: BacklogItem,
   prices: Prices | null | undefined,
 ): AlertState {
-  if (prices?.currentPrice == null) return null;
+  if (prices?.currentPrice == null || !priceFreshness(prices, Date.now()).live)
+    return null;
+  if (needsBaseGameTargetConfirmation(item.title, prices.title)) return "WAIT";
   const result = evaluateDealAlert({
     isOwned: item.isOwned,
     currentPrice: toCents(prices.currentPrice),
@@ -199,7 +210,10 @@ export function useWishlistPrices(items: BacklogItem[]) {
     });
     const verified = state === "live" || state === "steam-only";
     const alert = verified ? alertFor(item, prices) : null;
-    const free = verified && prices?.currentPrice === 0;
+    const free =
+      verified &&
+      prices?.currentPrice === 0 &&
+      !needsBaseGameTargetConfirmation(item.title, prices.title);
     return {
       item,
       prices,
@@ -207,10 +221,7 @@ export function useWishlistPrices(items: BacklogItem[]) {
       alert,
       free,
       buyNow: free || alert === "ALL_TIME_LOW" || alert === "TARGET_MET",
-      checkedAt:
-        prices?.source === "catalog"
-          ? prices.verifiedAt
-          : (query?.dataUpdatedAt ?? 0),
+      checkedAt: priceCheckedAt(prices),
     };
   });
   return {
@@ -226,7 +237,7 @@ export function useWishlistPrices(items: BacklogItem[]) {
       ...queries.map((query) =>
         query.data?.prices?.source === "cheapshark" ||
         query.data?.prices?.source === "steam"
-          ? query.dataUpdatedAt
+          ? Date.parse(query.data.prices.offersCheckedAt)
           : 0,
       ),
     ),
@@ -236,6 +247,58 @@ export function useWishlistPrices(items: BacklogItem[]) {
       (row) => row.state === "unavailable" || row.state === "cached",
     ),
   };
+}
+
+export function watchTitle(
+  item: BacklogItem,
+  prices: Prices | null | undefined,
+) {
+  return prices?.source !== "catalog" &&
+    needsBaseGameTargetConfirmation(item.title, prices?.title)
+    ? (prices?.title ?? item.title)
+    : item.title;
+}
+
+export function LegacyWatchNotice({
+  item,
+  prices,
+}: {
+  item: BacklogItem;
+  prices: Prices | null | undefined;
+}) {
+  const { save } = useBacklog();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  if (
+    !prices ||
+    prices.source === "catalog" ||
+    !needsBaseGameTargetConfirmation(item.title, prices.title)
+  )
+    return null;
+  return (
+    <div className="text-muted-foreground space-y-1 text-sm">
+      <p>Target set for {item.title} · tracking base game</p>
+      <button
+        type="button"
+        className="quiet-button min-h-11"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setError(false);
+          try {
+            await save({ ...item, title: prices.title }, { optimistic: false });
+          } catch {
+            setError(true);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {busy ? "Saving…" : "Keep target for base game"}
+      </button>
+      {error && <p role="status">Couldn’t save. Please try again.</p>}
+    </div>
+  );
 }
 
 export function AlertBadge({
@@ -283,9 +346,27 @@ export function bestOffer(prices: Prices | null | undefined) {
   };
 }
 
+/** The headline price may come from Steam's separate, older read. */
+export function priceCheckedAt(prices: Prices | null | undefined) {
+  if (!prices) return 0;
+  if (prices.source === "catalog") return prices.verifiedAt;
+  return Date.parse(
+    prices.deals[0]?.storeID === "1"
+      ? (prices.steamCheckedAt ?? prices.offersCheckedAt)
+      : prices.offersCheckedAt,
+  );
+}
+
 export function lastChecked(at: string | number) {
   const dayOnly = typeof at === "string" && /^\d{4}-\d{2}-\d{2}$/.test(at);
   const date = new Date(at);
+  if (!dayOnly && Date.now() - date.getTime() < 60 * 60_000) {
+    const minutes = Math.max(
+      0,
+      Math.floor((Date.now() - date.getTime()) / 60_000),
+    );
+    return `Last checked ${minutes < 1 ? "just now" : `${minutes} min ago`}`;
+  }
   return `Last checked ${date.toLocaleString(undefined, {
     month: "short",
     day: "numeric",
@@ -310,7 +391,8 @@ export function steamDelta(
   state: PriceState,
 ) {
   if (prices?.currentPrice == null || prices.steamPrice == null) return null;
-  if (state !== "live") return null;
+  if (state !== "live" || !priceFreshness(prices, Date.now()).comparison)
+    return null;
   const comparison = compareToSteam(prices.currentPrice, prices.steamPrice);
   if (!comparison) return null;
   return comparison.kind === "cheaper"
@@ -329,6 +411,8 @@ export function targetGap(
 ) {
   if (prices?.currentPrice == null) return null;
   if (state === "cached") return null;
+  if (needsBaseGameTargetConfirmation(item.title, prices.title))
+    return "Confirm your target for the base game";
   if (prices.currentPrice === 0) return "Free right now";
   if (item.targetPrice === undefined)
     return alert === "ALL_TIME_LOW"
@@ -427,7 +511,7 @@ export function useRelativeTime(time: number) {
         });
 }
 
-/** When prices were actually fetched, from the query's own timestamp. */
+/** When prices were actually read upstream. */
 export function PricesChecked({ at }: { at: number }) {
   const when = useRelativeTime(at);
   if (!at) return null;

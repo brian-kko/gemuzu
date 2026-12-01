@@ -299,6 +299,10 @@
 
   /* Phones: the check time sits on its own line from the start, so the
      summary filling in beside it doesn't wrap it down later. */
+  .wishlist-page .summary-row {
+    min-height: calc(2lh + 4px);
+  }
+
   @media (width < 640px) {
     .wishlist-page .summary-row {
       min-height: 3lh;

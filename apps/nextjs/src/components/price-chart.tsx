@@ -278,6 +278,75 @@ function ChartPlot({
     x(last.day) - x(first.day) < 5 &&
     Math.max(...markHeights) - Math.min(...markHeights) < 5;
   const active = steps.find((point) => point.day === (hovered ?? focused));
+  const textBox = (text: string, left: number, baseline: number) => ({
+    left: left - 2,
+    right: left + text.length * 7.2 + 2,
+    top: baseline - 12,
+    bottom: baseline + 3,
+  });
+  const intersects = (
+    a: ReturnType<typeof textBox>,
+    b: ReturnType<typeof textBox>,
+  ) =>
+    a.left < b.right &&
+    a.right > b.left &&
+    a.top < b.bottom &&
+    a.bottom > b.top;
+  // Include focus rings even at rest so keyboard focus never covers a label.
+  const markBoxes = steps.map((point) => {
+    const radius = point.day === today ? 11 : 7;
+    return {
+      left: x(point.day) - radius,
+      right: x(point.day) + radius,
+      top: y(point.cents) - radius,
+      bottom: y(point.cents) + radius,
+    };
+  });
+  if (low)
+    markBoxes.push({
+      left: x(low.day) - 4,
+      right: x(low.day) + 4,
+      top: y(low.cents) - 4,
+      bottom: y(low.cents) + 4,
+    });
+  const gapLabels = gaps.map(({ from, to }) => {
+    const left = x(Math.max(start, from - 0.5));
+    const right = x(Math.min(today, to + 0.5));
+    const center = (left + right) / 2;
+    const box = textBox(
+      "No data",
+      center - "No data".length * 3.6,
+      plot.bottom - 12,
+    );
+    return { from, to, left, right, center, box, fits: right - left >= 56 };
+  });
+  const targetText =
+    targetCents === undefined
+      ? undefined
+      : `Your target ${price(targetCents / 100)}`;
+  const targetBox =
+    targetText && targetY !== undefined
+      ? textBox(targetText, plot.left + 4, targetY + targetOffset)
+      : undefined;
+  const captionTarget = Boolean(
+    targetBox &&
+      (targetBox.right > plot.right ||
+        markBoxes.some(
+          (box, index) =>
+            steps[index]?.day === today && intersects(targetBox, box),
+        ) ||
+        gapLabels.some(({ box, fits }) => fits && intersects(targetBox, box))),
+  );
+  const visibleGapLabels: ReturnType<typeof textBox>[] = [];
+  const labelledGaps = gapLabels.map((gap) => {
+    const visible =
+      gap.fits &&
+      !markBoxes.some((box) => intersects(gap.box, box)) &&
+      !visibleGapLabels.some((box) => intersects(gap.box, box)) &&
+      !(targetBox && !captionTarget && intersects(gap.box, targetBox));
+    if (visible) visibleGapLabels.push(gap.box);
+    return { ...gap, visible };
+  });
 
   return (
     <>
@@ -287,7 +356,7 @@ function ChartPlot({
         viewBox={`0 0 ${width} ${height}`}
         role="group"
         aria-label="Observed price history"
-        aria-description="Gaps mark days with no price observation."
+        aria-description={`Gaps mark days with no price observation.${gaps.map(({ from, to }) => ` No data: ${observationDates(from, to)}.`).join("")}`}
       >
         <defs>
           <pattern
@@ -310,9 +379,7 @@ function ChartPlot({
         <g aria-hidden="true">
           {/* A thin hatched band on the axis, so the absence of data marks
               the timeline without becoming the biggest shape in the plot. */}
-          {gaps.map(({ from, to }) => {
-            const left = x(Math.max(start, from - 0.5));
-            const right = x(Math.min(today, to + 0.5));
+          {labelledGaps.map(({ from, to, left, right, center, visible }) => {
             return (
               <g key={from}>
                 <rect
@@ -325,10 +392,10 @@ function ChartPlot({
                 >
                   <title>No data · {observationDates(from, to)}</title>
                 </rect>
-                {right - left >= 56 && (
+                {visible && (
                   <text
                     className="price-chart-gap-label"
-                    x={(left + right) / 2}
+                    x={center}
                     y={plot.bottom - 12}
                     textAnchor="middle"
                   >
@@ -365,13 +432,15 @@ function ChartPlot({
               d={`M ${plot.left} ${targetY} H ${plot.right}`}
               aria-hidden="true"
             />
-            <text
-              x={plot.left + 4}
-              y={targetY + targetOffset}
-              textAnchor="start"
-            >
-              Your target {price(targetCents / 100)}
-            </text>
+            {!captionTarget && (
+              <text
+                x={plot.left + 4}
+                y={targetY + targetOffset}
+                textAnchor="start"
+              >
+                {targetText}
+              </text>
+            )}
           </g>
         )}
         <g clipPath={`url(#${clipId})`}>
@@ -440,11 +509,18 @@ function ChartPlot({
       </svg>
       <p className="price-chart-caption" aria-live="polite">
         {active ? pointLabel(active) : current && checkedLabel(current, today)}
+        {captionTarget && (
+          <span className="price-chart-target-note">
+            <span aria-hidden="true">- - </span>
+            {targetText}
+          </span>
+        )}
       </p>
-      <p className="price-chart-observations">
-        {marksOverlap &&
-          `${plural(observations.length, "price")} observed · ${observationDates(first.day, last.day)}`}
-      </p>
+      {marksOverlap && (
+        <p className="price-chart-observations">
+          {`${plural(observations.length, "price")} observed · ${observationDates(first.day, last.day)}`}
+        </p>
+      )}
     </>
   );
 }
@@ -485,16 +561,37 @@ export function PriceChart({
   const allPoints = [...observed.values()].sort((a, b) => a.day - b.day);
   const observedSince = history.data?.observedSince;
   const firstDay = observedSince ? dayNumber(observedSince) : allPoints[0]?.day;
-  const days =
-    requestedPeriod ??
-    periods.find(
-      (period) => firstDay === undefined || today - firstDay < period,
-    ) ??
-    365;
   const windows = periods.map((period) => {
     const points = allPoints.filter(({ day }) => day >= today - period + 1);
     return { period, points, drawable: hasSegment(points) };
   });
+  const hasDrawableHistory = windows.some(({ drawable }) => drawable);
+  const addsCoverage = windows.map(({ points, drawable }, index) => {
+    const shorter = windows[index - 1];
+    return (
+      shorter !== undefined &&
+      (points.length > shorter.points.length || (drawable && !shorter.drawable))
+    );
+  });
+  // The shortest view remains reachable even when its segment lives in an older window.
+  const available = addsCoverage.map((adds, index) =>
+    index === 0 ? hasDrawableHistory || addsCoverage.some(Boolean) : adds,
+  );
+  const defaultPeriod =
+    windows.find(
+      ({ period, points }, index) =>
+        available[index] &&
+        (firstDay === undefined ||
+          today - firstDay < period ||
+          points.length === allPoints.length),
+    )?.period ??
+    windows.find((_, index) => available[index])?.period ??
+    30;
+  // A saved redundant period must not trap the user on a disabled control.
+  const days =
+    requestedPeriod && available[periods.indexOf(requestedPeriod)]
+      ? requestedPeriod
+      : defaultPeriod;
   const selected = windows.find(({ period }) => period === days);
   const points = selected?.points ?? [];
   const historyReady = Boolean(history.data) && !unavailable;
@@ -502,15 +599,6 @@ export function PriceChart({
   const periodStart = today - days + 1;
   const since = Math.max(periodStart, firstDay ?? today);
   const start = Math.max(periodStart, (firstDay ?? today) - 1);
-  const hasDrawableHistory = windows.some(({ drawable }) => drawable);
-  // Keep shorter views reachable, including sparse ones with a wider view to return to.
-  const widestDistinct = windows.reduce(
-    (widest, { points }, index) =>
-      index > 0 && points.length > (windows[index - 1]?.points.length ?? 0)
-        ? index
-        : widest,
-    0,
-  );
   const showHint = historyReady && !history.isFetching && !hasDrawableHistory;
   const recentPoints = points.slice(-2);
   const datedLow = history.data?.allTimeLow;
@@ -548,21 +636,26 @@ export function PriceChart({
               role="group"
               aria-label="Price history period"
             >
-              {windows.map(({ period, drawable }, index) => {
-                const available =
-                  drawable || (widestDistinct > 0 && index <= widestDistinct);
+              {windows.map(({ period }, index) => {
+                const enabled = available[index];
+                const reason =
+                  hasDrawableHistory || addsCoverage.some(Boolean)
+                    ? "No older prices yet"
+                    : "More history needed";
                 return (
                   <button
                     key={period}
                     type="button"
                     aria-label={`${period} days`}
                     aria-pressed={period === days}
-                    aria-disabled={available ? undefined : true}
+                    aria-disabled={enabled ? undefined : true}
+                    aria-description={!enabled ? reason : undefined}
+                    title={!enabled ? reason : undefined}
                     aria-describedby={
-                      !available && showHint ? periodHint : undefined
+                      !enabled && showHint ? periodHint : undefined
                     }
                     onClick={() => {
-                      if (available) changePeriod(period);
+                      if (enabled) changePeriod(period);
                     }}
                   >
                     {period}d

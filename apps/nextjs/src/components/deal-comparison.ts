@@ -53,7 +53,7 @@ interface Baseline {
 }
 
 export type DealComparison = { winner: Destination } & (
-  | { kind: "none" | "checking" | "no-price" | "unavailable" }
+  | { kind: "none" | "checking" | "no-price" | "unavailable" | "lookup-failed" }
   | { kind: "steam-offer"; steamCents: number }
   | (Baseline &
       (
@@ -80,7 +80,16 @@ export function dealComparison(
 
   const match = deal.steamMatch;
   const identity = steamIdentity(deal);
-  if (!identity) return { kind: "none", winner: offer };
+  if (!identity)
+    return {
+      kind:
+        deal.steamLookupStatus === "pending"
+          ? "checking"
+          : deal.steamLookupStatus === "failed"
+            ? "lookup-failed"
+            : "none",
+      winner: offer,
+    };
   if (!quote) return { kind: "checking", winner: offer };
   if (quote.status !== "ok") return { kind: quote.status, winner: offer };
 

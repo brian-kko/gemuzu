@@ -26,6 +26,20 @@ export const SteamDealMatchSchema = z.discriminatedUnion("matchedBy", [
 ]);
 export type SteamDealMatch = z.infer<typeof SteamDealMatchSchema>;
 
+export const SteamLookupStatusSchema = z.enum([
+  "matched",
+  "pending",
+  "failed",
+  "none",
+]);
+export type SteamLookupStatus = z.infer<typeof SteamLookupStatusSchema>;
+
+export const SteamEditionLookupSchema = z.object({
+  steamLookupStatus: SteamLookupStatusSchema,
+  steamMatch: SteamDealMatchSchema.optional(),
+});
+export type SteamEditionLookup = z.infer<typeof SteamEditionLookupSchema>;
+
 export const SteamMatchSchema = z.object({
   steamAppId: z.number().int().positive().max(2147483647),
   packageId: z.number().int().positive().optional(),

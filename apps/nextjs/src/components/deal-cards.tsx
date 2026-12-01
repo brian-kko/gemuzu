@@ -13,6 +13,7 @@ import {
   hasSteamComparison,
   isSavedDeal,
   offerUrl,
+  steamIdentity,
 } from "./deal-comparison";
 import {
   GameArt,
@@ -39,6 +40,7 @@ type DealSlot = "featured" | "card" | "row" | "steam";
 export interface DealPlacement {
   key: string;
   slot: DealSlot;
+  offerId?: string;
 }
 type VisibleDeal = ComparedDeal & Pick<DealPlacement, "slot">;
 
@@ -67,14 +69,30 @@ const editionKey = (title: string) =>
 /** Collapses one-offer-per-store results into one row per game. */
 export function groupDeals(deals: Deal[]): DealGroup[] {
   const groups = new Map<string, { deal: Deal; stores: Set<string> }>();
-  // Offers without a Steam match join a matched offer with the same title.
-  const appByTitle = new Map<string, number>();
-  for (const deal of deals)
-    if (deal.steamAppId)
-      appByTitle.set(normalTitle(deal.title), deal.steamAppId);
+  const confirmed = new Map<string, Deal>();
+  const identitiesByAlias = new Map<string, Set<string>>();
+  const identityKey = (deal: Deal) => {
+    const identity = steamIdentity(deal);
+    if (identity)
+      return identity.packageId == null
+        ? `app-${identity.appId}`
+        : `pkg-${identity.packageId}`;
+  };
   for (const deal of deals) {
-    const appId = deal.steamAppId ?? appByTitle.get(normalTitle(deal.title));
-    const key = appId ? `app-${appId}` : editionKey(deal.title);
+    const key = identityKey(deal);
+    if (!key) continue;
+    confirmed.set(key, deal);
+    const alias = editionKey(deal.title);
+    const identities = identitiesByAlias.get(alias) ?? new Set<string>();
+    identities.add(key);
+    identitiesByAlias.set(alias, identities);
+  }
+  for (const deal of deals) {
+    const alias = editionKey(deal.title);
+    const identities = identitiesByAlias.get(alias);
+    const onlyIdentity =
+      identities?.size === 1 ? [...identities][0] : undefined;
+    const key = identityKey(deal) ?? onlyIdentity ?? alias;
     const group = groups.get(key);
     if (!group)
       groups.set(key, { deal, stores: new Set([deal.storeId ?? deal.id]) });
@@ -90,11 +108,23 @@ export function groupDeals(deals: Deal[]): DealGroup[] {
         group.deal = deal;
     }
   }
-  return [...groups].map(([key, { deal, stores }]) => ({
-    key,
-    deal,
-    otherStores: stores.size - 1,
-  }));
+  return [...groups].map(([key, { deal, stores }]) => {
+    const identity = confirmed.get(key);
+    return {
+      key,
+      deal:
+        !steamIdentity(deal) && identity
+          ? {
+              ...deal,
+              steamAppId: identity.steamAppId,
+              steamMatch: identity.steamMatch,
+              steamQuote: identity.steamQuote,
+              steamLookupStatus: "matched",
+            }
+          : deal,
+      otherStores: stores.size - 1,
+    };
+  });
 }
 
 export function rankDeals(groups: ComparedDeal[]) {
@@ -124,17 +154,19 @@ export function placeDeals(
   const highlight = bestDeals && previous.length === 0;
   let featured = false;
   let cards = 0;
-  const next = groups.map<DealPlacement>(({ key, comparison }) => {
-    if (comparison.kind === "steam-offer") return { key, slot: "steam" };
+  const next = groups.map<DealPlacement>(({ key, deal, comparison }) => {
+    const placement = { key, offerId: deal.id };
+    if (comparison.kind === "steam-offer")
+      return { ...placement, slot: "steam" };
     if (highlight && !featured && comparison.kind === "cheaper") {
       featured = true;
-      return { key, slot: "featured" };
+      return { ...placement, slot: "featured" };
     }
     if (highlight && cards < 3 && hasSteamComparison(comparison)) {
       cards++;
-      return { key, slot: "card" };
+      return { ...placement, slot: "card" };
     }
-    return { key, slot: "row" };
+    return { ...placement, slot: "row" };
   });
   return [...previous, ...next];
 }
@@ -178,22 +210,34 @@ function SteamQuoteLine({
     );
   if (!("steamCents" in comparison)) {
     if (comparison.kind === "checking") return <span>Checking Steam…</span>;
-    if (comparison.kind === "no-price") return <span>Not sold on Steam</span>;
-    if (comparison.kind === "unavailable")
+    if (comparison.kind === "no-price" || comparison.kind === "none")
       return (
-        <span className="deal-steam-error">
-          Steam price unavailable
-          {retrySteam && (
-            <>
-              {" · "}
-              <button type="button" className="text-link" onClick={retrySteam}>
-                Retry
-              </button>
-            </>
-          )}
+        <span className="deal-steam-status">
+          <span className="deal-status-full">
+            {comparison.kind === "no-price"
+              ? "Not sold on Steam"
+              : "No Steam match"}
+          </span>
+          <span className="deal-status-short" aria-hidden="true">
+            {comparison.kind === "no-price" ? "Not sold" : "No match"}
+          </span>
         </span>
       );
-    return <span>No Steam match</span>;
+    return (
+      <span className="deal-steam-error">
+        {comparison.kind === "lookup-failed"
+          ? "Steam check unavailable"
+          : "Steam price unavailable"}
+        {retrySteam && (
+          <>
+            {" · "}
+            <button type="button" className="text-link" onClick={retrySteam}>
+              Retry
+            </button>
+          </>
+        )}
+      </span>
+    );
   }
   return (
     <>

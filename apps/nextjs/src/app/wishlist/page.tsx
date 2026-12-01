@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 
 import { cn } from "@acme/ui";
 import { isRiotGame, purchaseStoreFromDeal, toCents } from "@acme/validators";
@@ -28,12 +29,15 @@ import {
   AlertBadge,
   bestOffer,
   lastChecked,
+  LegacyWatchNotice,
   priceLabel,
   PriceTrack,
   steamDelta,
   targetGap,
+  useGamePriceOptions,
   useRelativeTime,
   useWishlistPrices,
+  watchTitle,
 } from "~/components/price-ui";
 
 function WatchCard({
@@ -57,12 +61,15 @@ function WatchCard({
   const offer = bestOffer(prices);
   const verified = state === "live" || state === "steam-only";
   const showHistory = pending || verified;
+  const onlySteam = verified && offer?.stores === 1 && offer.store === "Steam";
   const source =
     state === "cached" && prices
       ? lastChecked(checkedAt)
-      : offer
-        ? `at ${offer.store} · ${state === "steam-only" ? "Other stores couldn’t be checked" : `${plural(offer.stores, "store")} compared`}`
-        : null;
+      : onlySteam
+        ? "Only Steam listed a price"
+        : offer
+          ? `at ${offer.store} · ${state === "steam-only" ? "Other stores couldn’t be checked" : `${plural(offer.stores, "store")} compared`}`
+          : null;
   const savedTarget = item.targetPrice !== undefined ? "Target saved" : null;
   const decision =
     state === "unavailable"
@@ -100,10 +107,13 @@ function WatchCard({
         <div className="watch-heading">
           <div className="card-heading">
             <h2 className="card-title">
-              <Link href={`/game/${item.steamAppId}`}>{item.title}</Link>
+              <Link href={`/game/${item.steamAppId}`}>
+                {watchTitle(item, prices)}
+              </Link>
             </h2>
             <SampleTag item={item} />
           </div>
+          <LegacyWatchNotice item={item} prices={prices} />
         </div>
         <div className="watch-price-group">
           <div className="watch-current">
@@ -145,7 +155,7 @@ function WatchCard({
                 className="watch-skeleton watch-skeleton-comparison"
                 aria-hidden="true"
               />
-            ) : verified && offer ? (
+            ) : verified && offer && !onlySteam ? (
               (delta ?? "No live Steam comparison")
             ) : null}
           </p>
@@ -351,6 +361,8 @@ function FollowCard({
 }
 
 export default function WishlistPage() {
+  const queryClient = useQueryClient();
+  const gamePriceOptions = useGamePriceOptions();
   const { items, isLoading, error } = useBacklog();
   const following = items.filter(
     (item) => !item.isOwned && isRiotGame(item.steamAppId),
@@ -373,6 +385,17 @@ export default function WishlistPage() {
   ];
   const hasPriceWatches = rows.length > 0;
   const pricesUnavailable = !pending && unchecked.length === rows.length;
+  const partialCoverage =
+    !pending && unchecked.length > 0 && !pricesUnavailable;
+  const retryFailedChecks = () =>
+    Promise.all(
+      unchecked.map(({ item }) =>
+        queryClient.refetchQueries({
+          queryKey: gamePriceOptions(item.steamAppId).queryKey,
+          exact: true,
+        }),
+      ),
+    );
   const hideChart = offline || pricesUnavailable;
   const checked = useRelativeTime(checkedAt);
   const { save, isSample } = useBacklog();
@@ -558,7 +581,9 @@ export default function WishlistPage() {
                 ? "Checking prices across stores…"
                 : alerts.length
                   ? `${plural(alerts.length, "game")} worth buying now.`
-                  : "Nothing has hit your targets yet."}
+                  : partialCoverage
+                    ? `No target hits among ${rows.length - unchecked.length} of ${rows.length} games checked`
+                    : "Nothing has hit your targets yet."}
           </p>
           <p className="checked-at">
             {!pricesUnavailable &&
@@ -567,11 +592,13 @@ export default function WishlistPage() {
             <button
               className="text-link"
               disabled={refreshing}
-              onClick={() => void refresh()}
+              onClick={() =>
+                void (partialCoverage ? retryFailedChecks() : refresh())
+              }
             >
               {refreshing
                 ? "Checking…"
-                : pricesUnavailable
+                : pricesUnavailable || partialCoverage
                   ? "Try again"
                   : "Check prices now"}
             </button>

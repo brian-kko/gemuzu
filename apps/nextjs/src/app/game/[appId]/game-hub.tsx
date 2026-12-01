@@ -9,6 +9,7 @@ import {
   compareToSteam,
   itemPlatform,
   platformNames,
+  priceFreshness,
   riotGame,
 } from "@acme/validators";
 
@@ -32,7 +33,9 @@ import {
   bestOffer,
   hasFreshPrices,
   lastChecked,
+  LegacyWatchNotice,
   lowLabel,
+  priceCheckedAt,
   priceLabel,
   priceRefetchOptions,
   PricesChecked,
@@ -41,6 +44,7 @@ import {
   targetGap,
   useGamePriceOptions,
   usePriceConnection,
+  watchTitle,
 } from "~/components/price-ui";
 import { useTRPC } from "~/trpc/react";
 import { BacklogFeed } from "../../_components/backlog-feed";
@@ -137,11 +141,13 @@ function StorePrices({
   prices,
   steamUrl,
   live,
+  comparisonFresh,
   collapsed = false,
 }: {
   prices: Prices;
   steamUrl: string;
   live: boolean;
+  comparisonFresh: boolean;
   /** Owned games tuck the comparison away behind a toggle. */
   collapsed?: boolean;
 }) {
@@ -172,7 +178,9 @@ function StorePrices({
           </li>
         )}
         {visible.map((deal) => {
-          const comparison = live ? compareToSteam(deal.price, steam) : null;
+          const comparison = comparisonFresh
+            ? compareToSteam(deal.price, steam)
+            : null;
           return (
             <li key={deal.dealID}>
               <a href={deal.url} target="_blank" rel="noreferrer">
@@ -332,18 +340,18 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
   );
   const { items } = useBacklog();
   const item = items.find((value) => value.steamAppId === steamAppId);
+  const usingPriceCheck =
+    !!priceCheck.data?.prices &&
+    (priceCheck.dataUpdatedAt > game.dataUpdatedAt || !game.data?.prices);
+  const prices = usingPriceCheck ? priceCheck.data?.prices : game.data?.prices;
   const title =
-    item?.title ??
+    (item ? watchTitle(item, prices) : undefined) ??
     featuredGames.find((value) => value.steamAppId === steamAppId)?.title ??
     titleCase(
       game.data?.metadata?.name ??
         game.data?.prices?.title ??
         `Steam app ${steamAppId}`,
     );
-  const usingPriceCheck =
-    !!priceCheck.data?.prices &&
-    (priceCheck.dataUpdatedAt > game.dataUpdatedAt || !game.data?.prices);
-  const prices = usingPriceCheck ? priceCheck.data?.prices : game.data?.prices;
   const priceQuery = usingPriceCheck ? priceCheck : game;
   const state = priceState(prices, {
     fresh: hasFreshPrices(priceQuery, connection),
@@ -383,8 +391,7 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
     item && !item.isOwned
       ? targetGap(item, prices, state, alertFor(item, prices))
       : null;
-  const checkedAt =
-    prices?.source === "catalog" ? prices.verifiedAt : priceQuery.dataUpdatedAt;
+  const checkedAt = priceCheckedAt(prices);
   const patches = feed?.patchNotes ?? [];
   const events = feed?.events ?? [];
   // Community posts only count when the feed's checkbox is selected.
@@ -570,7 +577,7 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
                   )}
               </div>
               {state !== "cached" ? (
-                <PricesChecked at={priceQuery.dataUpdatedAt} />
+                <PricesChecked at={new Date(checkedAt).getTime()} />
               ) : null}
               {state === "cached" && (
                 <p className="price-source-note">
@@ -595,10 +602,17 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
                   price.
                 </p>
               )}
+              {item && !item.isOwned && (
+                <LegacyWatchNotice item={item} prices={prices} />
+              )}
               <StorePrices
                 prices={prices}
                 steamUrl={steamUrl}
                 live={state !== "cached"}
+                comparisonFresh={
+                  state !== "cached" &&
+                  priceFreshness(prices, connection.now).comparison
+                }
                 collapsed={item?.isOwned}
               />
             </>

@@ -6,7 +6,11 @@ import { useQueries, useQueryClient } from "@tanstack/react-query";
 
 import type { SteamQuote } from "@acme/validators";
 import { cn } from "@acme/ui";
-import { SearchDealsInputSchema, storeNames } from "@acme/validators";
+import {
+  normalizeEditionTitle,
+  SearchDealsInputSchema,
+  storeNames,
+} from "@acme/validators";
 
 import type { ComparedDeal, DealPlacement } from "~/components/deal-cards";
 import { AddGameButton } from "~/components/add-game";
@@ -39,7 +43,7 @@ import {
   usePriceConnection,
   useWishlistPrices,
 } from "~/components/price-ui";
-import { useTRPC } from "~/trpc/react";
+import { useTRPC, useTRPCClient } from "~/trpc/react";
 
 interface Filters {
   query: string;
@@ -105,6 +109,8 @@ function writeFilters(value: Filters) {
 /** Wishlist games with a fresh price, best buys first. */
 function WishlistOnSale() {
   const { items } = useBacklog();
+  const trpc = useTRPC();
+  const queryClient = useQueryClient();
   const { rows, alerts, pending, offline, unchecked } =
     useWishlistPrices(items);
   // Only games worth buying now; the full list lives on the wishlist.
@@ -138,7 +144,33 @@ function WishlistOnSale() {
               ? "Wishlist prices refresh when you’re back online."
               : unchecked.length === rows.length
                 ? "Wishlist prices couldn’t be checked right now."
-                : "Nothing on your wishlist is at a price worth buying yet. Games show here when they hit your target or their lowest price."}
+                : unchecked.length
+                  ? `No target hits among ${rows.length - unchecked.length} of ${rows.length} games checked`
+                  : "Nothing on your wishlist is at a price worth buying yet. Games show here when they hit your target or their lowest price."}
+          {!pending && !offline && unchecked.length > 0 && (
+            <>
+              {" "}
+              <button
+                type="button"
+                className="text-link wishlist-check-retry"
+                aria-label="Retry failed wishlist checks"
+                onClick={() => {
+                  void Promise.allSettled(
+                    unchecked.map(({ item }) =>
+                      queryClient.refetchQueries({
+                        queryKey: trpc.backlog.getGamePrices.queryKey({
+                          steamAppId: item.steamAppId,
+                        }),
+                        exact: true,
+                      }),
+                    ),
+                  );
+                }}
+              >
+                Retry
+              </button>
+            </>
+          )}
         </p>
       ) : (
         <ul>
@@ -224,6 +256,7 @@ const closeOnEscape = (event: React.KeyboardEvent<HTMLDetailsElement>) => {
 export default function DealsPage() {
   usePickerMenus();
   const trpc = useTRPC();
+  const client = useTRPCClient();
   const queryClient = useQueryClient();
   const { items, isLoading } = useBacklog();
   const connection = usePriceConnection();
@@ -354,7 +387,58 @@ export default function DealsPage() {
     filters.maxPrice !== undefined ||
     filters.steamOnly ||
     filters.minDiscount > 0;
-  const candidates = groupDeals(filtered);
+  const lookupByTitle = new Map<string, "pending" | "failed">();
+  for (const deal of filtered) {
+    if (isSavedDeal(deal) || steamIdentity(deal)) continue;
+    const status = deal.steamLookupStatus;
+    if (status !== "pending" && status !== "failed") continue;
+    const title = normalizeEditionTitle(deal.title);
+    // One pending offer should still trigger recovery when another store failed.
+    if (lookupByTitle.get(title) !== "pending")
+      lookupByTitle.set(title, status);
+  }
+  const lookupTitles = [...lookupByTitle];
+  const editionChecks = useQueries({
+    queries: lookupTitles.map(([title, status]) => ({
+      ...trpc.backlog.getSteamEditionMatch.queryOptions({ title }),
+      queryFn: async ({ signal }) => {
+        const result = await client.backlog.getSteamEditionMatch.query(
+          { title },
+          { signal },
+        );
+        if (
+          result.steamLookupStatus === "pending" ||
+          result.steamLookupStatus === "failed"
+        )
+          throw new Error("Steam edition check is unfinished");
+        return result;
+      },
+      enabled: status === "pending" && connection.online,
+      retry: 2,
+      retryDelay: (attempt: number) => (attempt === 0 ? 1500 : 4000),
+      retryOnMount: false,
+      refetchOnWindowFocus: false,
+      staleTime: Infinity,
+    })),
+  });
+  const editionsByTitle = new Map(
+    lookupTitles.map(([title], index) => [title, editionChecks[index]]),
+  );
+  const candidates = groupDeals(
+    filtered.map((deal) => {
+      if (steamIdentity(deal)) return deal;
+      const check = editionsByTitle.get(normalizeEditionTitle(deal.title));
+      if (!check) return deal;
+      return {
+        ...deal,
+        ...(check.isFetching
+          ? { steamLookupStatus: "pending" as const }
+          : check.isError
+            ? { steamLookupStatus: "failed" as const }
+            : check.data),
+      };
+    }),
+  );
   // Only request quotes the server could not finish within its reveal budget.
   const missed = new Map(
     candidates.flatMap(({ deal }) => {
@@ -467,14 +551,23 @@ export default function DealsPage() {
           ? { kind: status, winner: comparison.winner }
           : comparison,
         quote,
-        retrySteam:
-          identity && connection.online
+        retrySteam: connection.online
+          ? identity
             ? () => retrySteam(identity)
-            : undefined,
+            : editionsByTitle.has(normalizeEditionTitle(group.deal.title))
+              ? () => {
+                  void editionsByTitle
+                    .get(normalizeEditionTitle(group.deal.title))
+                    ?.refetch();
+                }
+              : undefined
+          : undefined,
       };
     },
   );
-  const comparing = steamChecks.some((check) => check.isFetching);
+  const comparing =
+    steamChecks.some((check) => check.isFetching) ||
+    editionChecks.some((check) => check.isFetching);
   const resultsReady =
     ready && !deals.isPending && !isLoading && candidates.length > 0;
   const [graceExpiredFor, setGraceExpiredFor] = useState<Filters>();
@@ -505,7 +598,23 @@ export default function DealsPage() {
     rowMoves: number;
   }>();
   const current = reveal?.filters === filters ? reveal : undefined;
-  const previous = current?.placements ?? [];
+  const held = current?.placements ?? [];
+  const heldKeys = new Set<string>();
+  // A late identity can rename or merge groups; keep the first visible slot.
+  const migrated = held.flatMap((placement) => {
+    const match = comparedDeals.some(({ key }) => key === placement.key)
+      ? undefined
+      : comparedDeals.find(({ deal }) => deal.id === placement.offerId);
+    const next = match ? { ...placement, key: match.key } : placement;
+    if (heldKeys.has(next.key)) return [];
+    heldKeys.add(next.key);
+    return [next];
+  });
+  const previous =
+    migrated.length !== held.length ||
+    migrated.some((placement, index) => placement !== held[index])
+      ? migrated
+      : held;
   const awaitingSteam =
     resultsReady &&
     !previous.length &&
@@ -543,7 +652,9 @@ export default function DealsPage() {
         placement.slot === "row" && byKey.has(placement.key)
           ? sortedRows[row++]
           : undefined;
-      return rankedRow ? { ...placement, key: rankedRow.key } : placement;
+      return rankedRow
+        ? { ...placement, key: rankedRow.key, offerId: rankedRow.deal.id }
+        : placement;
     });
     if (next.some(({ key }, index) => key !== placements[index]?.key)) {
       placements = next;
@@ -551,11 +662,7 @@ export default function DealsPage() {
     }
   }
   // The first reveal fixes the billboard and cards. Only the ledger can move.
-  if (
-    resultsReady &&
-    !awaitingSteam &&
-    (placements !== previous || lateSettled)
-  )
+  if (resultsReady && !awaitingSteam && (placements !== held || lateSettled))
     setReveal({
       filters,
       placements,
@@ -626,7 +733,9 @@ export default function DealsPage() {
           groups.length && !offline && !cached && !deals.isError ? (
             <>
               <span className="deals-stat-wide">
-                {beatSteam === 0 ? (
+                {compared === 0 ? (
+                  `0 of ${groups.length} compared`
+                ) : beatSteam === 0 ? (
                   "No store deals beat Steam"
                 ) : compared === 1 ? (
                   <>

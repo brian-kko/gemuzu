@@ -432,3 +432,25 @@ Round-13 blocking list:
 Also open from Opus 3: longer chart periods only when they add coverage.
 Nits: reclaim the empty observations line at 840; "Only Steam listed a price".
 
+
+**Round 13 workers (2026-12-01), specs in `../gemuzu-wt/specs13/`.** The
+`gpt-6.2` models were refused by the old Codex CLI (0.163.0, `/usr/bin/codex`);
+these three ran on `gpt-6.1-sol`. `codex update` installed 0.172.0 in
+`~/.npm-global/bin`, which serves `gpt-6.2-*`; call it by full path until PATH
+is fixed. `r13-prices` (upstream `offersCheckedAt`/`steamCheckedAt` on
+getGamePrices, expiry on the shared clock for Wishlist/Home/game detail; legacy
+edition watches need base-game confirmation), `r13-deals` (per-offer Steam
+lookup status pending/failed/none with follow-up and Retry; group by package
+ID; edition names through 1279; "No match"/"Not sold" at split widths; partial
+coverage copy), `r13-wishlist` (gap vs target labels with caption fallback and
+pairwise audit gate; periods only when they add coverage; Wishlist partial
+coverage; nits).
+Integration: worktree installs fail (esbuild postinstall / missing native
+optional deps), so worktrees get `cp -al` of the main `node_modules`. Found
+and fixed a real bug: `layout.tsx` imported `guestStateCookie` from a
+`"use client"` module, so the server never saw saved guests and every saved
+guest got the sample note then a 36 px jump. The name now lives in
+`src/utils/guest-cookie.ts`. Audit: all gates; e2e 145/145; validators 267;
+api 15; lint 10 known.
+Lesson: never import values (only types) from a `"use client"` module into a
+server component.

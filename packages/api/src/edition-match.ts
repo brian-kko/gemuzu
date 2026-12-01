@@ -3,6 +3,8 @@ import type { z } from "zod/v4";
 import type {
   DealItemSchema,
   SteamDealMatch,
+  SteamEditionLookup,
+  SteamLookupStatus,
   SteamQuote,
 } from "@acme/validators";
 import {
@@ -24,6 +26,7 @@ import {
 
 type Deal = z.infer<typeof DealItemSchema>;
 type EnhancedDeal = Deal & {
+  steamLookupStatus?: SteamLookupStatus;
   steamMatch?: SteamDealMatch;
   steamQuote?: SteamQuote;
 };
@@ -143,8 +146,83 @@ function queueSteamMatch(title: string) {
   return pending;
 }
 
+async function enrichSteamTitle(
+  title: string,
+  publish: (result: SteamEditionLookup) => void,
+) {
+  const normalized = normalizeEditionTitle(title);
+  if (!normalized) {
+    publish({ steamLookupStatus: "none" });
+    return;
+  }
+  const cached = cachedMapping(normalized, Date.now());
+  const lookup =
+    cached === undefined
+      ? queueSteamMatch(normalized)
+      : Promise.resolve(cached);
+  const mapping = await lookup;
+  if (!mapping) {
+    publish({ steamLookupStatus: mapping === null ? "none" : "failed" });
+    return;
+  }
+  publish({ steamLookupStatus: "matched", steamMatch: mapping });
+  const quote =
+    mapping.matchedBy === "edition-package"
+      ? packageQuote(
+          await fetchSteamAppPrices(mapping.steamAppId),
+          mapping.packageId,
+        )
+      : await queueSteamBaseQuotes([mapping.steamAppId]).get(
+          mapping.steamAppId,
+        );
+  if (quote)
+    publish({
+      steamLookupStatus: "matched",
+      steamMatch: { ...mapping, quote },
+    });
+}
+
+async function waitForLookups(pending: Promise<void>[], deadlineAt: number) {
+  if (!pending.length) return;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      Promise.all(pending),
+      new Promise<void>((resolve) => {
+        timeout = setTimeout(
+          resolve,
+          Math.max(0, deadlineAt - performance.now()),
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/** A title is enough to recover an identification that outlived the search budget. */
+export async function lookupSteamEdition(title: string, budgetMs = 1500) {
+  let result: SteamEditionLookup = { steamLookupStatus: "pending" };
+  const deadlineAt = performance.now() + budgetMs;
+  let accepting = true;
+  await waitForLookups(
+    [
+      enrichSteamTitle(title, (next) => {
+        if (accepting && performance.now() < deadlineAt) result = next;
+      }),
+    ],
+    deadlineAt,
+  );
+  accepting = false;
+  return result;
+}
+
 export async function addSteamEditionMatches(offers: Deal[], budgetMs = 1500) {
-  const enriched: EnhancedDeal[] = [...offers];
+  const enriched: EnhancedDeal[] = offers.map((offer) => ({
+    ...offer,
+    steamLookupStatus:
+      offer.steamAppId != null || offer.storeId === "1" ? "matched" : "pending",
+  }));
   const now = Date.now();
   if (now >= nextSweepAt) {
     for (const [key, entry] of titleCache) {
@@ -179,52 +257,26 @@ export async function addSteamEditionMatches(offers: Deal[], budgetMs = 1500) {
       if (quote)
         pending.push(
           quote.then((steamQuote) => {
-            if (withinBudget()) enriched[index] = { ...offer, steamQuote };
+            if (withinBudget())
+              enriched[index] = {
+                ...offer,
+                steamLookupStatus: "matched",
+                steamQuote,
+              };
           }),
         );
     } else if (unmatched++ < matchesPerRequest) {
-      const title = normalizeEditionTitle(offer.title);
-      if (!title) continue;
-      const cached = cachedMapping(title, now);
-      const lookup =
-        cached === undefined ? queueSteamMatch(title) : Promise.resolve(cached);
-      if (!lookup) continue;
       pending.push(
-        lookup.then(async (mapping) => {
-          if (!mapping || !withinBudget()) return;
-          enriched[index] = { ...offer, steamMatch: mapping };
-          const quote =
-            mapping.matchedBy === "edition-package"
-              ? packageQuote(
-                  await fetchSteamAppPrices(mapping.steamAppId),
-                  mapping.packageId,
-                )
-              : await queueSteamBaseQuotes([mapping.steamAppId]).get(
-                  mapping.steamAppId,
-                );
-          if (quote && withinBudget())
-            enriched[index] = { ...offer, steamMatch: { ...mapping, quote } };
+        enrichSteamTitle(offer.title, (result) => {
+          if (withinBudget()) enriched[index] = { ...offer, ...result };
         }),
       );
+    } else {
+      enriched[index] = { ...offer, steamLookupStatus: "failed" };
     }
   }
-  if (pending.length) {
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    try {
-      await Promise.race([
-        Promise.all(pending),
-        new Promise<void>((resolve) => {
-          timeout = setTimeout(
-            resolve,
-            Math.max(0, deadlineAt - performance.now()),
-          );
-        }),
-      ]);
-    } finally {
-      accepting = false;
-      clearTimeout(timeout);
-    }
-  }
+  await waitForLookups(pending, deadlineAt);
+  accepting = false;
   return enriched.map((offer) => {
     const name = offer.storeId ? names?.get(offer.storeId) : undefined;
     return name ? { ...offer, storeName: name } : offer;

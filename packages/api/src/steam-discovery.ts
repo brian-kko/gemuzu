@@ -271,7 +271,7 @@ const steamGameSchema = z.object({
     .nullish()
     .catch(undefined),
 });
-type SteamGame = z.infer<typeof steamGameSchema>;
+type SteamGame = z.infer<typeof steamGameSchema> & { checkedAt?: number };
 
 export async function fetchGameMetadata(
   steamAppId: number,
@@ -295,7 +295,11 @@ async function readGameMetadata(steamAppId: number) {
     .safeParse(read?.value);
   const game = response.success ? response.data[String(steamAppId)] : null;
   const parsed = steamGameSchema.safeParse(game?.success ? game.data : null);
-  if (parsed.success) return { game: parsed.data, checkedAt: read?.checkedAt };
+  if (parsed.success)
+    return {
+      game: { ...parsed.data, checkedAt: read?.checkedAt },
+      checkedAt: read?.checkedAt,
+    };
   const cached = curatedGames.find((item) => item.steamAppId === steamAppId);
   return {
     game: cached ? { name: cached.title, header_image: cached.thumb } : null,
@@ -720,13 +724,19 @@ async function fetchPriceFallback(
   metadata?: Promise<SteamGame | null>,
 ) {
   const game = await (metadata ?? fetchGameMetadata(steamAppId));
-  const live = steamPrice(game);
+  const live = game?.checkedAt == null ? null : steamPrice(game);
   const cached = curatedGames.find((item) => item.steamAppId === steamAppId);
   if (!live && !cached) return null;
-  const currentPrice = live?.current ?? cached!.salePrice;
-  const retailPrice = live?.normal ?? cached!.normalPrice;
+  const currentPrice = live?.current ?? cached?.salePrice;
+  const retailPrice = live?.normal ?? cached?.normalPrice;
+  const title = game?.name ?? cached?.title;
+  if (currentPrice == null || retailPrice == null || !title) return null;
+  const checkedAt =
+    live && game?.checkedAt != null
+      ? new Date(game.checkedAt).toISOString()
+      : catalogVerifiedAt;
   return {
-    title: game?.name ?? cached!.title,
+    title,
     currentPrice,
     steamPrice: live?.current ?? null,
     // Steam has no historical API. Preserve that distinction for non-catalog games.
@@ -735,15 +745,17 @@ async function fetchPriceFallback(
     historicalLowAsOf: cached ? catalogVerifiedAt : null,
     historicalLowDate: null,
     source: live ? ("steam" as const) : ("catalog" as const),
-    verifiedAt: live ? new Date().toISOString() : catalogVerifiedAt,
+    verifiedAt: checkedAt,
+    offersCheckedAt: checkedAt,
+    steamCheckedAt: live ? checkedAt : null,
     deals: [
       {
-        storeID: live ? "1" : cached!.storeID,
-        dealID: live ? `steam-${steamAppId}` : cached!.dealID,
+        storeID: live ? "1" : (cached?.storeID ?? "1"),
+        dealID: live ? `steam-${steamAppId}` : (cached?.dealID ?? ""),
         price: currentPrice,
         retailPrice,
         savings: savings(currentPrice, retailPrice),
-        url: live ? storeUrl(steamAppId) : dealUrl(cached!.dealID),
+        url: live ? storeUrl(steamAppId) : dealUrl(cached?.dealID ?? ""),
       },
     ],
   };
@@ -758,14 +770,15 @@ async function fetchCheapSharkPriceData(steamAppId: number) {
       ),
     );
   const match = matches.success ? matches.data[0] : null;
-  const parsed = match
-    ? gamePricesSchema.safeParse(
-        await fetchJson(
-          `https://www.cheapshark.com/api/1.0/games?id=${encodeURIComponent(match.gameID)}`,
-        ),
+  const read = match
+    ? await readJson(
+        `https://www.cheapshark.com/api/1.0/games?id=${encodeURIComponent(match.gameID)}`,
       )
     : null;
-  return parsed?.success ? parsed.data : null;
+  const parsed = gamePricesSchema.safeParse(read?.value);
+  return parsed.success && read
+    ? { ...parsed.data, checkedAt: read.checkedAt }
+    : null;
 }
 
 export async function fetchCheapSharkAllTimeLow(steamAppId: number) {
@@ -796,9 +809,11 @@ export async function fetchGamePrices(
       // Steam is the baseline users compare against. When CheapShark has no
       // Steam offer, fetch Steam's own price and compete it with the others.
       const steamDeal = deals.find((deal) => deal.storeID === "1");
-      const steamLive = steamDeal
+      const steamGame = steamDeal
         ? null
-        : steamPrice(await (metadata ?? fetchGameMetadata(steamAppId)));
+        : await (metadata ?? fetchGameMetadata(steamAppId));
+      const steamLive =
+        steamGame?.checkedAt == null ? null : steamPrice(steamGame);
       if (steamLive) {
         deals.push({
           storeID: "1",
@@ -816,15 +831,32 @@ export async function fetchGamePrices(
       const catalogLow = curatedGames.find(
         (item) => item.steamAppId === steamAppId,
       )?.historicalLow;
-      const verifiedAt = new Date().toISOString();
+      const offersCheckedAt = new Date(data.checkedAt).toISOString();
+      const steamCheckedAt = steamDeal
+        ? offersCheckedAt
+        : steamLive && steamGame?.checkedAt != null
+          ? new Date(steamGame.checkedAt).toISOString()
+          : null;
+      const verifiedAt =
+        steamCheckedAt && steamCheckedAt < offersCheckedAt
+          ? steamCheckedAt
+          : offersCheckedAt;
+      // Each provider's observations retain their own read time on cache hits.
       void recordPriceSnapshots(
         steamAppId,
-        verifiedAt,
-        deals.map((deal) => ({
-          ...deal,
-          source: steamLive && deal.storeID === "1" ? "steam" : "cheapshark",
-        })),
+        offersCheckedAt,
+        deals
+          .filter((deal) => !(steamLive && deal.storeID === "1"))
+          .map((deal) => ({ ...deal, source: "cheapshark" })),
       );
+      if (steamLive && steamCheckedAt)
+        void recordPriceSnapshots(
+          steamAppId,
+          steamCheckedAt,
+          deals
+            .filter((deal) => deal.storeID === "1")
+            .map((deal) => ({ ...deal, source: "steam" })),
+        );
       return {
         title: data.info.title,
         currentPrice: best,
@@ -845,6 +877,8 @@ export async function fetchGamePrices(
         deals,
         steamPrice: steam,
         source: "cheapshark" as const,
+        offersCheckedAt,
+        steamCheckedAt,
         verifiedAt,
       };
     }

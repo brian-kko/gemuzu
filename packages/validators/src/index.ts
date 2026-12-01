@@ -12,5 +12,6 @@ export * from "./game-search";
 export * from "./news-digest";
 export * from "./patch-notes";
 export * from "./price-history";
+export * from "./price-freshness";
 export * from "./steam-compare";
 export * from "./riot";

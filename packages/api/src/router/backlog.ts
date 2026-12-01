@@ -19,14 +19,16 @@ import {
   priceHistorySteps,
   SearchDealsInputSchema,
   SteamDealMatchSchema,
+  SteamEditionLookupSchema,
   SteamFeedInputSchema,
+  SteamLookupStatusSchema,
   SteamQuoteSchema,
   summarizePatch,
   UpsertBacklogItemSchema,
 } from "@acme/validators";
 
 import { catalogVerifiedAt } from "../curated-games";
-import { addSteamEditionMatches } from "../edition-match";
+import { addSteamEditionMatches, lookupSteamEdition } from "../edition-match";
 import { summarizePatchWithAi } from "../patch-ai";
 import { getObservedPriceHistory } from "../price-history";
 import {
@@ -95,6 +97,7 @@ export const backlogRouter = {
           DealItemSchema.extend({
             steamMatch: SteamDealMatchSchema.optional(),
             steamQuote: SteamQuoteSchema.optional(),
+            steamLookupStatus: SteamLookupStatusSchema.optional(),
           }),
         ),
         /** False when stores were unreachable; offers are then saved ones. */
@@ -112,6 +115,11 @@ export const backlogRouter = {
         snapshotAt: result.live ? null : catalogVerifiedAt,
       };
     }),
+
+  getSteamEditionMatch: publicProcedure
+    .input(z.object({ title: z.string().trim().min(1).max(1000) }))
+    .output(SteamEditionLookupSchema)
+    .query(({ input }) => lookupSteamEdition(input.title)),
 
   // Free for everyone: structured notes plus a rules-based summary.
   getPatchNotes: publicProcedure

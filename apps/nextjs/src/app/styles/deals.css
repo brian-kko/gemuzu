@@ -31,6 +31,30 @@
     display: none;
   }
 
+  .deal-status-short {
+    display: none;
+  }
+
+  .wishlist-strip.waiting > .strip-meta {
+    gap: 8px;
+    flex-wrap: wrap;
+    align-content: center;
+  }
+
+  .wishlist-check-retry {
+    flex-shrink: 0;
+  }
+
+  @media (pointer: coarse) {
+    .wishlist-check-retry {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 44px;
+      min-height: 44px;
+    }
+  }
+
   @media (width >= 900px) {
     .deals-stat-wide {
       display: inline;
@@ -836,6 +860,17 @@
       display: none;
     }
 
+    .deal-grid > .deal-card:not(.deal-featured) .deal-buy-full {
+      display: none;
+    }
+
+    .deal-grid > .deal-card:not(.deal-featured) .deal-buy-short {
+      display: inline;
+    }
+  }
+
+  /* Reserve three title lines at laptop widths so edition names stay visible. */
+  @media (768px <= width < 1280px) {
     .deal-results .deal-row .deal-title {
       display: -webkit-box;
       overflow: hidden;
@@ -847,14 +882,6 @@
     .deal-results .deal-row .deal-heading > .deal-store {
       font-size: 12px;
       line-height: 13px;
-    }
-
-    .deal-grid > .deal-card:not(.deal-featured) .deal-buy-full {
-      display: none;
-    }
-
-    .deal-grid > .deal-card:not(.deal-featured) .deal-buy-short {
-      display: inline;
     }
   }
 
@@ -917,12 +944,19 @@
   /* 768–1023: the ledger's column headers ("Steam", "You save") carry the
      words, so cells keep one line; the words stay for screen readers. */
   @media (768px <= width < 1024px) {
-    .deal-results .deal-row :is(.ledger-label-long, .deal-saving-word) {
+    .deal-results
+      .deal-row
+      :is(.ledger-label-long, .deal-saving-word, .deal-status-full) {
       position: absolute;
       width: 1px;
       height: 1px;
       overflow: hidden;
       clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .deal-results .deal-row .deal-status-short {
+      display: inline;
       white-space: nowrap;
     }
 

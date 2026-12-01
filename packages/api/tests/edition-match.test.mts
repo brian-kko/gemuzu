@@ -5,7 +5,7 @@ vi.mock("../src/price-history", () => ({ recordPriceSnapshots: vi.fn() }));
 const start = Date.parse("2026-11-19T12:00:00Z");
 const minute = 60_000;
 const appId = 12345;
-const packageId = 67890;
+const packageId = 1001;
 const offer = {
   id: "edition-deal",
   title: "Example Game Deluxe Edition",
@@ -171,17 +171,19 @@ test("returns at the budget and lets a hanging Steam read warm the cache", async
   await vi.advanceTimersByTimeAsync(1);
   expect(finished).toBe(true);
   const unenriched = await cold;
-  expect(unenriched).toEqual([offer]);
+  expect(unenriched).toEqual([{ ...offer, steamLookupStatus: "pending" }]);
 
   await vi.advanceTimersByTimeAsync(100);
-  const [warm] = await addSteamEditionMatches([offer]);
-  expect(warm?.steamMatch).toMatchObject({
+  const { lookupSteamEdition } = await import("../src/edition-match");
+  const warm = await lookupSteamEdition(offer.title);
+  expect(warm.steamLookupStatus).toBe("matched");
+  expect(warm.steamMatch).toMatchObject({
     packageId,
     quote: { status: "ok", price: 4.99, checkedAt: start + 1600 },
   });
   expect(appdetails).toHaveBeenCalledTimes(1);
   expect(search).toHaveBeenCalledTimes(2);
-  expect(unenriched).toEqual([offer]);
+  expect(unenriched).toEqual([{ ...offer, steamLookupStatus: "pending" }]);
 });
 
 test("base quotes retain the Steam read time across batches and edition reads", async () => {
@@ -213,6 +215,56 @@ test("base quotes retain the Steam read time across batches and edition reads", 
     [appId]: { ...quote, checkedAt: start + 5 * minute },
   });
   expect(appdetails).toHaveBeenCalledTimes(2);
+});
+
+test("completed misses stay distinct from failed searches and failures can be retried by title", async () => {
+  let available = false;
+  const fetch = vi.fn(() =>
+    Promise.resolve(
+      available
+        ? Response.json({ items: [], total: 0 })
+        : new Response(null, { status: 503 }),
+    ),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const { addSteamEditionMatches, lookupSteamEdition } = await import(
+    "../src/edition-match"
+  );
+  expect((await addSteamEditionMatches([offer]))[0]?.steamLookupStatus).toBe(
+    "failed",
+  );
+  available = true;
+  expect(await lookupSteamEdition(offer.title)).toEqual({
+    steamLookupStatus: "none",
+  });
+  const calls = fetch.mock.calls.length;
+  expect(await lookupSteamEdition(offer.title)).toEqual({
+    steamLookupStatus: "none",
+  });
+  expect(fetch).toHaveBeenCalledTimes(calls);
+});
+
+test("the title follow-up also returns pending at its budget and shares the running lookup", async () => {
+  const { appdetails, search } = mockSteam(
+    () =>
+      new Promise((resolve) =>
+        setTimeout(() => resolve(appDetails(499)), 1600),
+      ),
+  );
+  const { lookupSteamEdition } = await import("../src/edition-match");
+  const first = lookupSteamEdition(offer.title, 100);
+  await vi.advanceTimersByTimeAsync(100);
+  expect(await first).toEqual({ steamLookupStatus: "pending" });
+  const second = lookupSteamEdition(offer.title, 100);
+  await vi.advanceTimersByTimeAsync(100);
+  expect(await second).toEqual({ steamLookupStatus: "pending" });
+  await vi.advanceTimersByTimeAsync(1400);
+  expect(await lookupSteamEdition(offer.title)).toMatchObject({
+    steamLookupStatus: "matched",
+    steamMatch: { packageId: 1001 },
+  });
+  expect(appdetails).toHaveBeenCalledTimes(1);
+  expect(search).toHaveBeenCalledTimes(2);
 });
 
 test("a bulk read preserves valid prices, verified no-price, and unavailable independently", async () => {
@@ -288,10 +340,11 @@ test("enriches ready base quotes within the same budget as slow edition matches"
   ]);
   await vi.advanceTimersByTimeAsync(1500);
   expect(await result).toEqual([
-    offer,
+    { ...offer, steamLookupStatus: "pending" },
     {
       ...offer,
       steamAppId: appId,
+      steamLookupStatus: "matched",
       steamQuote: { status: "ok", price: 19.99, checkedAt: start },
     },
   ]);
@@ -372,4 +425,50 @@ test("a package retry preserves the mapping and distinguishes a removed Steam pr
   });
   expect(search).toHaveBeenCalledTimes(2);
   expect(appdetails).toHaveBeenCalledTimes(2);
+});
+
+test("exact Deluxe and Digital Deluxe packages retain their separate identities", async () => {
+  mockSteam(() =>
+    Response.json({
+      [appId]: {
+        success: true,
+        data: {
+          price_overview: { currency: "USD", final: 1999 },
+          package_groups: [
+            {
+              subs: [
+                {
+                  packageid: 1001,
+                  option_text: "Example Game Deluxe Edition",
+                  price_in_cents_with_discount: 5999,
+                },
+                {
+                  packageid: 1002,
+                  option_text: "Example Game Digital Deluxe Edition",
+                  price_in_cents_with_discount: 6999,
+                },
+              ],
+            },
+          ],
+        },
+      },
+    }),
+  );
+  const { addSteamEditionMatches } = await import("../src/edition-match");
+  const results = await addSteamEditionMatches([
+    offer,
+    {
+      ...offer,
+      id: "digital-deluxe",
+      title: "Example Game Digital Deluxe Edition",
+    },
+  ]);
+  expect(results.map((result) => result.steamLookupStatus)).toEqual([
+    "matched",
+    "matched",
+  ]);
+  expect(results.map((result) => result.steamMatch)).toMatchObject([
+    { packageId: 1001, quote: { price: 59.99 } },
+    { packageId: 1002, quote: { price: 69.99 } },
+  ]);
 });

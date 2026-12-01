@@ -27,9 +27,11 @@ import {
   AlertBadge,
   bestOffer,
   lastChecked,
+  LegacyWatchNotice,
   steamDelta,
   targetGap,
   useWishlistPrices,
+  watchTitle,
 } from "~/components/price-ui";
 import {
   FeedGaps,
@@ -97,8 +99,11 @@ function PriceWatch() {
             <GameArt appId={item.steamAppId} title={item.title} />
             <div className="min-w-0 space-y-1">
               <h3>
-                <Link href={`/game/${item.steamAppId}`}>{item.title}</Link>
+                <Link href={`/game/${item.steamAppId}`}>
+                  {watchTitle(item, prices)}
+                </Link>
               </h3>
+              <LegacyWatchNotice item={item} prices={prices} />
               <AlertBadge state={state} alert={alert}>
                 {status}
               </AlertBadge>

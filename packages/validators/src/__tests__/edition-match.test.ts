@@ -8,9 +8,48 @@ import {
   normalizeEditionTitle,
   normalizeSteamPackageTitle,
   SteamDealMatchSchema,
+  SteamEditionLookupSchema,
+  SteamLookupStatusSchema,
   SteamMatchSchema,
   SteamQuoteSchema,
 } from "../edition-match";
+
+describe("Steam lookup states", () => {
+  it.each(["matched", "pending", "failed", "none"])("accepts %s", (status) => {
+    expect(SteamLookupStatusSchema.parse(status)).toBe(status);
+  });
+
+  it("rejects unknown states", () => {
+    expect(SteamLookupStatusSchema.safeParse("timeout").success).toBe(false);
+    expect(SteamLookupStatusSchema.safeParse(null).success).toBe(false);
+  });
+
+  it.each(["pending", "failed", "none"])(
+    "keeps an identity-free %s response",
+    (status) => {
+      expect(
+        SteamEditionLookupSchema.parse({ steamLookupStatus: status }),
+      ).toEqual({ steamLookupStatus: status });
+    },
+  );
+
+  it("preserves a matched package and requires a lookup status", () => {
+    const result = {
+      steamLookupStatus: "matched",
+      steamMatch: {
+        matchedBy: "edition-package",
+        steamAppId: 730,
+        packageId: 1001,
+        baseTitle: "Base game",
+      },
+    };
+    expect(SteamEditionLookupSchema.parse(result)).toEqual(result);
+    expect(
+      SteamEditionLookupSchema.safeParse({ steamMatch: result.steamMatch })
+        .success,
+    ).toBe(false);
+  });
+});
 
 describe("normalizeEditionTitle", () => {
   it("strips punctuation, trademarks and standalone articles", () => {
