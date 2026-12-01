@@ -91,6 +91,7 @@ KEEP (what must not regress)
 | 10    | 9.0 (9.20 capped) | 9.0 (9.1 capped) | Price Radar, arrow chart, edition matching; capped by honesty/layout |
 | 11    | 9.0 (capped) | 9.0 (9.2 capped) | Gates: honesty, layout, states (astra); layout (Opus) |
 | 12    | 9.0 (9.31 capped) | 9.0 (9.2 capped) | astra: honesty (game-price route expiry), layout (gap vs target label), states (unfinished edition lookup) |
+| 13    | — (Opus B stand-in: 9.0, 9.28 capped) | 9.3 (9.26, no cap) | Codex out of usage: two Opus reviewers. B caps on states (aged price shown as outage); A: first round with no gate fail since round 9 |
 
 ## Status and open items
 
@@ -454,3 +455,30 @@ guest got the sample note then a 36 px jump. The name now lives in
 api 15; lint 10 known.
 Lesson: never import values (only types) from a `"use client"` module into a
 server component.
+
+**Round 13 reviews (2026-12-01): two Opus agents (Codex usage exhausted).**
+Opus A 9.3 (9.26 weighted, all gates pass): `ux/reviews/opus-r13.md`.
+Opus B, astra's lens, 9.0 (9.28 weighted, states gate fails):
+`ux/reviews/opus-b-r13.md`. Round-14 list (merged, both reviews):
+1. Aged price ≠ outage (B1, A2, states gate): when a read passes the TTL,
+   refetch (refetchInterval / staleTime from the upstream read), show "checking"
+   or "checked N min ago", never "Couldn't reach the stores". Tolerate small
+   clock skew (future-stamped reads). Price clock back to 30 s (round 13 made
+   it 1 s; re-renders Deals and the navbar every second). Server and client
+   TTL overlap leaves only ~2.5 min of live time; budget it.
+2. Coverage wording (B2): "Only Steam listed a price" only when other stores
+   were checked; stale Steam baseline on game detail must be marked; Home and
+   Wishlist agree on Hades copy.
+3. Wishlist masthead (A1, B3): default captures show the sparse state with a
+   75–110 px empty block; outage leaves ~180 px empty; gap band sits at the
+   low price, not the axis, and hides a target near the low; no "History
+   unavailable" next to a drawn chart.
+4. Deals lower half (A3): unmatched offers as loud as compared ones; eyebrow
+   "12 of 12 beat Steam" vs radar "12 can't compare"; phone unmatched rows
+   keep ~36 px blank.
+5. Mid widths (A4): "Track▾" cramped in 60 px; "ed." cryptic; 768 card title
+   truncated; 1024 title column ~172 px beside empty space.
+6. Edition-check states (A5, B4): offers past the 40-lookup cap or a full
+   queue are marked failed without asking Steam; ledger Retry needs the game
+   in its name; missing full stop in partial-coverage copy.
+
