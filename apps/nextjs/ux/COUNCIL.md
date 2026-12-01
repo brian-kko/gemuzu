@@ -377,3 +377,15 @@ Open for round 12 (owner to approve before dispatch):
   savings collapse on the centre; legend only for shown symbols; "PriceRadar".
 - Chart: two sparse days draw no segment; per-period availability; a 3 s blank
   Wishlist while loading.
+
+**Round 12 workers (2026-12-01), `gpt-6.2-sol`, specs in `../gemuzu-wt/specs12/`:**
+`r12-deals` (Steam quotes with upstream `checkedAt` and status, edition wishlist
+saves the base game, radar counts and geometry, ledger names and widths, store
+names, freshness line) and `r12-chart` (consecutive-day rule, tracking-start
+axis, per-period availability, label clear of the arrow, skeleton Wishlist
+cards, two new audit gates). `r12-deals` hit the Codex usage limit during its
+final lint pass; its work was complete and is merged.
+Integration: phone Retry is a real 44 px box; radar labels break only between
+words; Wishlist cards keep their track slot in an outage; default Wishlist sort
+is Title A–Z (no reorder in view). Audit: all gates pass; e2e 117/117.
+Phone Deals is 5,275 px (was 10,515).
