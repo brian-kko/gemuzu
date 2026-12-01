@@ -23,18 +23,17 @@
     }
   }
 
-  /* The server renders Home with the sample collection (deck and counts);
-     a visitor's empty collection loads after hydration. Keep Home's
-     masthead the same size either way, so nothing below it moves. */
-  .dash-hero .page-heading > .page-actions,
-  .dash-hero .page-heading > .page-actions:empty {
-    display: block;
-    min-height: 1.5rem;
+  .home-alert-prompt {
+    display: inline-flex;
+    align-items: center;
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
-  @media (min-width: 1024px) {
-    .dash-hero .page-heading {
-      min-height: 216px;
-      padding-block: 24px;
+
+  @media (pointer: coarse) {
+    .home-alert-prompt,
+    .home-page .spotlight-pick > button {
+      min-height: 44px;
     }
   }
 

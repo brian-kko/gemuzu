@@ -120,7 +120,7 @@ function PlatformSelect({
       }
     >
       <option value="">
-        {`${platformNames[defaultPlatform(item.purchaseStore, item.steamAppId)]} (unconfirmed)`}
+        {`${platformNames[defaultPlatform(item.purchaseStore, item.steamAppId)]} · not confirmed`}
       </option>
       {(Object.keys(platformNames) as Platform[]).map((key) => (
         <option key={key} value={key}>
@@ -170,7 +170,7 @@ function purchaseSummary(item: BacklogItem) {
   const platform = itemPlatform(item);
   // Make the launcher assumption visible until the user confirms it.
   const confirmed = Boolean(item.platform) || isRiotGame(item.steamAppId);
-  const launcher = `${platformNames[platform]}${confirmed ? "" : " (unconfirmed)"}`;
+  const launcher = `${platformNames[platform]}${confirmed ? "" : " · not confirmed"}`;
   return `${launcher} · ${paid}${from}`;
 }
 
@@ -336,14 +336,14 @@ function LibraryRow({ item }: { item: BacklogItem }) {
           <button
             type="button"
             className="cell-edit"
-            aria-label={`${platformNames[itemPlatform(item)]}${item.platform ? "" : " (unconfirmed)"}: edit launcher for ${item.title}`}
+            aria-label={`${platformNames[itemPlatform(item)]}${item.platform ? "" : " · not confirmed"}: edit launcher for ${item.title}`}
             onClick={() => setEditingPlatform(true)}
           >
             {platformNames[itemPlatform(item)]}
             {!item.platform && (
               <span className="text-muted-foreground text-xs">
                 {" "}
-                (unconfirmed)
+                · not confirmed
               </span>
             )}
           </button>

@@ -9,7 +9,7 @@ import {
 } from "react";
 import { skipToken, useQuery } from "@tanstack/react-query";
 
-import { toCents } from "@acme/validators";
+import { compareToSteam, toCents } from "@acme/validators";
 
 import type { useWishlistPrices } from "./price-ui";
 import { useTRPC } from "~/trpc/react";
@@ -77,37 +77,52 @@ export function useWishlistPriceChart(rows: WatchRows, pending: boolean) {
   const [selectedPeriod, setPeriod] = useState<Period>();
   const days = selectedPeriod ?? savedPeriod;
   const trpc = useTRPC();
-  const hasTargets = rows.some(({ item }) => item.targetPrice !== undefined);
-  const closest = rows.reduce<
-    { row: WatchRows[number]; gap: number } | undefined
-  >((best, row) => {
-    const checked = checkedPrice(row);
-    if (!checked || row.item.targetPrice === undefined) return best;
-    const gap = checked.cents - toCents(row.item.targetPrice);
-    // The smallest signed gap is either closest above or furthest below.
-    return !best || gap < best.gap ? { row, gap } : best;
+  const verified = rows.flatMap((row) => {
+    const current = checkedPrice(row);
+    return current ? [{ row, current }] : [];
+  });
+  const closest = verified.reduce<
+    { watch: (typeof verified)[number]; gap: number } | undefined
+  >((best, watch) => {
+    if (!watch.current.cents) return best;
+    const comparison = compareToSteam(
+      watch.current.cents / 100,
+      watch.row.item.targetPrice,
+    );
+    if (!comparison) return best;
+    const gap =
+      comparison.kind === "cheaper"
+        ? -comparison.savingCents
+        : comparison.kind === "steam-cheaper"
+          ? comparison.extraCents
+          : 0;
+    return !best || Math.abs(gap) < Math.abs(best.gap) ? { watch, gap } : best;
   }, undefined);
-  const chosen = hasTargets ? (pending ? undefined : closest?.row) : rows[0];
+  const chosen = pending
+    ? undefined
+    : (closest?.watch ??
+      verified.find(({ current }) => !current.cents) ??
+      verified[0]);
+  const game = chosen?.row.item;
   const history = useQuery(
     trpc.backlog.getPriceHistory.queryOptions(
-      chosen ? { steamAppId: chosen.item.steamAppId, days } : skipToken,
+      game ? { steamAppId: game.steamAppId, days } : skipToken,
       { retry: false, staleTime: 5 * 60 * 1000 },
     ),
   );
-  const current = checkedPrice(chosen);
   const gap = closest?.gap;
-  const target = chosen?.item.targetPrice;
 
   return {
-    game: chosen?.item,
+    game,
     heading:
       gap === undefined
         ? undefined
         : gap <= 0
           ? "at your price"
           : `${price(gap / 100)} above your target`,
-    current,
-    target,
+    current: chosen?.current,
+    target: chosen?.current.cents === 0 ? undefined : game?.targetPrice,
+    gap,
     days,
     changePeriod: (period: Period) => {
       setPeriod(period);
@@ -118,7 +133,6 @@ export function useWishlistPriceChart(rows: WatchRows, pending: boolean) {
       }
     },
     history,
-    pending,
   };
 }
 
@@ -128,7 +142,6 @@ interface ChartPoint {
   storeId: string | null;
 }
 
-const gapLimit = 7;
 const arrowShape = {
   up: "0,0 -5,8 5,8",
   down: "0,0 -5,-8 5,-8",
@@ -137,15 +150,25 @@ const arrowShape = {
 const arrowDescription = {
   up: "Price rose",
   down: "Price fell",
-  right: "Price held steady",
+  right: "Latest checked price",
 };
 
 const pointLabel = ({ day, cents, storeId }: ChartPoint) =>
   `${dayLabel.format(day * dayMs)} · ${price(cents / 100)}${storeId ? ` at ${storeName(storeId)}` : ""}`;
-const checkedLabel = (point: ChartPoint | undefined, today: number) =>
-  point
-    ? `Checked ${point.day === today ? "today" : dayLabel.format(point.day * dayMs)} · ${price(point.cents / 100)}${point.storeId ? ` at ${storeName(point.storeId)}` : ""}`
-    : "Current price unavailable";
+function checkedLabel(point: ChartPoint, today: number) {
+  const date =
+    point.day === today ? "today" : `on ${dayLabel.format(point.day * dayMs)}`;
+  const amount = !point.cents
+    ? "Free right now"
+    : `${price(point.cents / 100)} ${date}`;
+  return `${amount}${point.storeId ? ` · ${storeName(point.storeId)}` : ""}`;
+}
+
+function observationDates(first: number, last: number) {
+  return first === last
+    ? dayLabel.format(first * dayMs)
+    : dayLabel.formatRange(first * dayMs, last * dayMs);
+}
 
 function ChartPlot({
   observations,
@@ -184,25 +207,16 @@ function ChartPlot({
   const [focused, setFocused] = useState<string | number>();
   const targetCents = target === undefined ? undefined : toCents(target);
   const checkedToday = current?.day === today ? current : undefined;
-  const latest = observations.at(-1);
-  const sameAsToday =
-    latest?.day === today && latest.cents === checkedToday?.cents;
-  const points =
-    checkedToday && !sameAsToday
-      ? [...observations, checkedToday]
-      : observations;
-  const previous = observations.reduce<number | undefined>(
-    (lastChange, { cents }) =>
-      cents === checkedToday?.cents ? lastChange : cents,
-    undefined,
-  );
+  const previous = observations.at(-2);
   const direction =
-    !checkedToday || previous === undefined
+    !checkedToday ||
+    previous?.day !== today - 1 ||
+    previous.cents === checkedToday.cents
       ? "right"
-      : checkedToday.cents > previous
+      : checkedToday.cents > previous.cents
         ? "up"
         : "down";
-  const amounts = points.map((point) => point.cents);
+  const amounts = observations.map((point) => point.cents);
   if (targetCents !== undefined) amounts.push(targetCents);
   if (low) amounts.push(low.cents);
   const min = Math.min(...amounts);
@@ -213,11 +227,10 @@ function ChartPlot({
     min === max
       ? (plot.top + plot.bottom) / 2
       : plot.bottom - (plot.bottom - plot.top) * ((cents - min) / (max - min));
-  const path = points
+  const path = observations
     .map((point, index) => {
-      const before = points[index - 1];
-      // Only bridge nearby observations. An unobserved stretch has no price.
-      if (!before || point.day - before.day > gapLimit)
+      const before = observations[index - 1];
+      if (!before || point.day - before.day > 1)
         return `M ${x(point.day)} ${y(point.cents)}`;
       const horizontal = `H ${x(point.day)}`;
       return point.cents === before.cents
@@ -225,21 +238,32 @@ function ChartPlot({
         : `${horizontal} V ${y(point.cents)}`;
     })
     .join(" ");
-  const observedSteps = observations.filter((point, index) => {
+  const gaps = [...observations.map(({ day }) => day), today + 1].flatMap(
+    (day, index) => {
+      const from = (observations[index - 1]?.day ?? start - 1) + 1;
+      return from < day ? [{ from, to: day - 1 }] : [];
+    },
+  );
+  const steps = observations.filter((point, index) => {
     const before = observations[index - 1];
-    const after = points[index + 1];
+    const after = observations[index + 1];
     return (
       !before ||
       before.cents !== point.cents ||
-      point.day - before.day > gapLimit ||
+      point.day - before.day > 1 ||
       !after ||
-      after.day - point.day > gapLimit
+      after.day - point.day > 1
     );
   });
-  const steps = checkedToday ? [...observedSteps, checkedToday] : observedSteps;
-  const stepKey = (point: ChartPoint) =>
-    point === checkedToday ? "current" : point.day;
-  const active = steps.find((point) => stepKey(point) === (hovered ?? focused));
+  const first = observations[0];
+  const last = observations.at(-1);
+  const markHeights = steps.map(({ cents }) => y(cents));
+  const marksOverlap =
+    first &&
+    last &&
+    x(last.day) - x(first.day) < 5 &&
+    Math.max(...markHeights) - Math.min(...markHeights) < 5;
+  const active = steps.find((point) => point.day === (hovered ?? focused));
 
   return (
     <>
@@ -249,7 +273,7 @@ function ChartPlot({
         viewBox={`0 0 ${width} ${height}`}
         role="group"
         aria-label="Observed price history"
-        aria-description="The line breaks where more than seven days separate observations."
+        aria-description="Gaps mark days with no price observation."
       >
         <defs>
           <clipPath id={clipId}>
@@ -260,6 +284,24 @@ function ChartPlot({
             />
           </clipPath>
         </defs>
+        <g aria-hidden="true">
+          {gaps.map(({ from, to }) => {
+            const left = x(Math.max(start, from - 0.5));
+            const right = x(Math.min(today, to + 0.5));
+            return (
+              <rect
+                key={from}
+                className="price-chart-gap"
+                x={left}
+                y={plot.top}
+                width={right - left}
+                height={plot.bottom - plot.top}
+              >
+                <title>No data · {observationDates(from, to)}</title>
+              </rect>
+            );
+          })}
+        </g>
         <g className="price-chart-axis">
           <path
             d={`M ${plot.left} ${plot.top} V ${height - 19} H ${plot.right}`}
@@ -295,7 +337,7 @@ function ChartPlot({
           <path className="price-chart-line" d={path} aria-hidden="true" />
         </g>
         {steps.map((point) => {
-          const key = stepKey(point);
+          const key = point.day;
           const cx = x(point.day);
           const cy = y(point.cents);
           const isCurrent = point === checkedToday;
@@ -327,12 +369,7 @@ function ChartPlot({
                   />
                 </g>
               ) : (
-                <circle
-                  className="price-chart-mark"
-                  cx={cx}
-                  cy={cy}
-                  r={point.day === today && sameAsToday ? 0 : 2.5}
-                />
+                <circle className="price-chart-mark" cx={cx} cy={cy} r={2.5} />
               )}
               <circle
                 className="price-chart-focus"
@@ -366,7 +403,14 @@ function ChartPlot({
         )}
       </svg>
       <p className="price-chart-caption" aria-live="polite">
-        {active ? pointLabel(active) : checkedLabel(current, today)}
+        {active ? pointLabel(active) : current && checkedLabel(current, today)}
+      </p>
+      <p className="price-chart-observations">
+        {marksOverlap &&
+          `${plural(observations.length, "price")} observed · ${observationDates(first.day, last.day)}`}
+        {gaps.length > 0 && (
+          <span className="price-chart-gap-key">No data</span>
+        )}
       </p>
     </>
   );
@@ -377,26 +421,33 @@ export function PriceChart({
   heading,
   current,
   target,
+  gap,
   days,
   changePeriod,
   history,
-  pending,
 }: ReturnType<typeof useWishlistPriceChart>) {
   const [mountedDay] = useState(() => dayNumber(Date.now()));
+  const periodHint = useId();
   const today = Math.max(
     mountedDay,
     current?.day ?? mountedDay,
     dayNumber(history.dataUpdatedAt),
   );
   const start = today - days + 1;
-  const points = (history.data?.points ?? [])
-    .map((point) => ({
-      day: dayNumber(point.date),
-      cents: toCents(point.price),
-      storeId: point.storeId,
-    }))
-    .filter((point) => point.day >= start && point.day <= today)
-    .sort((a, b) => a.day - b.day);
+  const observed = new Map<number, ChartPoint>();
+  for (const point of history.data?.points ?? []) {
+    const day = dayNumber(point.date);
+    if (day >= start && day <= today)
+      observed.set(day, {
+        day,
+        cents: toCents(point.price),
+        storeId: point.storeId,
+      });
+  }
+  // A snapshot and a live check on the same day share one mark.
+  if (current && current.day >= start && current.day <= today)
+    observed.set(current.day, current);
+  const points = [...observed.values()].sort((a, b) => a.day - b.day);
   const datedLow = history.data?.allTimeLow;
   const lowDay = datedLow ? dayNumber(datedLow.date) : null;
   const drawChart = points.length >= 2;
@@ -409,6 +460,13 @@ export function PriceChart({
       ? { day: lowDay, cents: toCents(datedLow.price) }
       : undefined;
   const observedSince = history.data?.observedSince;
+  const firstDay = observedSince ? dayNumber(observedSince) : points[0]?.day;
+  const targetDetail =
+    gap === undefined || target === undefined
+      ? null
+      : gap === 0
+        ? `Matches your ${price(target)} target`
+        : `${price(Math.abs(gap) / 100)} ${gap < 0 ? "below" : "above"} your ${price(target)} target`;
 
   return (
     <figure
@@ -421,23 +479,31 @@ export function PriceChart({
           {game?.title ?? "Price history"}
           {heading ? ` · ${heading}` : ""}
         </p>
-        <div
-          className="price-chart-periods"
-          role="group"
-          aria-label="Price history period"
-        >
-          {periods.map((period) => (
-            <button
-              key={period}
-              type="button"
-              aria-label={`${period} days`}
-              aria-pressed={period === days}
-              disabled={!game}
-              onClick={() => changePeriod(period)}
-            >
-              {period}d
-            </button>
-          ))}
+        <div className="price-chart-controls">
+          <div
+            className="price-chart-periods"
+            role="group"
+            aria-label="Price history period"
+          >
+            {periods.map((period) => (
+              <button
+                key={period}
+                type="button"
+                aria-label={`${period} days`}
+                aria-pressed={period === days}
+                aria-disabled={drawChart ? undefined : true}
+                aria-describedby={drawChart ? undefined : periodHint}
+                onClick={() => {
+                  if (drawChart) changePeriod(period);
+                }}
+              >
+                {period}d
+              </button>
+            ))}
+          </div>
+          <p id={periodHint} className="price-chart-period-hint">
+            {!drawChart && "More history needed"}
+          </p>
         </div>
       </div>
       {drawChart ? (
@@ -452,33 +518,28 @@ export function PriceChart({
         />
       ) : (
         <div className="price-chart-empty">
-          {game && (
-            <p>
+          {current && (
+            <p className="price-chart-current">
               {checkedLabel(current, today)}
-              {target !== undefined && ` · Your target ${price(target)}`}
+              {targetDetail && ` · ${targetDetail}`}
             </p>
           )}
           <p role="status">
             {!game
-              ? pending
-                ? "Checking prices…"
-                : "Current prices unavailable"
-              : history.isError
-                ? "Price history unavailable"
-                : history.isPaused
-                  ? "Price history needs a connection"
-                  : !history.data
-                    ? "Loading price history…"
-                    : `${observedSince ? `Tracking since ${dayLabel.format(dayNumber(observedSince) * dayMs)} · ` : ""}${plural(points.length, "price")} observed. The chart fills in as Gemuzu checks prices.`}
+              ? "Checking prices…"
+              : !history.data && !history.isError
+                ? "Loading price history…"
+                : `${firstDay !== undefined ? `Tracking since ${dayLabel.format(firstDay * dayMs)} · ` : ""}${plural(points.length, "price")} observed`}
           </p>
         </div>
       )}
-      {datedLow && !lowInChart && (
-        <p className="price-chart-low-note">
-          Lowest recorded {price(datedLow.price)} ·{" "}
-          {monthLabel.format(Date.parse(datedLow.date))} (CheapShark)
-        </p>
-      )}
+      <p className="price-chart-low-note">
+        {history.isError
+          ? "Price history unavailable"
+          : datedLow &&
+            !lowInChart &&
+            `Lowest recorded ${price(datedLow.price)} · ${monthLabel.format(Date.parse(datedLow.date))} (CheapShark)`}
+      </p>
     </figure>
   );
 }

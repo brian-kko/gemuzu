@@ -37,12 +37,12 @@ import {
 
 function WatchCard({
   row: { item, prices, state, alert, free, buyNow, checkedAt },
-  offline,
+  pagePricesUnavailable,
   onOwned,
   moveBusy,
 }: {
   row: ReturnType<typeof useWishlistPrices>["rows"][number];
-  offline: boolean;
+  pagePricesUnavailable: boolean;
   onOwned: (item: BacklogItem, prices: Prices | undefined) => void;
   /** Another move is in flight; one at a time keeps the panel coherent. */
   moveBusy: boolean;
@@ -62,11 +62,13 @@ function WatchCard({
       : offer
         ? `at ${offer.store} · ${state === "steam-only" ? "Other stores couldn’t be checked" : `${plural(offer.stores, "store")} compared`}`
         : null;
-  const outage = offline
-    ? "Checks when you’re back online"
-    : `Prices didn’t load${item.targetPrice === undefined ? "" : ` · your ${price(item.targetPrice)} target is saved`}`;
+  const savedTarget = item.targetPrice !== undefined ? "Target saved" : null;
   const decision =
-    state === "unavailable" ? outage : targetGap(item, prices, state, alert);
+    state === "unavailable"
+      ? pagePricesUnavailable
+        ? (savedTarget ?? "No target set")
+        : ["No price for this game", savedTarget].filter(Boolean).join(" · ")
+      : targetGap(item, prices, state, alert);
   async function update(change: Partial<BacklogItem>, done: string) {
     setSaving(true);
     try {
@@ -280,7 +282,7 @@ function WatchCard({
             )
           )}
           <button
-            className={`action secondary${!offer && !pending ? " col-span-full" : ""}`}
+            className={`action secondary${!offer && !pending ? "col-span-full" : ""}`}
             disabled={saving || moveBusy}
             data-own-button={item.steamAppId}
             onClick={() => onOwned(item, verified ? prices : undefined)}
@@ -364,6 +366,8 @@ export default function WishlistPage() {
     ...following.map((item) => ({ item, prices: undefined })),
   ];
   const hasPriceWatches = rows.length > 0;
+  const pricesUnavailable = !pending && unchecked.length === rows.length;
+  const hideChart = offline || pricesUnavailable;
   const checked = useRelativeTime(checkedAt);
   const { save, isSample } = useBacklog();
   // Moving a game to the library is owned by the page, not the card (which
@@ -488,8 +492,10 @@ export default function WishlistPage() {
       <PageHeading
         title="Wishlist"
         stat={
-          hasPriceWatches && !pending ? (
-            unchecked.length === rows.length ? (
+          hasPriceWatches ? (
+            offline ? (
+              "Prices refresh when you reconnect"
+            ) : pending ? null : pricesUnavailable ? (
               "Prices unavailable"
             ) : unchecked.length ? (
               <>
@@ -507,48 +513,35 @@ export default function WishlistPage() {
             )
           ) : null
         }
-        visual={hasPriceWatches && <PriceChart {...chart} />}
+        visual={hasPriceWatches && !hideChart && <PriceChart {...chart} />}
       >
         {following.length && !hasPriceWatches
           ? "Follow updates for Riot games you’ve saved."
           : "Set the price you’re willing to pay. Each time you open Gemuzu it compares stores and flags games at your target or their lowest price ever."}
       </PageHeading>
       <GuestBanner compact />
-      {hasPriceWatches && (
+      {hasPriceWatches && !offline && (
         <div className="summary-row">
-          <p className="summary-line" aria-live="polite">
-            {offline
-              ? `Your ${rows.length === 1 ? "target is" : "targets are"} saved; prices refresh when you reconnect.`
-              : pending
+          {!pricesUnavailable && (
+            <p className="summary-line" aria-live="polite">
+              {pending
                 ? "Checking prices across stores…"
-                : unchecked.length === rows.length
-                  ? // Without any live price we can't say nothing hit a target.
-                    `Couldn’t check prices for ${plural(unchecked.length, "game")}. Your targets are saved.`
-                  : `${
-                      alerts.length
-                        ? `${plural(alerts.length, "game")} worth buying now.`
-                        : "Nothing has hit your targets yet."
-                    }${
-                      unchecked.length
-                        ? ` ${plural(unchecked.length, "game")} couldn’t be checked live.`
-                        : ""
-                    }`}
-          </p>
+                : alerts.length
+                  ? `${plural(alerts.length, "game")} worth buying now.`
+                  : "Nothing has hit your targets yet."}
+            </p>
+          )}
           <p className="checked-at">
-            {offline ? (
-              "Reconnect to check prices"
-            ) : (
-              <>
-                {checkedAt > 0 && `Prices checked ${checked} · `}
-                <button
-                  className="text-link"
-                  disabled={refreshing}
-                  onClick={() => void refresh()}
-                >
-                  {refreshing ? "Checking…" : "Check prices now"}
-                </button>
-              </>
-            )}
+            {!pricesUnavailable &&
+              checkedAt > 0 &&
+              `Prices checked ${checked} · `}
+            <button
+              className="text-link"
+              disabled={refreshing}
+              onClick={() => void refresh()}
+            >
+              {refreshing ? "Checking…" : "Check prices now"}
+            </button>
           </p>
         </div>
       )}
@@ -675,7 +668,7 @@ export default function WishlistPage() {
                 <WatchCard
                   key={row.item.steamAppId}
                   row={row}
-                  offline={offline}
+                  pagePricesUnavailable={hideChart}
                   moveBusy={moveBusy}
                   onOwned={(owned, ownedPrices) =>
                     void moveToLibrary(owned, ownedPrices)

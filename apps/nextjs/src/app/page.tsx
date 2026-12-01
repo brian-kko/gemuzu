@@ -1,10 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 import Link from "next/link";
 
-import { cn } from "@acme/ui";
 import { storeNames } from "@acme/validators";
 
 import type { BacklogItem } from "~/components/backlog-provider";
@@ -38,6 +37,10 @@ import {
   useCollectionFeed,
 } from "./_components/backlog-feed";
 import { BacklogSummary } from "./_components/backlog-summary";
+
+const subscribeHydration = () => () => undefined;
+const clientHydrated = () => true;
+const serverHydrated = () => false;
 
 function PriceWatch() {
   const { items } = useBacklog();
@@ -265,8 +268,15 @@ function PlayNext() {
     .filter((item) => item.completionStatus !== "completed")
     .slice(0, 5);
   const [chosen, setChosen] = useState<number | null>(null);
+  const featured = queue.find((game) => game.steamAppId === chosen) ?? queue[0];
+  const featuredLink = useRef<HTMLAnchorElement>(null);
+  const featuredId = featured?.steamAppId;
+  useEffect(() => {
+    // Selection removes its button from the queue, so focus follows the game.
+    if (chosen === featuredId) featuredLink.current?.focus();
+  }, [chosen, featuredId]);
   if (isLoading) return <p role="status">Loading your library…</p>;
-  if (!queue.length)
+  if (!featured)
     return (
       <div className="empty-state space-y-4">
         <p>
@@ -275,8 +285,7 @@ function PlayNext() {
         <AddGameButton secondary />
       </div>
     );
-  const featured = queue.find((game) => game.steamAppId === chosen) ?? queue[0];
-  if (!featured) return null;
+  const upNext = queue.filter((game) => game.steamAppId !== featuredId);
   return (
     <div className="spotlight">
       <article
@@ -299,28 +308,24 @@ function PlayNext() {
             <span>{statusLabel[featured.completionStatus ?? "backlog"]}</span>
           </p>
           <h3 className="queue-title">
-            <Link href={`/game/${featured.steamAppId}`}>{featured.title}</Link>
+            <Link ref={featuredLink} href={`/game/${featured.steamAppId}`}>
+              {featured.title}
+            </Link>
           </h3>
           <QueueActions game={featured} />
         </div>
       </article>
       <ol className="spotlight-list" aria-label="Up next">
-        {queue.map((game, index) => (
+        {upNext.map((game, index) => (
           <li
             key={game.steamAppId}
-            className={cn(
-              "spotlight-pick",
-              game.steamAppId !== featured.steamAppId && "queue-card",
-            )}
+            className="spotlight-pick queue-card"
             data-status={game.completionStatus ?? "backlog"}
           >
             <button
               type="button"
-              aria-pressed={game.steamAppId === featured.steamAppId}
+              aria-label={`Feature ${game.title} in Play next`}
               onClick={() => setChosen(game.steamAppId)}
-              // Preview on hover/focus; the crossfade is opacity only.
-              onMouseEnter={() => setChosen(game.steamAppId)}
-              onFocus={() => setChosen(game.steamAppId)}
             >
               <span className="spotlight-index" aria-hidden="true">
                 {String(index + 1).padStart(2, "0")}
@@ -348,9 +353,7 @@ function PlayNext() {
 }
 
 /** "3 owned · 1 playing · 2 on your wishlist", beside the heading. */
-function CollectionCounts() {
-  const { items, isLoading } = useBacklog();
-  if (isLoading || !items.length) return null;
+function CollectionCounts({ items }: { items: BacklogItem[] }) {
   const owned = items.filter((item) => item.isOwned);
   const playing = owned.filter((item) => item.completionStatus === "playing");
   const wished = items.length - owned.length;
@@ -375,16 +378,28 @@ function HomeSummary() {
   const hasOwned = items.some((item) => item.isOwned);
   const prices = useWishlistPrices(hasOwned || isLoading ? [] : items);
   if (hasOwned) return <BacklogSummary />;
+  const suggestTarget =
+    !prices.pending &&
+    !prices.alerts.length &&
+    !prices.rows.some(({ item }) => item.targetPrice !== undefined);
   return (
     <section aria-label="At a glance">
       <dl className="metrics-rail">
         <div className="metric-card">
           <dt>Price alerts</dt>
-          <dd>
-            <Link href="/wishlist">
-              {isLoading || prices.pending ? "…" : prices.alerts.length}
-            </Link>
-          </dd>
+          {suggestTarget ? (
+            <dd className="metric-note essential">
+              <Link href="/wishlist" className="home-alert-prompt">
+                Set a target on a wishlist game
+              </Link>
+            </dd>
+          ) : (
+            <dd>
+              <Link href="/wishlist">
+                {isLoading || prices.pending ? "…" : prices.alerts.length}
+              </Link>
+            </dd>
+          )}
           {!!prices.unchecked.length && (
             <dd className="metric-note essential">
               {plural(prices.unchecked.length, "game")} couldn’t be checked
@@ -414,27 +429,41 @@ function HomeSummary() {
 
 export default function HomePage() {
   const { items, isLoading } = useBacklog();
+  // The server can't read a guest's saved games. Mount the collection once the
+  // browser has resolved it, so sample sections never shift an empty Home.
+  const hydrated = useSyncExternalStore(
+    subscribeHydration,
+    clientHydrated,
+    serverHydrated,
+  );
+  const ready = hydrated && !isLoading;
   // The hand you'd play: playing first, then unplayed, wishlist, finished.
-  const dashboardDeck = isLoading
-    ? []
-    : followedGames(items).map(({ steamAppId, title }) => ({
+  const dashboardDeck = ready
+    ? followedGames(items).map(({ steamAppId, title }) => ({
         steamAppId,
         title,
-      }));
-  const { alerts, rows, pending, unchecked } = useWishlistPrices(items);
+      }))
+    : [];
+  const { alerts, rows, pending, unchecked } = useWishlistPrices(
+    ready ? items : [],
+  );
   return (
     <main className="page-shell home-page">
       <div className="dash-hero">
         <PageHeading
           title="Home"
           stat={
-            !isLoading && !pending && rows.length > unchecked.length
+            ready && !pending && rows.length > unchecked.length
               ? alerts.length
                 ? plural(alerts.length, "price alert")
                 : "No price alerts right now"
               : null
           }
-          actions={<CollectionCounts />}
+          actions={
+            ready && items.length ? (
+              <CollectionCounts items={items} />
+            ) : undefined
+          }
           deck={dashboardDeck}
         >
           What’s worth buying, what changed in your games, and what to play
@@ -442,40 +471,44 @@ export default function HomePage() {
           just Steam.
         </PageHeading>
       </div>
-      <GuestBanner />
-      <div className="dash-grid">
-        <section className="space-y-4" data-reveal>
-          <div className="section-heading">
-            <h2>Price watch</h2>
-            <Link className="text-link" href="/wishlist">
-              Wishlist
-            </Link>
+      {ready && (
+        <>
+          <GuestBanner />
+          <div className="dash-grid">
+            <section className="space-y-4" data-reveal>
+              <div className="section-heading">
+                <h2>Price watch</h2>
+                <Link className="text-link" href="/wishlist">
+                  Wishlist
+                </Link>
+              </div>
+              <PriceWatch />
+              <Link className="text-link" href="/deals">
+                Browse deals across stores
+              </Link>
+            </section>
+            <section className="space-y-4" data-reveal>
+              <div className="section-heading">
+                <h2>Play next</h2>
+                <Link className="text-link" href="/library">
+                  Library
+                </Link>
+              </div>
+              <PlayNext />
+            </section>
           </div>
-          <PriceWatch />
-          <Link className="text-link" href="/deals">
-            Browse deals across stores
-          </Link>
-        </section>
-        <section className="space-y-4" data-reveal>
-          <div className="section-heading">
-            <h2>Play next</h2>
-            <Link className="text-link" href="/library">
-              Library
-            </Link>
-          </div>
-          <PlayNext />
-        </section>
-      </div>
-      <section className="space-y-4" data-reveal>
-        <div className="section-heading">
-          <h2>What changed</h2>
-          <Link className="text-link" href="/updates">
-            All updates
-          </Link>
-        </div>
-        <WhatChanged />
-      </section>
-      <HomeSummary />
+          <section className="space-y-4" data-reveal>
+            <div className="section-heading">
+              <h2>What changed</h2>
+              <Link className="text-link" href="/updates">
+                All updates
+              </Link>
+            </div>
+            <WhatChanged />
+          </section>
+          <HomeSummary />
+        </>
+      )}
     </main>
   );
 }
