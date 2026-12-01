@@ -20,14 +20,14 @@ type WatchRows = ReturnType<typeof useWishlistPrices>["rows"];
 const periods = [30, 90, 365] as const;
 type Period = (typeof periods)[number];
 const periodKey = "gemuzu-wishlist-price-period";
-const defaultPeriod = () => 90 as const;
+const noSavedPeriod = () => undefined;
 
 function readPeriod() {
   try {
     const saved = Number(localStorage.getItem(periodKey));
-    return periods.find((period) => period === saved) ?? defaultPeriod();
+    return periods.find((period) => period === saved);
   } catch {
-    return defaultPeriod();
+    return undefined;
   }
 }
 
@@ -72,10 +72,9 @@ export function useWishlistPriceChart(rows: WatchRows, pending: boolean) {
   const savedPeriod = useSyncExternalStore(
     subscribePeriod,
     readPeriod,
-    defaultPeriod,
+    noSavedPeriod,
   );
   const [selectedPeriod, setPeriod] = useState<Period>();
-  const days = selectedPeriod ?? savedPeriod;
   const trpc = useTRPC();
   const verified = rows.flatMap((row) => {
     const current = checkedPrice(row);
@@ -104,9 +103,10 @@ export function useWishlistPriceChart(rows: WatchRows, pending: boolean) {
       verified.find(({ current }) => !current.cents) ??
       verified[0]);
   const game = chosen?.row.item;
+  // Fetch the whole window once so switching periods can't hide older data.
   const history = useQuery(
     trpc.backlog.getPriceHistory.queryOptions(
-      game ? { steamAppId: game.steamAppId, days } : skipToken,
+      game ? { steamAppId: game.steamAppId, days: 365 } : skipToken,
       { retry: false, staleTime: 5 * 60 * 1000 },
     ),
   );
@@ -123,7 +123,7 @@ export function useWishlistPriceChart(rows: WatchRows, pending: boolean) {
     current: chosen?.current,
     target: chosen?.current.cents === 0 ? undefined : game?.targetPrice,
     gap,
-    days,
+    requestedPeriod: selectedPeriod ?? savedPeriod,
     changePeriod: (period: Period) => {
       setPeriod(period);
       try {
@@ -140,6 +140,12 @@ interface ChartPoint {
   day: number;
   cents: number;
   storeId: string | null;
+}
+
+function hasSegment(points: ChartPoint[]) {
+  return points.some(
+    (point, index) => points[index - 1]?.day === point.day - 1,
+  );
 }
 
 const arrowShape = {
@@ -175,6 +181,7 @@ function ChartPlot({
   current,
   target,
   start,
+  since,
   today,
   low,
 }: {
@@ -182,6 +189,7 @@ function ChartPlot({
   current: ChartPoint | undefined;
   target: number | undefined;
   start: number;
+  since: number;
   today: number;
   low: { day: number; cents: number } | undefined;
 }) {
@@ -202,18 +210,17 @@ function ChartPlot({
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const plot = { left: 57, right: width - 17, top: 14, bottom: height - 27 };
+  const plot = { left: 57, right: width - 17, top: 18, bottom: height - 35 };
   const [hovered, setHovered] = useState<string | number>();
   const [focused, setFocused] = useState<string | number>();
   const targetCents = target === undefined ? undefined : toCents(target);
   const checkedToday = current?.day === today ? current : undefined;
   const previous = observations.at(-2);
+  const arrowPoint = previous?.day === today - 1 ? checkedToday : undefined;
   const direction =
-    !checkedToday ||
-    previous?.day !== today - 1 ||
-    previous.cents === checkedToday.cents
+    !arrowPoint || !previous || previous.cents === arrowPoint.cents
       ? "right"
-      : checkedToday.cents > previous.cents
+      : arrowPoint.cents > previous.cents
         ? "up"
         : "down";
   const amounts = observations.map((point) => point.cents);
@@ -227,6 +234,13 @@ function ChartPlot({
     min === max
       ? (plot.top + plot.bottom) / 2
       : plot.bottom - (plot.bottom - plot.top) * ((cents - min) / (max - min));
+  const targetY = targetCents === undefined ? undefined : y(targetCents);
+  const targetOffset =
+    targetY !== undefined &&
+    current &&
+    Math.abs(y(current.cents) - targetY) <= 14
+      ? 12
+      : -5;
   const path = observations
     .map((point, index) => {
       const before = observations[index - 1];
@@ -238,12 +252,12 @@ function ChartPlot({
         : `${horizontal} V ${y(point.cents)}`;
     })
     .join(" ");
-  const gaps = [...observations.map(({ day }) => day), today + 1].flatMap(
-    (day, index) => {
-      const from = (observations[index - 1]?.day ?? start - 1) + 1;
-      return from < day ? [{ from, to: day - 1 }] : [];
-    },
-  );
+  const gaps = observations.flatMap(({ day }, index) => {
+    const before = observations[index - 1];
+    return before && before.day + 1 < day
+      ? [{ from: before.day + 1, to: day - 1 }]
+      : [];
+  });
   const steps = observations.filter((point, index) => {
     const before = observations[index - 1];
     const after = observations[index + 1];
@@ -316,19 +330,23 @@ function ChartPlot({
             </text>
           )}
           <text x={plot.left} y={height - 4}>
-            {dayLabel.format(start * dayMs)}
+            Since {dayLabel.format(since * dayMs)}
           </text>
           <text x={plot.right} y={height - 4} textAnchor="end">
             {dayLabel.format(today * dayMs)}
           </text>
         </g>
-        {targetCents !== undefined && (
+        {targetCents !== undefined && targetY !== undefined && (
           <g className="price-chart-target">
             <path
-              d={`M ${plot.left} ${y(targetCents)} H ${plot.right}`}
+              d={`M ${plot.left} ${targetY} H ${plot.right}`}
               aria-hidden="true"
             />
-            <text x={plot.right} y={y(targetCents) - 5} textAnchor="end">
+            <text
+              x={plot.left + 4}
+              y={targetY + targetOffset}
+              textAnchor="start"
+            >
               Your target {price(targetCents / 100)}
             </text>
           </g>
@@ -340,14 +358,19 @@ function ChartPlot({
           const key = point.day;
           const cx = x(point.day);
           const cy = y(point.cents);
-          const isCurrent = point === checkedToday;
+          const isToday = point.day === today;
+          const endsInArrow = point === arrowPoint;
           return (
             <g
               key={key}
-              className="price-chart-step"
+              className={
+                isToday
+                  ? "price-chart-step price-chart-today"
+                  : "price-chart-step"
+              }
               role="img"
               aria-label={
-                isCurrent
+                endsInArrow
                   ? `${pointLabel(point)} · ${arrowDescription[direction]}`
                   : pointLabel(point)
               }
@@ -359,7 +382,7 @@ function ChartPlot({
               onPointerDown={(event) => event.currentTarget.focus()}
             >
               <circle className="price-visual-hit" cx={cx} cy={cy} r="7" />
-              {isCurrent ? (
+              {endsInArrow ? (
                 <g clipPath={`url(#${clipId})`} aria-hidden="true">
                   <polygon
                     className="price-chart-arrow"
@@ -375,7 +398,7 @@ function ChartPlot({
                 className="price-chart-focus"
                 cx={cx}
                 cy={cy}
-                r={isCurrent ? 10 : 6}
+                r={isToday ? 10 : 6}
               />
             </g>
           );
@@ -389,16 +412,6 @@ function ChartPlot({
               role="img"
               aria-label={`Lowest recorded ${price(low.cents / 100)} · ${dayLabel.format(low.day * dayMs)} (CheapShark)`}
             />
-            <text
-              x={x(low.day) + (low.day - start < (today - start) / 2 ? 6 : -6)}
-              y={y(low.cents) + 5}
-              textAnchor={
-                low.day - start < (today - start) / 2 ? "start" : "end"
-              }
-              aria-hidden="true"
-            >
-              Low {price(low.cents / 100)}
-            </text>
           </g>
         )}
       </svg>
@@ -422,7 +435,7 @@ export function PriceChart({
   current,
   target,
   gap,
-  days,
+  requestedPeriod,
   changePeriod,
   history,
   unavailable = false,
@@ -437,11 +450,10 @@ export function PriceChart({
     current?.day ?? mountedDay,
     dayNumber(history.dataUpdatedAt),
   );
-  const start = today - days + 1;
   const observed = new Map<number, ChartPoint>();
   for (const point of history.data?.points ?? []) {
     const day = dayNumber(point.date);
-    if (day >= start && day <= today)
+    if (day <= today)
       observed.set(day, {
         day,
         cents: toCents(point.price),
@@ -449,12 +461,40 @@ export function PriceChart({
       });
   }
   // A snapshot and a live check on the same day share one mark.
-  if (current && current.day >= start && current.day <= today)
-    observed.set(current.day, current);
-  const points = [...observed.values()].sort((a, b) => a.day - b.day);
+  if (current) observed.set(current.day, current);
+  const allPoints = [...observed.values()].sort((a, b) => a.day - b.day);
+  const observedSince = history.data?.observedSince;
+  const firstDay = observedSince ? dayNumber(observedSince) : allPoints[0]?.day;
+  const days =
+    requestedPeriod ??
+    periods.find(
+      (period) => firstDay === undefined || today - firstDay < period,
+    ) ??
+    365;
+  const windows = periods.map((period) => {
+    const points = allPoints.filter(({ day }) => day >= today - period + 1);
+    return { period, points, drawable: hasSegment(points) };
+  });
+  const selected = windows.find(({ period }) => period === days);
+  const points = selected?.points ?? [];
+  const historyReady = Boolean(history.data) && !unavailable;
+  const drawChart = historyReady && selected?.drawable;
+  const periodStart = today - days + 1;
+  const since = Math.max(periodStart, firstDay ?? today);
+  const start = Math.max(periodStart, (firstDay ?? today) - 1);
+  const hasDrawableHistory = windows.some(({ drawable }) => drawable);
+  // Keep shorter views reachable, including sparse ones with a wider view to return to.
+  const widestDistinct = windows.reduce(
+    (widest, { points }, index) =>
+      index > 0 && points.length > (windows[index - 1]?.points.length ?? 0)
+        ? index
+        : widest,
+    0,
+  );
+  const showHint = historyReady && !history.isFetching && !hasDrawableHistory;
+  const recentPoints = points.slice(-2);
   const datedLow = history.data?.allTimeLow;
   const lowDay = datedLow ? dayNumber(datedLow.date) : null;
-  const drawChart = points.length >= 2;
   const lowInChart =
     drawChart &&
     datedLow &&
@@ -463,8 +503,6 @@ export function PriceChart({
     lowDay <= today
       ? { day: lowDay, cents: toCents(datedLow.price) }
       : undefined;
-  const observedSince = history.data?.observedSince;
-  const firstDay = observedSince ? dayNumber(observedSince) : points[0]?.day;
   const targetDetail =
     gap === undefined || target === undefined
       ? null
@@ -483,32 +521,40 @@ export function PriceChart({
           {game?.title ?? "Price history"}
           {heading ? ` · ${heading}` : ""}
         </p>
-        <div className="price-chart-controls">
-          <div
-            className="price-chart-periods"
-            role="group"
-            aria-label="Price history period"
-          >
-            {periods.map((period) => (
-              <button
-                key={period}
-                type="button"
-                aria-label={`${period} days`}
-                aria-pressed={period === days}
-                aria-disabled={drawChart ? undefined : true}
-                aria-describedby={drawChart ? undefined : periodHint}
-                onClick={() => {
-                  if (drawChart) changePeriod(period);
-                }}
-              >
-                {period}d
-              </button>
-            ))}
+        {historyReady && (
+          <div className="price-chart-controls">
+            <div
+              className="price-chart-periods"
+              role="group"
+              aria-label="Price history period"
+            >
+              {windows.map(({ period, drawable }, index) => {
+                const available =
+                  drawable || (widestDistinct > 0 && index <= widestDistinct);
+                return (
+                  <button
+                    key={period}
+                    type="button"
+                    aria-label={`${period} days`}
+                    aria-pressed={period === days}
+                    aria-disabled={available ? undefined : true}
+                    aria-describedby={
+                      !available && showHint ? periodHint : undefined
+                    }
+                    onClick={() => {
+                      if (available) changePeriod(period);
+                    }}
+                  >
+                    {period}d
+                  </button>
+                );
+              })}
+            </div>
+            <p id={periodHint} className="price-chart-period-hint">
+              {showHint && "More history needed"}
+            </p>
           </div>
-          <p id={periodHint} className="price-chart-period-hint">
-            {!drawChart && "More history needed"}
-          </p>
-        </div>
+        )}
       </div>
       {drawChart ? (
         <ChartPlot
@@ -517,24 +563,54 @@ export function PriceChart({
           current={current}
           target={target}
           start={start}
+          since={since}
           today={today}
           low={lowInChart}
         />
       ) : (
         <div className="price-chart-empty">
-          {/* Always mounted, so the status below doesn't move when it fills. */}
-          <p className="price-chart-current">
-            {current && checkedLabel(current, today)}
-            {current && targetDetail && ` · ${targetDetail}`}
-          </p>
+          {historyReady && recentPoints.length > 1 ? (
+            <ol
+              className="price-chart-recent"
+              aria-label="Recent price observations"
+              role="list"
+            >
+              {recentPoints.map((point, index) => (
+                <li key={point.day}>
+                  {index > 0 && <span aria-hidden="true">→ </span>}
+                  {dayLabel.format(point.day * dayMs)}{" "}
+                  {price(point.cents / 100)}
+                  {index > 0 &&
+                    point.storeId &&
+                    ` · ${storeName(point.storeId)}`}
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="price-chart-current">
+              {current && (
+                <span>
+                  {checkedLabel(current, today)}
+                  {targetDetail && ` · ${targetDetail}`}
+                </span>
+              )}
+            </p>
+          )}
           <p role="status">
             {!game
               ? unavailable
                 ? "Price history returns when store prices load."
                 : "Checking prices…"
-              : !history.data && !history.isError
-                ? "Loading price history…"
-                : `${firstDay !== undefined ? `Tracking since ${dayLabel.format(firstDay * dayMs)} · ` : ""}${plural(points.length, "price")} observed`}
+              : historyReady
+                ? [
+                    firstDay !== undefined &&
+                      `Tracking since ${dayLabel.format(firstDay * dayMs)}`,
+                    points.length !== 2 &&
+                      `${plural(points.length, "price")} observed`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
+                : !history.isError && "Loading price history…"}
           </p>
         </div>
       )}
@@ -542,7 +618,6 @@ export function PriceChart({
         {history.isError
           ? "Price history unavailable"
           : datedLow &&
-            !lowInChart &&
             `Lowest recorded ${price(datedLow.price)} · ${monthLabel.format(Date.parse(datedLow.date))} (CheapShark)`}
       </p>
     </figure>

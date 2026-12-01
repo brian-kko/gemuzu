@@ -9,6 +9,11 @@
     padding: 12px;
   }
 
+  /* Keep the next row in place when a watch resolves with fewer price details. */
+  .game-card.watch-card[data-price-watch] {
+    min-height: 416px;
+  }
+
   .game-card.watch-card > .game-art {
     width: 100%;
     margin: 0;
@@ -288,7 +293,11 @@
   /* Phones: the check time sits on its own line from the start, so the
      summary filling in beside it doesn't wrap it down later. */
   @media (width < 640px) {
-    .summary-row .checked-at {
+    .wishlist-page .summary-row {
+      min-height: 3lh;
+    }
+
+    .wishlist-page .summary-row .checked-at {
       flex-basis: 100%;
     }
   }

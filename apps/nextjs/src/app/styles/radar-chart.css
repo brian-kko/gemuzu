@@ -227,7 +227,8 @@
 
   .price-chart {
     gap: 4px;
-    --price-chart-plot-height: 69px;
+    --price-chart-plot-height: 87px;
+    --price-chart-period-height: 28px;
   }
 
   .price-chart-header {
@@ -235,13 +236,18 @@
     justify-content: space-between;
     align-items: start;
     gap: 8px;
+    min-height: calc(var(--price-chart-period-height) + 1lh);
   }
 
   /* "Price history" becomes "Game · $x above your target" once prices load;
      two lines are kept from the start so the chart doesn't grow. */
   .price-chart .price-visual-heading {
+    display: -webkit-box;
     min-height: 2lh;
+    overflow: hidden;
     text-wrap: balance;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
   }
 
   .price-chart-controls {
@@ -332,9 +338,8 @@
   }
 
   .price-chart-caption,
-  .price-chart-observations,
   .price-chart-low-note {
-    min-height: 1.3em;
+    min-height: 2lh;
   }
 
   .price-chart-observations {
@@ -342,6 +347,7 @@
     justify-content: space-between;
     align-items: baseline;
     gap: 8px;
+    min-height: 1lh;
     color: var(--muted-foreground);
   }
 
@@ -363,7 +369,18 @@
     display: grid;
     align-content: start;
     gap: 4px;
-    min-height: calc(var(--price-chart-plot-height) + 2.6em + 8px);
+    min-height: calc(var(--price-chart-plot-height) + 3lh + 8px);
+  }
+
+  .price-chart-recent {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.35em;
+    font-weight: 600;
+  }
+
+  .price-chart-recent li {
+    white-space: nowrap;
   }
 
   .price-chart-current {
@@ -401,6 +418,10 @@
     .price-chart-periods button {
       min-width: 44px;
       min-height: 44px;
+    }
+
+    .price-chart {
+      --price-chart-period-height: 46px;
     }
   }
 
