@@ -902,7 +902,7 @@
     @apply text-muted-foreground text-xs;
   }
   .strip-price {
-    @apply flex flex-col items-end font-mono text-base font-medium tabular-nums hover:underline;
+    @apply flex min-h-11 flex-col items-end justify-center font-mono text-base font-medium tabular-nums hover:underline;
     color: var(--price-ink);
   }
   .strip-price span {

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 
+import { cn } from "@acme/ui";
 import { isRiotGame, purchaseStoreFromDeal } from "@acme/validators";
 
 import type { BacklogItem } from "~/components/backlog-provider";
@@ -282,7 +283,10 @@ function WatchCard({
             )
           )}
           <button
-            className={`action secondary${!offer && !pending ? " col-span-full" : ""}`}
+            className={cn(
+              "action secondary",
+              !offer && !pending && "col-span-full",
+            )}
             disabled={saving || moveBusy}
             data-own-button={item.steamAppId}
             onClick={() => onOwned(item, verified ? prices : undefined)}
@@ -466,6 +470,16 @@ export default function WishlistPage() {
   }
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState("alerts");
+  // "Best to buy first" depends on prices, so the grid stays hidden (its space
+  // kept) until the first check settles, rather than reordering in view.
+  // A hung check releases it after 3 s.
+  const [settleExpired, setSettleExpired] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettleExpired(true), 3000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const settling =
+    hasPriceWatches && sort === "alerts" && pending && !settleExpired;
   const distance = (row: (typeof wishlist)[number]) =>
     row.prices?.currentPrice == null
       ? Infinity
@@ -513,7 +527,14 @@ export default function WishlistPage() {
             )
           ) : null
         }
-        visual={hasPriceWatches && !hideChart && <PriceChart {...chart} />}
+        visual={
+          hasPriceWatches &&
+          !offline && (
+            // A price outage keeps the chart (and the masthead's shape); it
+            // says once that history returns when prices load.
+            <PriceChart {...chart} unavailable={pricesUnavailable} />
+          )
+        }
       >
         {following.length && !hasPriceWatches
           ? "Follow updates for Riot games you’ve saved."
@@ -662,7 +683,12 @@ export default function WishlistPage() {
         {isLoading ? (
           <p role="status">Loading your wishlist…</p>
         ) : visible.length ? (
-          <section data-reveal aria-label="Saved games" className="card-grid">
+          <section
+            data-reveal
+            aria-label="Saved games"
+            aria-busy={settling || undefined}
+            className={cn("card-grid", settling && "invisible")}
+          >
             {visible.map((row) =>
               "state" in row ? (
                 <WatchCard

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 import Link from "next/link";
 
+import { cn } from "@acme/ui";
 import { storeNames } from "@acme/validators";
 
 import type { BacklogItem } from "~/components/backlog-provider";
@@ -44,7 +45,15 @@ const serverHydrated = () => false;
 
 function PriceWatch() {
   const { items } = useBacklog();
-  const { rows } = useWishlistPrices(items);
+  const { rows, pending } = useWishlistPrices(items);
+  // Rows are ranked by price, so the list stays hidden (space kept) until the
+  // first check settles instead of reordering in view; 3 s caps a hung check.
+  const [settleExpired, setSettleExpired] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettleExpired(true), 3000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const settling = pending && !settleExpired;
   const rank = (row: (typeof rows)[number]) =>
     row.buyNow
       ? 0
@@ -65,7 +74,10 @@ function PriceWatch() {
       </div>
     );
   return (
-    <ul className="watch-list">
+    <ul
+      className={cn("watch-list", settling && "invisible")}
+      aria-busy={settling || undefined}
+    >
       {sorted.map(({ item, prices, state, alert, free, checkedAt }) => {
         const offer = bestOffer(prices);
         const delta = steamDelta(prices, state);
@@ -442,12 +454,15 @@ export default function HomePage() {
   );
   const ready = hydrated && !isLoading;
   // The hand you'd play: playing first, then unplayed, wishlist, finished.
-  const dashboardDeck = ready
-    ? followedGames(items).map(({ steamAppId, title }) => ({
+  // The deck and counts render from the server (sample collection for
+  // guests), so a normal visit never mounts them late. If the browser's own
+  // collection differs, the sections below haven't mounted yet to be moved.
+  const dashboardDeck = isLoading
+    ? []
+    : followedGames(items).map(({ steamAppId, title }) => ({
         steamAppId,
         title,
-      }))
-    : [];
+      }));
   const { alerts, rows, pending, unchecked } = useWishlistPrices(
     ready ? items : [],
   );
@@ -464,7 +479,7 @@ export default function HomePage() {
               : null
           }
           actions={
-            ready && items.length ? (
+            !isLoading && items.length ? (
               <CollectionCounts items={items} />
             ) : undefined
           }

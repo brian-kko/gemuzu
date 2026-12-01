@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useQueries } from "@tanstack/react-query";
 
+import { cn } from "@acme/ui";
 import { SearchDealsInputSchema, storeNames } from "@acme/validators";
 
 import type { DealPlacement } from "~/components/deal-cards";
@@ -100,7 +101,7 @@ function writeFilters(value: Filters) {
 /** Wishlist games with a fresh price, best buys first. */
 function WishlistOnSale() {
   const { items } = useBacklog();
-  const { rows, alerts } = useWishlistPrices(items);
+  const { rows, alerts, pending } = useWishlistPrices(items);
   // Only games worth buying now; the full list lives on the wishlist.
   const live = alerts.slice(0, 3);
   if (!rows.length)
@@ -110,11 +111,12 @@ function WishlistOnSale() {
         <AddGameButton secondary label="Add a game" />
       </aside>
     );
-  if (!live.length) return null;
+  // The strip keeps its place while prices load, so the results below it
+  // never jump when the first alert arrives.
   return (
     <section
       data-reveal
-      className="wishlist-strip"
+      className={cn("wishlist-strip", !live.length && "waiting")}
       aria-labelledby="wishlist-strip-title"
     >
       <div className="flex items-baseline justify-between gap-3">
@@ -123,40 +125,51 @@ function WishlistOnSale() {
           Wishlist
         </Link>
       </div>
-      <ul>
-        {live.map(({ item, prices, state, alert }) => {
-          const offer = bestOffer(prices);
-          return (
-            <li key={item.steamAppId}>
-              <GameArt appId={item.steamAppId} title={item.title} />
-              <div className="min-w-0">
-                <Link className="strip-title" href={`/game/${item.steamAppId}`}>
-                  {item.title}
-                </Link>
-                <p className="strip-meta">
-                  {[
-                    targetGap(item, prices, state, alert),
-                    steamDelta(prices, state),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </p>
-              </div>
-              {offer && (
-                <a
-                  className="strip-price"
-                  href={offer.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  {price(offer.price)}
-                  <span>at {offer.store} ↗</span>
-                </a>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      {!live.length ? (
+        <p className="strip-meta" role="status">
+          {pending
+            ? "Checking your wishlist prices…"
+            : "Nothing on your wishlist is at a price worth buying yet. Games show here when they hit your target or their lowest price."}
+        </p>
+      ) : (
+        <ul>
+          {live.map(({ item, prices, state, alert }) => {
+            const offer = bestOffer(prices);
+            return (
+              <li key={item.steamAppId}>
+                <GameArt appId={item.steamAppId} title={item.title} />
+                <div className="min-w-0">
+                  <Link
+                    className="strip-title"
+                    href={`/game/${item.steamAppId}`}
+                  >
+                    {item.title}
+                  </Link>
+                  <p className="strip-meta">
+                    {[
+                      targetGap(item, prices, state, alert),
+                      steamDelta(prices, state),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                </div>
+                {offer && (
+                  <a
+                    className="strip-price"
+                    href={offer.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {price(offer.price)}
+                    <span>at {offer.store} ↗</span>
+                  </a>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </section>
   );
 }
@@ -727,7 +740,10 @@ export default function DealsPage() {
                     }`}
             </p>
             <p
-              className={`prices-checked${groups.length === 0 ? "invisible" : ""}`}
+              className={cn(
+                "prices-checked",
+                groups.length === 0 && "invisible",
+              )}
             >
               Prices in USD
             </p>

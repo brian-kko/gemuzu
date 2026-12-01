@@ -8,12 +8,7 @@ import { purchaseStoreFromDeal, toCents } from "@acme/validators";
 
 import type { Deal, DealComparison } from "./deal-comparison";
 import { useAddGame } from "./add-game";
-import {
-  checkedAgo,
-  hasSteamComparison,
-  isSavedDeal,
-  offerUrl,
-} from "./deal-comparison";
+import { checkedAgo, hasSteamComparison, isSavedDeal } from "./deal-comparison";
 import {
   GameArt,
   libraryHero,
@@ -380,21 +375,15 @@ function DealOffer({
         </div>
         <div className="deal-ledger">
           <div className="deal-row-price">
-            <a
-              className="price-link"
-              href={offerUrl(deal)}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={`${saved ? "Saved price " : ""}${price(deal.cheapestPrice)} at ${store} (opens store)`}
-            >
+            {/* Buy already links the offer; a second, text-sized link would be a
+                tiny duplicate touch target. */}
+            <span className="price-link">
+              {saved && <span className="sr-only">Saved price </span>}
               <strong className="deal-price">
                 {price(deal.cheapestPrice)}
               </strong>
-              <span className="deal-price-store" aria-hidden="true">
-                {" "}
-                {store}
-              </span>
-            </a>
+              <span className="deal-price-store"> {store}</span>
+            </span>
             {card && !featured && (
               <p className="deal-price-meta">
                 {showWas && (

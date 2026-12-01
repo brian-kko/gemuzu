@@ -234,7 +234,10 @@
     gap: 8px;
   }
 
+  /* "Price history" becomes "Game · $x above your target" once prices load;
+     two lines are kept from the start so the chart doesn't grow. */
   .price-chart .price-visual-heading {
+    min-height: 2lh;
     text-wrap: balance;
   }
 
@@ -355,7 +358,7 @@
 
   .price-chart-empty {
     display: grid;
-    align-content: center;
+    align-content: start;
     gap: 4px;
     min-height: calc(var(--price-chart-plot-height) + 2.6em + 8px);
   }
@@ -364,8 +367,19 @@
     display: flex;
     align-items: baseline;
     gap: 8px;
+    min-height: 1lh;
     color: var(--foreground);
     font-weight: 600;
+  }
+
+  .price-chart-current:empty::before {
+    content: none;
+  }
+
+  @media (width < 640px) {
+    .price-chart-current {
+      min-height: 2lh;
+    }
   }
 
   .price-chart-current::before {

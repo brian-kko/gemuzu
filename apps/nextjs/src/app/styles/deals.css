@@ -771,4 +771,37 @@
       display: inline;
     }
   }
+
+  /* ≥768: the wishlist strip is one fixed-height row, waiting or filled,
+     so prices arriving never move the results below it. */
+  @media (width >= 768px) {
+    .wishlist-strip {
+      --strip-row: 56px;
+    }
+
+    .wishlist-strip ul {
+      grid-template-columns: none;
+      grid-auto-columns: minmax(260px, 1fr);
+      grid-auto-flow: column;
+      overflow-x: auto;
+    }
+
+    .wishlist-strip li {
+      height: var(--strip-row);
+    }
+
+    .wishlist-strip li .strip-meta {
+      display: -webkit-box;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-height: 16px;
+    }
+
+    .wishlist-strip.waiting > [role="status"] {
+      display: flex;
+      align-items: center;
+      min-height: var(--strip-row);
+    }
+  }
 }

@@ -425,7 +425,11 @@ export function PriceChart({
   days,
   changePeriod,
   history,
-}: ReturnType<typeof useWishlistPriceChart>) {
+  unavailable = false,
+}: ReturnType<typeof useWishlistPriceChart> & {
+  /** Every current price check failed, so there's no game to chart. */
+  unavailable?: boolean;
+}) {
   const [mountedDay] = useState(() => dayNumber(Date.now()));
   const periodHint = useId();
   const today = Math.max(
@@ -518,15 +522,16 @@ export function PriceChart({
         />
       ) : (
         <div className="price-chart-empty">
-          {current && (
-            <p className="price-chart-current">
-              {checkedLabel(current, today)}
-              {targetDetail && ` · ${targetDetail}`}
-            </p>
-          )}
+          {/* Always mounted, so the status below doesn't move when it fills. */}
+          <p className="price-chart-current">
+            {current && checkedLabel(current, today)}
+            {current && targetDetail && ` · ${targetDetail}`}
+          </p>
           <p role="status">
             {!game
-              ? "Checking prices…"
+              ? unavailable
+                ? "Price history returns when store prices load."
+                : "Checking prices…"
               : !history.data && !history.isError
                 ? "Loading price history…"
                 : `${firstDay !== undefined ? `Tracking since ${dayLabel.format(firstDay * dayMs)} · ` : ""}${plural(points.length, "price")} observed`}

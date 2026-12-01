@@ -284,4 +284,12 @@
     height: 14px;
     margin-top: 8px;
   }
+
+  /* Phones: the check time sits on its own line from the start, so the
+     summary filling in beside it doesn't wrap it down later. */
+  @media (width < 640px) {
+    .summary-row .checked-at {
+      flex-basis: 100%;
+    }
+  }
 }
