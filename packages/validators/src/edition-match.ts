@@ -5,7 +5,21 @@ export const SteamMatchSchema = z.object({
   packageId: z.number().int().positive().optional(),
   price: z.number().nonnegative(),
   matchedBy: z.enum(["title", "edition-package"]),
+  /** When the server last read this price from Steam (epoch ms). */
+  checkedAt: z.number().int().nonnegative().optional(),
 });
+
+/**
+ * A Steam edition price older than this is shown as "checked … ago" and never
+ * as a saving. Missing `checkedAt` counts as stale.
+ */
+export const STEAM_MATCH_MAX_AGE_MS = 15 * 60_000;
+
+export const isSteamMatchFresh = (
+  match: { checkedAt?: number } | undefined,
+  now: number,
+) =>
+  match?.checkedAt != null && now - match.checkedAt <= STEAM_MATCH_MAX_AGE_MS;
 export type SteamMatch = z.infer<typeof SteamMatchSchema>;
 
 export function normalizeEditionTitle(title: string) {

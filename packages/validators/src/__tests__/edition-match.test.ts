@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   baseTitle,
   isExactEditionMatch,
+  isSteamMatchFresh,
   normalizeEditionTitle,
   normalizeSteamPackageTitle,
   SteamMatchSchema,
@@ -154,5 +155,19 @@ describe("SteamMatchSchema", () => {
         matchedBy: "fuzzy",
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("isSteamMatchFresh", () => {
+  const now = 1_000_000_000;
+  it("accepts a match checked within 15 minutes", () => {
+    expect(isSteamMatchFresh({ checkedAt: now - 15 * 60_000 }, now)).toBe(true);
+  });
+  it("rejects an older or undated match", () => {
+    expect(isSteamMatchFresh({ checkedAt: now - 15 * 60_000 - 1 }, now)).toBe(
+      false,
+    );
+    expect(isSteamMatchFresh({}, now)).toBe(false);
+    expect(isSteamMatchFresh(undefined, now)).toBe(false);
   });
 });
