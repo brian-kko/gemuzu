@@ -181,7 +181,13 @@ async function mockDealResults(
   page: Page,
   offers: ((typeof deals)[number] & {
     source?: "cheapshark" | "steam" | "catalog";
-    steamMatch?: { steamAppId: number; price: number; matchedBy: "title" };
+    steamMatch?: {
+      steamAppId: number;
+      packageId?: number;
+      price: number;
+      matchedBy: "title" | "edition-package";
+      checkedAt?: number;
+    };
   })[],
   steamPrices: Record<number, number> | (() => Promise<Record<number, number>>),
   live = true,
@@ -637,13 +643,17 @@ test("empty mastheads collapse to their title blocks", async ({ page }) => {
   await expect(
     page.getByText(/^No store has a deal on “deckless”/),
   ).toBeVisible();
-  const radar = masthead.getByRole("group", { name: "Price Radar" });
-  await expect(radar).toContainText(
-    "No Steam prices to compare in these results",
-  );
-  await expect(radar.getByRole("link")).toHaveCount(0);
+  const radar = masthead.locator(".price-radar");
+  await expect(radar).toHaveCount(0);
+  await expectCompactMasthead();
 
-  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "onLine", {
+      configurable: true,
+      value: false,
+    });
+    window.dispatchEvent(new Event("offline"));
+  });
   await page.getByTestId("deal-search-input").fill("offline deckless");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page.getByText("Deals need a connection.")).toBeVisible();
@@ -915,18 +925,20 @@ test("deals stack filters, show stores, sort offers, and save a wishlist", async
     "src",
     new RegExp(`/api/art/${deals[2]?.steamAppId}/(hero|header)$`),
   );
-  await expect(featured.locator(".steam-line")).toHaveText(
+  await expect(featured.locator(".steam-line")).toContainText(
     "Steam $39.99 · save $8.00 (−20%)",
   );
   await expect(page.locator(".deal-grid .deal-featured")).toHaveCount(0);
-  await expect(page.locator(".deal-divider")).toHaveText(
-    "Other editions: no live Steam price to compare",
-  );
+  await expect(
+    page.getByRole("heading", { name: "On sale at Steam" }),
+  ).toBeVisible();
   const unmatched = page
     .getByTestId("deal-card")
     .filter({ hasText: "Featured Game 11" });
   await expect(unmatched).toHaveClass("deal-row");
-  await expect(unmatched.locator(".steam-line")).toHaveCount(0);
+  await expect(
+    unmatched.getByText("No Steam match", { exact: true }),
+  ).toBeVisible();
   await expect(
     unmatched.getByRole("button", { name: "Find on Steam", exact: true }),
   ).toBeVisible();
@@ -965,7 +977,10 @@ test("deals stack filters, show stores, sort offers, and save a wishlist", async
   await page.getByRole("button", { name: "All deals", exact: true }).click();
   await page.getByTestId("deal-search-input").fill("Featured Game 1");
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  const card = page.getByTestId("deal-card").first();
+  const card = page.getByTestId("deal-card").filter({
+    has: page.getByRole("heading", { name: "Featured Game 1", exact: true }),
+  });
+  await card.getByRole("button", { name: "Track", exact: true }).click();
   await card.getByRole("button", { name: "+ Wishlist", exact: true }).click();
   await expect(card.getByText("On your wishlist")).toBeVisible();
   // Wishlisting never invents a target; the card asks for one instead.
@@ -1023,8 +1038,8 @@ test.describe("phone Deals presets", () => {
 });
 
 for (const [steamPrice, copy] of [
-  [35, "1 deal beats Steam"],
-  [25, "No deals beat Steam right now"],
+  [35, "1 store deal beats Steam"],
+  [25, "No store deals beat Steam"],
 ] as const) {
   test(`Deals masthead reads "${copy}"`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -1040,11 +1055,12 @@ for (const [steamPrice, copy] of [
     const stat = page.locator(".page-stat");
     await expect(stat).toHaveText(copy);
     if (steamPrice === 35) await expect(stat.locator("strong")).toHaveText("1");
-    const radar = page.getByRole("group", { name: "Price Radar" });
-    await expect(radar).toContainText("1 of 2 offers compared with Steam");
-    await expect(radar.getByRole("link")).toHaveCount(
-      steamPrice === 35 ? 1 : 0,
+    const radar = page.getByRole("group", { name: /^Price Radar:/ });
+    const wins = Number(steamPrice === 35);
+    await expect(radar).toContainText(
+      `${wins} beat Steam · 0 Steam sales · 1 can’t compare`,
     );
+    await expect(radar.getByRole("link")).toHaveCount(wins);
   });
 }
 
@@ -1052,7 +1068,7 @@ test("Deals radar plots verified savings, title matches and ties", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  const offers = deals.slice(1, 7).map((deal, index) => ({
+  const offers = deals.slice(1, 8).map((deal, index) => ({
     ...deal,
     steamAppId: [1, 4].includes(index) ? null : deal.steamAppId,
     title:
@@ -1063,12 +1079,18 @@ test("Deals radar plots verified savings, title matches and ties", async ({
         "Pricier Offer",
         "Unknown Edition",
         "Saved Offer",
+        "Steam's own offer",
       ][index] ?? deal.title,
     cheapestPrice: index === 2 ? 24.99 : 9.99,
-    storeId: "7",
+    storeId: index === 6 ? "1" : "7",
     steamMatch:
       index === 1
-        ? { steamAppId: 424242, price: 19.99, matchedBy: "title" as const }
+        ? {
+            steamAppId: 424242,
+            price: 19.99,
+            matchedBy: "title" as const,
+            checkedAt: Date.now(),
+          }
         : undefined,
     source: index === 5 ? ("catalog" as const) : ("cheapshark" as const),
   }));
@@ -1077,10 +1099,13 @@ test("Deals radar plots verified savings, title matches and ties", async ({
     1003: 24.99,
     1004: 8.99,
     1006: 24.99,
+    1007: 29.99,
   });
   await page.goto("/deals");
 
-  const radar = page.getByRole("group", { name: "Price Radar" });
+  const radar = page.getByRole("group", {
+    name: "Price Radar: 2 deals below Steam, use arrow keys",
+  });
   const hades = radar.getByRole("link", {
     name: "Hades: $9.99 at GOG, $15.00 less than Steam",
   });
@@ -1090,115 +1115,240 @@ test("Deals radar plots verified savings, title matches and ties", async ({
   const tie = radar.getByRole("link", {
     name: "Steam Tie: $24.99 at GOG, same price as Steam",
   });
-  await expect(radar).toContainText("4 of 6 offers compared with Steam");
+  await expect(page.locator(".page-stat")).toHaveText(
+    "2 of 4 store deals beat Steam",
+  );
+  await expect(radar).toContainText(
+    "2 beat Steam · 1 Steam sale · 2 can’t compare",
+  );
+  await expect(
+    radar.getByRole("link", { name: /Steam's own offer/ }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "On sale at Steam" }),
+  ).toBeVisible();
   await expect(radar.getByRole("link")).toHaveCount(3);
   await expect(hades).toHaveAttribute("href", "/game/1001");
   await expect(hades.locator(".price-radar-best")).toHaveCount(1);
   await expect(edition).toHaveAttribute("href", "#offer-deal-2");
   await expect(edition).toHaveAttribute("data-match", "title");
   await expect(tie).toHaveAttribute("data-saving", "tie");
+  const tabStops = radar.locator('a[tabindex="0"]');
+  await expect(tabStops).toHaveCount(1);
+  await expect(hades).toHaveAttribute("tabindex", "0");
   await hades.focus();
   await expect(radar.locator(".price-radar-detail")).toHaveText(
     "Hades: $9.99 at GOG, $15.00 less than Steam",
   );
+  await page.keyboard.press("ArrowRight");
+  await expect(edition).toBeFocused();
+  await expect(tabStops).toHaveCount(1);
+  await expect(edition).toHaveAttribute("tabindex", "0");
+  await page.keyboard.press("ArrowLeft");
+  await expect(hades).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("deal-search-input")).toBeFocused();
   await edition.click();
   await expect(page).toHaveURL(/#offer-deal-2$/);
 });
 
-for (const width of [1024, 1440]) {
-  test(`deals align edition prices and actions at ${width}px`, async ({
+for (const width of [768, 1024, 1440]) {
+  test(`Deals aligns ledger prices and actions at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
-    const offers = deals.slice(0, 7).map((deal, index) => ({
-      ...deal,
+    const offers = Array.from({ length: 24 }, (_, index) => ({
+      id: `comparison-${index}`,
       title: `Comparison fixture ${index}`,
-      steamAppId: index < 4 ? 2000 + index : null,
-      storeId: index === 0 ? "1" : index % 2 === 0 ? "25" : "3",
-      cheapestPrice: [28.78, 27.99, 25.91, 9.99, 0, 6.99, 7.99][index] ?? 9.99,
+      steamAppId: 2000 + index,
+      storeId: index === 0 ? "1" : "25",
+      cheapestPrice: index === 23 ? 0 : 25 + index / 100,
+      normalPrice: 50,
+      savingsPercent: 50,
+      thumb: "",
+      url: `https://example.com/comparison-${index}`,
+      steamRedeemable: true,
       source: "cheapshark" as const,
     }));
-    await mockDealResults(page, offers, { 2000: 28.78, 2001: 30, 2002: 60 });
+    await mockDealResults(
+      page,
+      offers,
+      Object.fromEntries(offers.map(({ steamAppId }) => [steamAppId, 50])),
+    );
     await page.goto("/deals");
     await expect(page.locator(".page-stat")).toHaveText(
-      "2 of 3 deals beat Steam",
+      "23 of 23 store deals beat Steam",
     );
-    await expect(page.locator(".page-stat strong")).toHaveText("2");
-    await expect(page.getByTestId("deal-card").getByRole("heading")).toHaveText(
-      [2, 1, 0, 3, 4, 5, 6].map((index) => `Comparison fixture ${index}`),
+    const cards = page.getByTestId("deal-card");
+    await expect(cards).toHaveCount(24);
+    await expect(page.locator(".deal-grid > .deal-card")).toHaveCount(3);
+    await expect(cards.first().getByRole("heading")).toHaveText(
+      "Comparison fixture 23",
     );
-    await expect(page.locator(".deal-grid-pair > .deal-card")).toHaveCount(2);
-    for (const card of await page
-      .locator(".deal-grid-pair > .deal-card")
-      .all()) {
-      const art = await card.locator(".deal-art").boundingBox();
-      expect(art?.width).toBe(240);
-      expect(art?.height).toBe(112);
-      expect(
-        await card.evaluate((element) => element.scrollWidth),
-      ).toBeLessThanOrEqual(
-        await card.evaluate((element) => element.clientWidth),
-      );
-    }
-    const steamCard = page.getByTestId("deal-card").filter({
-      has: page.getByRole("heading", { name: "Comparison fixture 0" }),
-    });
-    await expect(steamCard.locator(".deal-ledger > .price-link")).toHaveText(
-      /Best · Steam\s*\$28.78/,
+    await expect(cards.first().locator(".deal-price")).toHaveText("Free");
+    await expect(cards.last().getByRole("heading")).toHaveText(
+      "Comparison fixture 0",
     );
-    await expect(steamCard.locator(".steam-line")).toHaveCount(0);
-    await expect(steamCard.locator(".deal-best-note")).toHaveText(
-      "Steam has the best price",
-    );
+    await expect(page.locator(".deal-price-meta s")).toHaveCount(0);
     const rows = page.locator(".deal-row");
-    await expect(rows).toHaveCount(4);
+    await expect(rows).toHaveCount(20);
     const bounds = await rows.evaluateAll((elements) =>
       elements.map((element) => ({
         height: element.getBoundingClientRect().height,
-        priceRight: element
-          .querySelector(".deal-row-price")
+        offer: element.querySelector(".deal-row-price")?.getBoundingClientRect()
+          .right,
+        steam: element
+          .querySelector(".deal-steam-quote")
           ?.getBoundingClientRect().right,
-        actionsLeft: element
-          .querySelector(".deal-actions")
-          ?.getBoundingClientRect().left,
+        saving: element
+          .querySelector(".deal-steam-result")
+          ?.getBoundingClientRect().right,
+        actions: element.querySelector(".deal-actions")?.getBoundingClientRect()
+          .left,
+        buy: element.querySelector(".deal-buy")?.getBoundingClientRect().width,
       })),
     );
-    for (const boundsOfRow of bounds) {
-      expect(boundsOfRow.height).toBeLessThanOrEqual(84);
-      expect(boundsOfRow.priceRight).toBe(bounds[0]?.priceRight);
-      expect(boundsOfRow.actionsLeft).toBe(bounds[0]?.actionsLeft);
+    for (const { height, offer, steam, saving, actions, buy } of bounds) {
+      expect(height).toBeLessThanOrEqual(72);
+      expect([offer, steam, saving, actions]).toEqual([
+        bounds[0]?.offer,
+        bounds[0]?.steam,
+        bounds[0]?.saving,
+        bounds[0]?.actions,
+      ]);
+      expect(buy).toBe(104);
     }
-    for (const row of await rows.all()) {
-      await expect(row.locator(".deal-actions").getByRole("link")).toHaveCount(
-        1,
-      );
-      await expect(
-        row.locator(".deal-actions").getByRole("button"),
-      ).toHaveCount(1);
-    }
-    await expect(
-      rows.first().getByRole("button", { name: "Track ▾" }),
-    ).toBeVisible();
-    await expect(rows.nth(1).locator(".ledger-label")).toHaveCount(0);
-    await expect(rows.nth(1).locator(".deal-price")).toHaveText("Free");
-    const freeAction = rows
-      .nth(1)
-      .getByRole("link", { name: /^Get it free at/ });
-    const paidAction = rows.nth(2).getByRole("link", { name: /^Buy at/ });
-    const freeWidth = (await freeAction.boundingBox())?.width ?? 0;
-    expect(freeWidth).toBeGreaterThanOrEqual(96);
-    expect((await paidAction.boundingBox())?.width).toBe(freeWidth);
-    await page.getByRole("button", { name: "Under $15", exact: true }).click();
-    await expect(page.locator(".page-stat")).toHaveText(
-      "No Steam prices to compare",
-    );
-    await expect(page.getByTestId("deal-card")).toHaveCount(4);
-    await expect(page.locator(".deal-divider")).toHaveText(
-      "No live Steam price to compare for these editions",
-    );
-    await expect(page).toHaveURL(/price=14\.99/);
+    if (width === 1440)
+      expect(
+        (await page.locator(".deal-results").boundingBox())?.height,
+      ).toBeLessThanOrEqual(2400);
   });
 }
+
+test("Deals shows stale editions without savings and buys the cheaper Steam package", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const now = Date.now();
+  await page.clock.setFixedTime(now);
+  const offers = deals.slice(1, 3).map((deal, index) => ({
+    ...deal,
+    steamAppId: null,
+    title: index === 0 ? "Stale Deluxe Edition" : "Current Deluxe Edition",
+    storeId: "7",
+    cheapestPrice: index === 0 ? 4.99 : 35,
+    steamMatch: {
+      steamAppId: 424242 + index,
+      packageId: 5100 + index,
+      price: index === 0 ? 99.99 : 25,
+      matchedBy: "edition-package" as const,
+      checkedAt: index === 0 ? now - 3 * 60 * 60_000 : now,
+    },
+  }));
+  await mockDealResults(page, offers, {});
+  await page.goto("/deals");
+
+  const cards = page.getByTestId("deal-card");
+  const stale = cards.filter({ hasText: "Stale Deluxe Edition" });
+  await expect(stale.locator(".steam-line")).toContainText(
+    "Steam edition $99.99 · checked 3 h ago",
+  );
+  await expect(stale.locator(".deal-saving, .deal-ribbon")).toHaveCount(0);
+  await expect(
+    stale.getByRole("link", { name: /^Buy at GOG/ }),
+  ).toHaveAttribute("href", offers[0]?.url ?? "");
+  await expect(page.locator(".price-radar-link")).toHaveCount(0);
+  const current = cards.filter({ hasText: "Current Deluxe Edition" });
+  await expect(
+    current.getByText("Steam is cheaper", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    current.getByRole("link", { name: /^Buy at Steam/ }),
+  ).toHaveAttribute("href", "https://store.steampowered.com/sub/5101/");
+  await expect(
+    current.getByRole("link", { name: /^\$35\.00 at GOG/ }),
+  ).toHaveAttribute("href", offers[1]?.url ?? "");
+  await expect(
+    current.getByRole("button", { name: "+ Wishlist", exact: true }),
+  ).toBeVisible();
+});
+
+for (const width of [840, 1024, 1440]) {
+  test(`Deals keeps inset billboard art clear of its actions at ${width}px in light mode`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.addInitScript(() => localStorage.setItem("theme-mode", "light"));
+    await page.route("**/api/art/424242/**", (route) =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="460" height="215"/>',
+      }),
+    );
+    const offers = deals.slice(2, 3).map((deal) => ({
+      ...deal,
+      storeId: "7",
+      steamAppId: null,
+      thumb: "/api/art/424242/header",
+      steamMatch: {
+        steamAppId: 424242,
+        price: 99.99,
+        matchedBy: "title" as const,
+        checkedAt: Date.now(),
+      },
+    }));
+    await mockDealResults(page, offers, {});
+    await page.goto("/deals");
+    const bill = page.locator(".deal-featured");
+    const art = bill.locator(".game-art");
+    const wishlist = bill.getByRole("button", {
+      name: "+ Wishlist",
+      exact: true,
+    });
+    await expect(page.locator("html")).toHaveClass(/\blight\b/);
+    await expect(art).toHaveCSS("background-image", "none");
+    await expect(wishlist).toHaveCSS("color", "rgb(242, 244, 235)");
+    await expect(wishlist).toHaveCSS("background-color", "rgb(32, 36, 28)");
+    if (width === 840) {
+      await expect(art).toHaveCSS("opacity", "0.3");
+      await expect(page.locator(".price-radar")).toBeHidden();
+    } else {
+      const artBounds = await art.boundingBox();
+      const actionsBounds = await bill.locator(".deal-actions").boundingBox();
+      if (!artBounds || !actionsBounds)
+        throw new Error("Billboard layout missing");
+      expect(artBounds.width).toBeLessThanOrEqual(200);
+      expect(
+        artBounds.x - actionsBounds.x - actionsBounds.width,
+      ).toBeGreaterThanOrEqual(23);
+      const plot = await page.locator(".price-radar-plot").boundingBox();
+      expect(plot?.width).toBeGreaterThanOrEqual(200);
+      await expect(page.locator(".price-radar-sector")).toHaveCSS(
+        "font-size",
+        "11px",
+      );
+      await expect(page.locator(".price-radar-legend")).toHaveCSS(
+        "font-size",
+        "12px",
+      );
+    }
+  });
+}
+
+test("Deals expires direct Steam quotes while the page stays open", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.install();
+  await mockDealResults(page, deals.slice(2, 3), { 1002: 39.99 });
+  await page.goto("/deals");
+  const offer = page.getByTestId("deal-card");
+  await expect(offer.locator(".deal-saving")).toContainText("save $8.00");
+  await page.clock.fastForward(5 * 60_000 + 30_000);
+  await expect(offer.locator(".steam-line")).toContainText("checked 5 min ago");
+  await expect(offer.locator(".deal-saving, .deal-ribbon")).toHaveCount(0);
+  await expect(page.locator(".price-radar")).toHaveCount(0);
+});
 
 test("Deals ranks the first 60 offers before picking a display batch", async ({
   page,
@@ -1234,7 +1384,7 @@ test("Deals ranks the first 60 offers before picking a display batch", async ({
   await expect(loadMore).toHaveCount(0);
 });
 
-test("Deals shows store offers during a Steam request and can retry a missing baseline", async ({
+test("Deals keeps its revealed order during a slow Steam check and retries a failed request", async ({
   page,
 }) => {
   let release: () => void = () => undefined;
@@ -1242,31 +1392,52 @@ test("Deals shows store offers during a Steam request and can retry a missing ba
     release = resolve;
   });
   let checks = 0;
-  await mockDealResults(page, deals.slice(2, 3), () =>
-    ++checks === 1
-      ? initialSteam.then(() => ({}))
-      : Promise.resolve({ 1002: 39.99 }),
-  );
+  const offers = deals.slice(2, 4);
+  await mockDealResults(page, offers, async () => {
+    if (++checks === 1) {
+      await initialSteam;
+      throw new Error("Steam unavailable");
+    }
+    return { 1002: 39.99, 1003: 60 };
+  });
   await page.goto("/deals");
-  const card = page.getByTestId("deal-card");
+  const cards = page.getByTestId("deal-card");
+  const headings = cards.getByRole("heading");
+  const originalOrder = offers.map(({ title }) => title);
   try {
-    await expect(card.locator(".deal-price")).toHaveText("$31.99");
+    await expect(headings).toHaveText(originalOrder);
     await expect(
-      card.getByText("Checking Steam…", { exact: true }),
+      cards.first().getByText("Checking Steam…", { exact: true }),
     ).toBeVisible();
   } finally {
     release();
   }
-  await expect(card).toContainText("Steam price unavailable · Retry");
-  await expect(card.getByText("Checking Steam…")).toHaveCount(0);
-  await card.getByRole("button", { name: "Retry", exact: true }).click();
-  await expect(card.locator(".steam-line")).toContainText("save $8.00");
+  await expect(cards.first()).toContainText("Steam price unavailable · Retry");
+  // Only this deliberately failed Steam check belongs outside the global error assertion.
+  const expectedError =
+    /^(tRPC HTTP 500|Failed to load resource: the server responded with a status of 500)/;
+  const errors = browserErrors.get(page);
+  if (errors)
+    errors.splice(
+      0,
+      errors.length,
+      ...errors.filter((message) => !expectedError.test(message)),
+    );
+  await cards
+    .first()
+    .getByRole("button", { name: "Retry", exact: true })
+    .click();
+  await expect(cards.last().locator(".steam-line")).toContainText(
+    "save $27.01",
+  );
+  await expect(headings).toHaveText(originalOrder);
+  await expect(page.locator(".deal-featured, .deal-ribbon")).toHaveCount(0);
   await expect(
-    card.getByRole("button", { name: "Retry", exact: true }),
+    cards.getByRole("button", { name: "Retry", exact: true }),
   ).toHaveCount(0);
   await page.getByRole("button", { name: "Under $15", exact: true }).click();
-  await expect(page.getByTestId("deal-card")).toHaveCount(0);
-  await expect(page.locator(".page-stat")).toHaveText("");
+  await expect(cards).toHaveCount(0);
+  await expect(page.locator(".price-radar")).toHaveCount(0);
 });
 
 for (const width of [390, 840, 1024]) {
@@ -1357,46 +1528,24 @@ for (const width of [768, 840, 1024, 1440]) {
       title: index === 0 ? "SULFUR" : "Featured saving",
       cheapestPrice: index === 0 ? 28.78 : 25.54,
       normalPrice: 49.98,
-      storeId: index === 0 ? "1" : "3",
+      storeId: "3",
     }));
     await mockDealResults(page, offers, { 1001: 28.78, 1002: 31.49 });
     await page.goto("/deals");
-    const card = page.locator(".deal-grid-pair > .deal-card:only-child");
+    const card = page.locator(".deal-grid > .deal-card:only-child");
     await expect(card.getByRole("heading")).toHaveText("SULFUR");
-    await expect(card.locator(".deal-best-note")).toHaveText(
-      "Steam has the best price",
-    );
+    await expect(card.getByText("Same price", { exact: true })).toBeVisible();
     await expect(
-      card.getByRole("button", { name: "+ Wishlist", exact: true }),
+      card.getByRole("button", { name: "Track", exact: true }),
     ).toBeHidden();
-    const bounds = await card.evaluate((element) => {
-      const buy = element.querySelector(".deal-buy")?.getBoundingClientRect();
-      const track = element
-        .querySelector(".track-toggle-button")
-        ?.getBoundingClientRect();
-      return {
-        height: element.getBoundingClientRect().height,
-        width: element.getBoundingClientRect().width,
-        gridWidth: element.parentElement?.getBoundingClientRect().width,
-        ledgerWidth: element
-          .querySelector(".deal-ledger")
-          ?.getBoundingClientRect().width,
-        buyCenter: buy ? buy.top + buy.height / 2 : undefined,
-        trackCenter: track ? track.top + track.height / 2 : undefined,
-        buyRight: buy?.right,
-        trackLeft: track?.left,
-      };
-    });
-    // The was-price sits under the price ledger (round 7), adding one line.
-    expect(bounds.height).toBeLessThanOrEqual(180);
-    expect(bounds.width).toBe(bounds.gridWidth);
-    expect(bounds.ledgerWidth).toBeLessThanOrEqual(300);
-    expect(bounds.buyCenter).toBe(bounds.trackCenter);
-    expect(bounds.buyRight).toBeLessThan(bounds.trackLeft ?? 0);
-    await card.getByRole("button", { name: "Track ▾" }).click();
     await expect(
       card.getByRole("button", { name: "+ Wishlist", exact: true }),
     ).toBeVisible();
+    const bounds = await card.boundingBox();
+    expect(bounds?.width).toBe(
+      (await page.locator(".deal-grid").boundingBox())?.width,
+    );
+    expect(bounds?.height).toBeLessThanOrEqual(220);
   });
 }
 
@@ -1418,7 +1567,7 @@ test("a featured deal without real artwork keeps its price and Steam saving", as
   await expect(featured.locator(".deal-art")).toBeHidden();
   await expect(featured.getByRole("heading")).toHaveText("Featured Game 2");
   await expect(featured.locator(".deal-price")).toHaveText("$31.99");
-  await expect(featured.locator(".steam-line")).toHaveText(
+  await expect(featured.locator(".steam-line")).toContainText(
     "Steam $39.99 · save $8.00 (−20%)",
   );
   const bounds = await featured.boundingBox();
@@ -1455,7 +1604,7 @@ for (const scenario of ["epic", "steam", "cached-zero", "unknown"] as const) {
     await page.goto("/deals");
     const card = page.getByTestId("deal-card");
     await expect(card.locator(".deal-price")).toHaveText("Free");
-    await card.getByRole("button", { name: "Track ▾" }).click();
+    await card.getByRole("button", { name: "Track", exact: true }).click();
     await card.getByRole("button", { name: "+ Wishlist", exact: true }).click();
     const followUp = card.locator(".track-actions");
     await expect(followUp.getByText("On your wishlist")).toBeVisible();
@@ -3102,7 +3251,7 @@ for (const signedIn of [false, true]) {
 test.describe("phone layout", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("edition rows wrap linked titles and keep prices beside them", async ({
+  test("phone Deals rows use two-line titles and compact comparison ledgers", async ({
     page,
   }) => {
     const offers = deals.slice(1, 3).map((deal, index) => ({
@@ -3139,12 +3288,12 @@ test.describe("phone layout", () => {
           ?.getBoundingClientRect();
         return {
           titleHeight: title?.getBoundingClientRect().height,
-          titleIsUnclipped: title && title.scrollHeight <= title.clientHeight,
           titleLinkDisplay: titleLink
             ? getComputedStyle(titleLink).display
             : null,
-          headingRight: heading?.right,
-          priceLeft: price?.left,
+          headingBottom: heading?.bottom,
+          priceTop: price?.top,
+          rowHeight: element.getBoundingClientRect().height,
           artWidth: art?.width,
           actionsHeight: element
             .querySelector(".deal-buy")
@@ -3153,12 +3302,12 @@ test.describe("phone layout", () => {
       }),
     );
     for (const row of bounds) {
-      expect(row.titleIsUnclipped).toBe(true);
-      expect(row.headingRight).toBeLessThan(row.priceLeft ?? 0);
+      expect(row.headingBottom ?? Infinity).toBeLessThan(row.priceTop ?? 0);
+      expect(row.rowHeight).toBeLessThanOrEqual(170);
       expect(row.artWidth).toBe(96);
       expect(row.actionsHeight).toBeGreaterThanOrEqual(44);
     }
-    expect(bounds[0]?.titleHeight).toBeGreaterThan(44);
+    expect(bounds[0]?.titleHeight).toBe(38);
     expect(bounds[0]?.titleLinkDisplay).toBe("inline");
   });
 
@@ -3167,8 +3316,8 @@ test.describe("phone layout", () => {
   }) => {
     await page.goto("/deals");
     const card = page.getByTestId("deal-card").first();
-    await expect(card.locator(".price-link-cue")).toHaveText(
-      /at Epic Games Store ↗/,
+    await expect(card.locator(".deal-row-price")).toHaveText(
+      "$31.99 Epic Games Store",
     );
     await expect(
       card.getByRole("button", { name: "+ Wishlist", exact: true }),
@@ -3212,7 +3361,8 @@ test("saved offers during a store outage are labelled and never promise savings"
   ).toBeVisible();
   // Saved offers stay compact and never claim a live Steam comparison.
   await expect(card).toHaveClass("deal-row");
-  await expect(card.locator(".steam-line")).toHaveCount(0);
+  await expect(card.locator(".steam-line")).toHaveText("· Saved price");
+  await expect(page.locator(".price-radar")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Load more deals" }),
   ).toHaveCount(0);
