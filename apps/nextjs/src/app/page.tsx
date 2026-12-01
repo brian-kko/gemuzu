@@ -378,10 +378,14 @@ function HomeSummary() {
   const hasOwned = items.some((item) => item.isOwned);
   const prices = useWishlistPrices(hasOwned || isLoading ? [] : items);
   if (hasOwned) return <BacklogSummary />;
+  // Prompt for a target only when one can be set: a priced wishlist game
+  // without one, or no wishlist yet. Riot games can't take a target.
   const suggestTarget =
     !prices.pending &&
     !prices.alerts.length &&
-    !prices.rows.some(({ item }) => item.targetPrice !== undefined);
+    (prices.rows.length
+      ? !prices.rows.some(({ item }) => item.targetPrice !== undefined)
+      : !items.some((item) => !item.isOwned));
   return (
     <section aria-label="At a glance">
       <dl className="metrics-rail">

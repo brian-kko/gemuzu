@@ -218,9 +218,8 @@
     border-top: 1px solid var(--border);
   }
 
-  .deal-row .deal-content,
-  .deal-row .deal-ledger,
-  .deal-row .steam-line {
+  /* Outranks the shared `.deal-ledger .steam-line` flex rule in styles.css. */
+  .deal-results .deal-row :is(.deal-content, .deal-ledger, .steam-line) {
     display: contents;
   }
 
@@ -742,6 +741,34 @@
         min-width: 44px;
         content: "";
       }
+    }
+  }
+
+  /* 768–1023: the ledger keeps one 72px row and grid cards one-line actions. */
+  @media (768px <= width < 1024px) {
+    .deal-results .deal-row {
+      padding-block: 4px;
+    }
+
+    .deal-results .deal-row .deal-title {
+      display: -webkit-box;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-height: 17px;
+    }
+
+    .deal-results .deal-row .deal-heading > .deal-store {
+      font-size: 12px;
+      line-height: 16px;
+    }
+
+    .deal-grid > .deal-card:not(.deal-featured) .deal-buy-full {
+      display: none;
+    }
+
+    .deal-grid > .deal-card:not(.deal-featured) .deal-buy-short {
+      display: inline;
     }
   }
 }
