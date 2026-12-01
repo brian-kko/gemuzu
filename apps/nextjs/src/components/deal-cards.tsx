@@ -3,15 +3,17 @@
 import { useState } from "react";
 import Link from "next/link";
 
-import type { RouterOutputs } from "@acme/api";
 import { cn } from "@acme/ui";
-import {
-  compareToSteam,
-  purchaseStoreFromDeal,
-  toCents,
-} from "@acme/validators";
+import { purchaseStoreFromDeal, toCents } from "@acme/validators";
 
+import type { Deal, DealComparison } from "./deal-comparison";
 import { useAddGame } from "./add-game";
+import {
+  checkedAgo,
+  hasSteamComparison,
+  isSavedDeal,
+  offerUrl,
+} from "./deal-comparison";
 import {
   GameArt,
   libraryHero,
@@ -21,14 +23,23 @@ import {
 } from "./game-ui";
 import { lastChecked } from "./price-ui";
 
-type Deal = RouterOutputs["backlog"]["searchDeals"]["offers"][number] & {
-  lastCheckedAt?: string | number;
-};
-export interface DealGroup {
+interface DealGroup {
+  key: string;
   deal: Deal;
   /** Distinct other stores selling the same game among loaded offers. */
   otherStores: number;
 }
+
+export interface ComparedDeal extends DealGroup {
+  comparison: DealComparison;
+}
+
+type DealSlot = "featured" | "card" | "row" | "steam";
+export interface DealPlacement {
+  key: string;
+  slot: DealSlot;
+}
+type VisibleDeal = ComparedDeal & Pick<DealPlacement, "slot">;
 
 /** "Borderlands 3 Super Deluxe (EPIC)" and "…Deluxe™" name the same game. */
 const normalTitle = (title: string) =>
@@ -56,395 +67,274 @@ export function groupDeals(deals: Deal[]): DealGroup[] {
       groups.set(key, { deal, stores: new Set([deal.storeId ?? deal.id]) });
     else {
       group.stores.add(deal.storeId ?? deal.id);
-      const saved = isSaved(deal);
-      const previousSaved = isSaved(group.deal);
+      const saved = isSavedDeal(deal);
+      const previousSaved = isSavedDeal(group.deal);
       if (
         saved === previousSaved
-          ? deal.cheapestPrice < group.deal.cheapestPrice
+          ? toCents(deal.cheapestPrice) < toCents(group.deal.cheapestPrice)
           : !saved
       )
         group.deal = deal;
     }
   }
-  return [...groups.values()].map(({ deal, stores }) => ({
+  return [...groups].map(([key, { deal, stores }]) => ({
+    key,
     deal,
     otherStores: stores.size - 1,
   }));
 }
 
-const isSaved = (deal: Deal) =>
-  deal.source === "catalog" || deal.lastCheckedAt !== undefined;
+export function rankDeals(groups: ComparedDeal[]) {
+  const rank = ({ deal, comparison }: ComparedDeal) =>
+    hasSteamComparison(comparison)
+      ? 0
+      : comparison.kind === "steam-offer"
+        ? 3
+        : deal.steamAppId || deal.steamMatch
+          ? 1
+          : 2;
+  const gap = ({ comparison }: ComparedDeal) =>
+    comparison.kind === "cheaper"
+      ? comparison.savingCents
+      : comparison.kind === "steam-cheaper"
+        ? -comparison.extraCents
+        : 0;
+  return [...groups].sort((a, b) => rank(a) - rank(b) || gap(b) - gap(a));
+}
 
-/** Store art, unless it's CheapShark's generic "no box art" placeholder. */
+/** Capture card slots along with order, before late prices arrive. */
+export function placeDeals(
+  groups: ComparedDeal[],
+  bestDeals: boolean,
+  previous: DealPlacement[] = [],
+): DealPlacement[] {
+  const highlight = bestDeals && previous.length === 0;
+  let featured = false;
+  let cards = 0;
+  const next = groups.map<DealPlacement>(({ key, comparison }) => {
+    if (comparison.kind === "steam-offer") return { key, slot: "steam" };
+    if (highlight && !featured && comparison.kind === "cheaper") {
+      featured = true;
+      return { key, slot: "featured" };
+    }
+    if (highlight && cards < 3 && hasSteamComparison(comparison)) {
+      cards++;
+      return { key, slot: "card" };
+    }
+    return { key, slot: "row" };
+  });
+  return [...previous, ...next];
+}
+
+export function biggestSaving(groups: ComparedDeal[]) {
+  let leader: { key: string; cents: number } | undefined;
+  for (const { key, comparison } of groups) {
+    if (
+      comparison.kind === "cheaper" &&
+      comparison.savingCents > (leader?.cents ?? 0)
+    )
+      leader = { key, cents: comparison.savingCents };
+  }
+  return leader?.key;
+}
+
 const storeArt = (deal: Deal) =>
   deal.thumb.includes("/default_box_art") ? undefined : deal.thumb;
 
-const offerUrl = (deal: Deal) =>
-  deal.url ??
-  `https://www.cheapshark.com/redirect?dealID=${encodeURIComponent(deal.id)}`;
-
-function PriceLine({ deal }: { deal: Deal }) {
-  return (
-    <p className="price-line">
-      <strong className="deal-price">{price(deal.cheapestPrice)}</strong>
-    </p>
-  );
-}
-
-function OfferDetails({ deal }: { deal: Deal }) {
-  return (
-    <p className="deal-price-meta">
-      {!isSaved(deal) && deal.normalPrice > deal.cheapestPrice && (
-        <s>
-          <span className="sr-only">was </span>
-          {price(deal.normalPrice)}
-        </s>
-      )}
-      {!isSaved(deal) && deal.savingsPercent >= 1 && (
-        <span className="discount-label">
-          −{Math.round(deal.savingsPercent)}%
-        </span>
-      )}
-      {deal.source === "catalog" && (
-        <span className="saved-price">Saved price</span>
-      )}
-    </p>
-  );
-}
-
-function StoreLine({
-  group,
-  comparison,
-}: {
-  group: DealGroup;
-  comparison?: React.ReactNode;
-}) {
-  const { deal, otherStores } = group;
-  return (
-    <p className={cn("deal-store", comparison && "whitespace-normal")}>
-      {storeName(deal.storeId)}
-      {deal.steamRedeemable && deal.storeId !== "1" ? " · Steam key" : ""}
-      {otherStores > 0 && deal.steamAppId ? (
-        <>
-          {" · "}
-          <Link className="text-link" href={`/game/${deal.steamAppId}`}>
-            +{otherStores} {otherStores === 1 ? "store" : "stores"}
-          </Link>
-        </>
-      ) : null}
-      {comparison && <> · {comparison}</>}
-      {deal.lastCheckedAt !== undefined && (
-        <> · {lastChecked(deal.lastCheckedAt)}</>
-      )}
-    </p>
-  );
-}
-
-function Title({
-  deal,
-  level,
-  compact,
-}: {
-  deal: Deal;
-  level: "h2" | "h3";
-  compact?: boolean;
-}) {
-  const Heading = level;
-  return (
-    <Heading
-      className={cn(
-        "deal-title",
-        compact && "max-sm:line-clamp-none max-sm:wrap-anywhere",
-      )}
-    >
-      {deal.steamAppId ? (
-        <Link href={`/game/${deal.steamAppId}`}>{deal.title}</Link>
-      ) : (
-        deal.title
-      )}
-    </Heading>
-  );
-}
-
-/** Compact rows and phone cards disclose wishlist/own actions together. */
-function TrackToggle({
-  children,
-  compact,
-}: {
-  children: React.ReactNode;
-  compact: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="track-toggle" data-open={open || undefined}>
-      <button
-        type="button"
-        className={cn(
-          "track-toggle-button",
-          compact
-            ? "action secondary deal-find min-w-28 justify-center"
-            : "quiet-button",
-        )}
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-      >
-        Track {open ? "▴" : "▾"}
-      </button>
-      <div className="track-toggle-body">{children}</div>
-    </div>
-  );
-}
-
-/** Steam's own price minus this offer, in cents (positive = offer is cheaper). */
-/**
- * Steam's price for this offer: the game's live Steam price, or, for an
- * edition matched to its own Steam package, that package's price.
- */
-export const steamBaseline = (
-  deal: Deal,
-  steamPrices: Record<number, number> | undefined,
-) =>
-  deal.steamAppId != null
-    ? steamPrices?.[deal.steamAppId]
-    : deal.steamMatch?.price;
-
-export function steamGap(deal: Deal, steam?: number) {
-  if (isSaved(deal) || (!deal.steamAppId && !deal.steamMatch) || steam == null)
-    return null;
-  if (deal.storeId === "1") return 0;
-  const comparison = compareToSteam(deal.cheapestPrice, steam);
-  if (!comparison) return null;
-  return comparison.kind === "cheaper"
-    ? comparison.savingCents
-    : comparison.kind === "same"
-      ? 0
-      : -comparison.extraCents;
-}
-
-export function rankDeals(
-  groups: DealGroup[],
-  steamPrices: Record<number, number>,
-) {
-  const gap = (group: DealGroup) =>
-    steamGap(group.deal, steamBaseline(group.deal, steamPrices));
-  const rank = (group: DealGroup, value: number | null) =>
-    value != null ? 0 : group.deal.steamAppId ? 1 : 2;
-  return [...groups].sort((a, b) => {
-    const left = gap(a);
-    const right = gap(b);
-    return rank(a, left) - rank(b, right) || (right ?? 0) - (left ?? 0);
-  });
-}
+const offerAnchor = (deal: Deal) => `offer-${encodeURIComponent(deal.id)}`;
 
 interface SteamRequest {
   checking: boolean;
   retry?: () => void;
 }
 
-function SteamUnavailable({ request }: { request?: SteamRequest }) {
-  if (request?.checking) return <span>Checking Steam…</span>;
-  return (
-    <span>
-      Steam price unavailable
-      {request?.retry && (
-        <>
-          {" "}
-          ·{" "}
-          <button
-            type="button"
-            className="text-link pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-            onClick={request.retry}
-          >
+function SteamQuoteLine({
+  deal,
+  comparison,
+  request,
+  now,
+}: {
+  deal: Deal;
+  comparison: DealComparison;
+  request?: SteamRequest;
+  now: number;
+}) {
+  if (comparison.kind === "steam-offer") return null;
+  if (isSavedDeal(deal))
+    return (
+      <span className="saved-price">
+        {deal.lastCheckedAt !== undefined
+          ? lastChecked(deal.lastCheckedAt)
+          : "Saved price"}
+      </span>
+    );
+  if (comparison.kind === "none") {
+    if (request?.checking) return <span>Checking Steam…</span>;
+    if (request?.retry)
+      return (
+        <span className="deal-steam-error">
+          Steam price unavailable{" · "}
+          <button type="button" className="text-link" onClick={request.retry}>
             Retry
           </button>
-        </>
+        </span>
+      );
+    return <span>No Steam match</span>;
+  }
+  return (
+    <>
+      <span className="deal-steam-amount">
+        <span className="ledger-label">
+          {comparison.edition ? "Steam edition" : "Steam"}
+        </span>{" "}
+        <span className="ledger-value">
+          {price(comparison.steamCents / 100)}
+        </span>
+      </span>
+      {comparison.kind === "stale" && (
+        <span className="deal-steam-age">
+          <span className="deal-steam-separator"> · </span>
+          {checkedAgo(comparison.checkedAt, now)}
+        </span>
       )}
-    </span>
+    </>
   );
 }
 
-/** "Steam $X · save $Y", or that Steam matches or beats this offer. */
-function SteamLine({
-  deal,
-  steam,
-  request,
-  featured = false,
+function SteamResult({
+  comparison,
+  featured,
 }: {
-  deal: Deal;
-  steam?: number;
-  request?: SteamRequest;
-  featured?: boolean;
+  comparison: DealComparison;
+  featured: boolean;
 }) {
-  const reason = (text: React.ReactNode) => (
-    <p className="steam-line steam-line-muted">{text}</p>
-  );
-  // A saved offer cannot support a saving against today's Steam price.
-  if (isSaved(deal)) return reason("Steam: compare once prices are live");
-  if (!deal.steamAppId && !deal.steamMatch)
-    return reason("Steam comparison unavailable for this edition");
-  const gap = steamGap(deal, steam);
-  if (gap == null || steam == null)
-    return reason(<SteamUnavailable request={request} />);
-  return (
-    <p className="steam-line">
-      {/* A title-matched edition compares with that edition's Steam package. */}
-      <span className="ledger-label">
-        {deal.steamAppId ? "Steam" : "Steam edition"}
-      </span>{" "}
-      <span className="ledger-value">
-        {price(deal.storeId === "1" ? deal.cheapestPrice : steam)}
-      </span>{" "}
-      <span className="deal-comparison-dot" aria-hidden="true">
-        ·
-      </span>{" "}
-      {gap > 0 ? (
-        <>
-          <strong className="deal-comparison">save {price(gap / 100)}</strong>{" "}
-          {featured && toCents(steam) > 0 && (
-            <span className="deal-steam-discount">
-              (−{Math.round((gap / toCents(steam)) * 100)}%)
-            </span>
-          )}
-        </>
-      ) : (
-        <span className="deal-comparison">
-          {gap === 0 ? "same price" : "cheaper on Steam"}
-        </span>
-      )}
-    </p>
-  );
+  if (comparison.kind === "cheaper")
+    return (
+      <strong className="deal-saving">
+        save {price(comparison.savingCents / 100)}
+        {featured && (
+          <span className="deal-steam-discount">
+            {" "}
+            (−
+            {Math.round((comparison.savingCents / comparison.steamCents) * 100)}
+            %)
+          </span>
+        )}
+      </strong>
+    );
+  if (comparison.kind === "steam-cheaper") return <span>Steam is cheaper</span>;
+  if (comparison.kind === "same") return <span>Same price</span>;
+  return null;
 }
 
 export function DealCards({
   groups,
-  steamPrices,
   steamRequests,
   steamOnlyAction,
-  bestDeals = false,
+  biggest,
+  now,
 }: {
-  groups: DealGroup[];
-  /** Steam's current price by AppID, for the comparison line. */
-  steamPrices: Record<number, number>;
+  groups: VisibleDeal[];
   steamRequests: ReadonlyMap<number, SteamRequest>;
   steamOnlyAction?: { count: number; onClick: () => void };
-  bestDeals?: boolean;
+  biggest?: string;
+  now: number;
 }) {
-  const baseline = (group: DealGroup) => steamBaseline(group.deal, steamPrices);
-  const gap = (group: DealGroup) => steamGap(group.deal, baseline(group));
-  const request = (group: DealGroup) =>
-    steamRequests.get(group.deal.steamAppId ?? 0);
-  // Compare grouped offers, so a cheaper unmatched edition cannot inherit a win.
-  const featured = groups.reduce<DealGroup | undefined>(
-    (best, group) =>
-      (gap(group) ?? 0) > (best ? (gap(best) ?? 0) : 0) ? group : best,
-    undefined,
+  const featured = groups.find(({ slot }) => slot === "featured");
+  const cards = groups.filter(({ slot }) => slot === "card");
+  const rows = groups.filter(({ slot }) => slot === "row");
+  const steam = groups.filter(({ slot }) => slot === "steam");
+  const compared = groups.filter(({ comparison }) =>
+    hasSteamComparison(comparison),
   );
-  const remaining = groups.filter((group) => group !== featured);
-  const matched = bestDeals
-    ? remaining.filter((group) => gap(group) != null)
-    : remaining;
-  const unmatched = bestDeals
-    ? remaining.filter((group) => gap(group) == null)
-    : [];
-  const compared = matched.length + Number(Boolean(featured));
-  const checking = groups.some((group) => request(group)?.checking);
+  const render = (group: VisibleDeal) => (
+    <DealOffer
+      key={group.key}
+      group={group}
+      now={now}
+      biggest={group.key === biggest}
+      request={steamRequests.get(group.deal.steamAppId ?? 0)}
+    />
+  );
   return (
     <div className="deal-results">
-      {featured && (
-        <DealCard
-          key={featured.deal.id}
-          group={featured}
-          steam={baseline(featured)}
-          featured
-        />
+      {featured && render(featured)}
+      {cards.length > 0 && <div className="deal-grid">{cards.map(render)}</div>}
+      {rows.length > 0 && (
+        <div className="deal-edition-list">{rows.map(render)}</div>
       )}
-      {matched.length > 0 && (
-        <div
-          className={cn("deal-grid", matched.length <= 2 && "deal-grid-pair")}
-        >
-          {matched.map((group) => (
-            <DealCard
-              key={group.deal.id}
-              group={group}
-              steam={baseline(group)}
-              request={request(group)}
-            />
-          ))}
-        </div>
+      {steam.length > 0 && (
+        <section aria-labelledby="deals-steam-sales">
+          <h3 className="deal-divider" id="deals-steam-sales">
+            {steam.some(({ comparison }) => comparison.kind === "steam-offer")
+              ? "On sale at Steam"
+              : "Steam offers"}
+          </h3>
+          <div className="deal-edition-list">{steam.map(render)}</div>
+        </section>
       )}
-      {unmatched.length > 0 && (
-        <div className="deal-editions">
-          {steamOnlyAction && !checking && compared < 3 && (
-            <p className="glance-note px-3 py-2">
-              {compared === 0 ? "None" : `Only ${compared}`} of these{" "}
-              {groups.length} {compared === 1 ? "has" : "have"} a Steam price to
-              compare.{" "}
-              <button
-                type="button"
-                className="text-link pointer-coarse:min-h-11"
-                onClick={steamOnlyAction.onClick}
-              >
-                Show deals that activate on Steam ({steamOnlyAction.count}) →
-              </button>
-            </p>
-          )}
-          <p className="deal-divider">
-            {checking
-              ? "Store offers"
-              : compared > 0
-                ? "Other editions: no live Steam price to compare"
-                : "No live Steam price to compare for these editions"}
+      {steamOnlyAction &&
+        groups.length > 3 &&
+        compared.length < 3 &&
+        rows.some(({ comparison }) => comparison.kind === "none") && (
+          <p className="glance-note px-3 py-2">
+            <button
+              type="button"
+              className="text-link pointer-coarse:min-h-11"
+              onClick={steamOnlyAction.onClick}
+            >
+              Show deals that activate on Steam ({steamOnlyAction.count}) →
+            </button>
           </p>
-          <div className="deal-edition-list">
-            {unmatched.map((group) => (
-              <DealRow
-                key={group.deal.id}
-                group={group}
-                request={request(group)}
-              />
-            ))}
-          </div>
-        </div>
-      )}
+        )}
     </div>
   );
 }
 
-function DealCard({
+function DealOffer({
   group,
-  steam,
   request,
-  featured = false,
+  now,
+  biggest,
 }: {
-  group: DealGroup;
-  steam?: number;
+  group: VisibleDeal;
   request?: SteamRequest;
-  featured?: boolean;
+  now: number;
+  biggest: boolean;
 }) {
-  const { deal } = group;
+  const { deal, comparison, slot, otherStores } = group;
+  const featured = slot === "featured";
+  const card = featured || slot === "card";
+  const saved = isSavedDeal(deal);
   const [noArt, setNoArt] = useState(false);
-  // Art much narrower than the billboard sits at its own size, not stretched.
-  const [inset, setInset] = useState(false);
-  const gap = steamGap(deal, steam);
+  const [inset, setInset] = useState(!deal.steamAppId);
+  const store = storeName(deal.storeId);
+  const Heading = featured ? "h2" : "h3";
+  const normalCents = toCents(deal.normalPrice);
+  const showWas =
+    !saved &&
+    normalCents > toCents(deal.cheapestPrice) &&
+    (!("steamCents" in comparison) ||
+      Math.abs(normalCents - comparison.steamCents) > 1);
+  const result = hasSteamComparison(comparison);
+
   return (
     <article
-      // Same anchor as an edition row, so the radar can link either.
-      id={`offer-${encodeURIComponent(deal.id)}`}
+      id={offerAnchor(deal)}
       className={cn(
-        "game-card deal-card",
+        card ? "game-card deal-card" : "deal-row",
         featured && "deal-featured",
         featured && noArt && "no-art",
         featured && inset && "art-inset",
       )}
       data-testid="deal-card"
+      tabIndex={-1}
     >
-      <div className="deal-art">
+      <div className={cn("deal-art", !card && "deal-row-art")}>
         <GameArt
+          key={deal.id}
           appId={deal.steamAppId}
           title={deal.title}
-          // The billboard wants the wide hero. Other Steam games use sharp
-          // Steam card art (store thumbnails can be 120px); editions without
-          // a Steam game keep the store's banner.
           src={
             deal.steamAppId
               ? featured
@@ -457,190 +347,176 @@ function DealCard({
           onArtLoad={
             featured
               ? (image) => {
-                  const card = image.closest(".deal-featured");
-                  if (card)
-                    setInset(image.naturalWidth < card.clientWidth * 0.8);
+                  setNoArt(false);
+                  // Crop a wide hero full-bleed. Keep small headers at their own scale.
+                  setInset(!deal.steamAppId || image.naturalWidth < 800);
                 }
               : undefined
           }
         />
       </div>
       <div className="deal-content">
-        <div className="deal-heading min-w-0">
-          {featured && (
+        <div className={cn("deal-heading", !card && "deal-row-heading")}>
+          {featured && biggest && (
             <p className="deal-featured-eyebrow">Biggest saving vs Steam</p>
           )}
-          {gap != null && gap > 0 && (
-            <span className="deal-ribbon">Beats Steam −{price(gap / 100)}</span>
+          {slot === "card" && comparison.kind === "cheaper" && (
+            <span className="deal-ribbon">Beats Steam</span>
           )}
-          <Title deal={deal} level={featured ? "h2" : "h3"} />
-          <StoreLine group={group} />
+          <Heading className="deal-title">
+            {deal.steamAppId ? (
+              <Link href={`/game/${deal.steamAppId}`}>{deal.title}</Link>
+            ) : (
+              deal.title
+            )}
+          </Heading>
+          <p className="deal-store">
+            {store}
+            {deal.steamRedeemable && deal.storeId !== "1" ? " · Steam key" : ""}
+            {otherStores > 0 && deal.steamAppId
+              ? ` · +${otherStores} ${otherStores === 1 ? "store" : "stores"}`
+              : ""}
+          </p>
         </div>
         <div className="deal-ledger">
-          <a
-            className="price-link"
-            href={offerUrl(deal)}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={`${isSaved(deal) ? "Saved price " : ""}${price(deal.cheapestPrice)} at ${storeName(deal.storeId)} (opens store)`}
-          >
-            <span className="ledger-label" aria-hidden="true">
-              {isSaved(deal)
-                ? "Saved"
-                : deal.cheapestPrice === 0
-                  ? "Free"
-                  : (gap != null && gap < 0) ||
-                      (gap == null && deal.storeId !== "1")
-                    ? "Offer"
-                    : "Best"}{" "}
-              · {storeName(deal.storeId)}
+          <div className="deal-row-price">
+            <a
+              className="price-link"
+              href={offerUrl(deal)}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`${saved ? "Saved price " : ""}${price(deal.cheapestPrice)} at ${store} (opens store)`}
+            >
+              <strong className="deal-price">
+                {price(deal.cheapestPrice)}
+              </strong>
+              <span className="deal-price-store" aria-hidden="true">
+                {" "}
+                {store}
+              </span>
+            </a>
+            {card && !featured && (
+              <p className="deal-price-meta">
+                {showWas && (
+                  <s>
+                    <span className="sr-only">was </span>
+                    {price(deal.normalPrice)}
+                  </s>
+                )}
+                {!saved && deal.savingsPercent >= 1 && (
+                  <span className="discount-label">
+                    −{Math.round(deal.savingsPercent)}%
+                  </span>
+                )}
+              </p>
+            )}
+          </div>
+          <div className="steam-line">
+            <span
+              className="deal-steam-quote"
+              data-stale={comparison.kind === "stale" || undefined}
+            >
+              {comparison.kind !== "steam-offer" && (
+                <span className="deal-phone-separator" aria-hidden="true">
+                  {" "}
+                  ·{" "}
+                </span>
+              )}
+              <SteamQuoteLine
+                deal={deal}
+                comparison={comparison}
+                request={request}
+                now={now}
+              />
             </span>
-            <PriceLine deal={deal} />
-            <span className="price-link-cue" aria-hidden="true">
-              {isSaved(deal)
-                ? "Check saved price"
-                : `at ${storeName(deal.storeId)}`}{" "}
-              <span aria-hidden="true">↗</span>
+            <span className="deal-steam-result">
+              {result && (
+                <span className="deal-comparison-dot" aria-hidden="true">
+                  {" "}
+                  ·{" "}
+                </span>
+              )}
+              <SteamResult comparison={comparison} featured={featured} />
             </span>
-          </a>
-          {deal.storeId === "1" && !isSaved(deal) ? (
-            <p className="deal-best-note">Steam has the best price</p>
-          ) : (
-            <SteamLine
-              deal={deal}
-              steam={steam}
-              request={request}
-              featured={featured}
-            />
-          )}
+          </div>
         </div>
-        <OfferDetails deal={deal} />
-        <DealActions group={group} gap={gap} featured={featured} />
+        <DealActions group={group} />
       </div>
     </article>
   );
 }
 
-function DealActions({
-  group,
-  gap = null,
-  featured = false,
-  compact = false,
-}: {
-  group: DealGroup;
-  gap?: number | null;
-  featured?: boolean;
-  compact?: boolean;
-}) {
-  const { deal } = group;
-  const saved = isSaved(deal);
+function DealActions({ group }: { group: VisibleDeal }) {
+  const { deal, comparison, slot } = group;
+  const { winner } = comparison;
+  const saved = isSavedDeal(deal);
   const openAddGame = useAddGame();
+  const [open, setOpen] = useState(false);
+  const appId = deal.steamAppId ?? deal.steamMatch?.steamAppId;
+  const store = storeName(winner.storeId);
+  const action = saved
+    ? "Check price"
+    : winner.cents === 0
+      ? "Get it free"
+      : "Buy";
   return (
     <div className="deal-actions">
-      {gap != null && gap < 0 && deal.steamAppId ? (
-        <a
-          className="action secondary deal-buy"
-          href={`https://store.steampowered.com/app/${deal.steamAppId}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="Buy at Steam (opens store)"
-        >
-          {compact ? "Buy" : "Buy at Steam"}
-          <span aria-hidden="true">↗</span>
-        </a>
-      ) : (
-        <a
-          className={cn("action deal-buy", !featured && "secondary")}
-          href={offerUrl(deal)}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={`${saved ? "Check price" : deal.cheapestPrice === 0 ? "Get it free" : "Buy"} at ${storeName(deal.storeId)} (opens store)`}
-        >
-          {compact
-            ? saved
-              ? "Check price"
-              : deal.cheapestPrice === 0
-                ? "Get free"
-                : "Buy"
-            : `${saved ? "Check price at" : deal.cheapestPrice === 0 ? "Get it free at" : "Buy at"} ${storeName(deal.storeId)}`}
-          <span aria-hidden="true">↗</span>
-        </a>
-      )}
-      {deal.steamAppId ? (
-        <TrackToggle compact={compact}>
-          <TrackActions
-            steamAppId={deal.steamAppId}
-            title={deal.title}
-            price={deal.cheapestPrice}
-            store={purchaseStoreFromDeal(deal.storeId)}
-            saved={saved}
-            offer={{
-              store: storeName(deal.storeId),
-              url: offerUrl(deal),
-              source: saved ? "catalog" : (deal.source ?? "cheapshark"),
-            }}
-          />
-        </TrackToggle>
+      <a
+        className={cn("action deal-buy", slot !== "featured" && "secondary")}
+        href={winner.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={`${action} at ${store} (opens store)`}
+      >
+        <span className="deal-buy-short">{action}</span>
+        <span className="deal-buy-full">
+          {action} at {store}
+        </span>
+        <span aria-hidden="true">↗</span>
+      </a>
+      {appId ? (
+        <div className="track-toggle" data-open={open || undefined}>
+          <button
+            type="button"
+            className="action secondary track-toggle-button"
+            aria-label="Track"
+            aria-expanded={open}
+            onClick={() => setOpen((value) => !value)}
+          >
+            <span className="deal-track-label">Track</span>
+            <span aria-hidden="true">{open ? "▴" : "▾"}</span>
+          </button>
+          <div className="track-toggle-body">
+            <TrackActions
+              steamAppId={appId}
+              title={deal.title}
+              price={winner.cents / 100}
+              store={purchaseStoreFromDeal(winner.storeId)}
+              saved={saved}
+              offer={{
+                store,
+                url: winner.url,
+                source: saved
+                  ? "catalog"
+                  : comparison.kind === "steam-cheaper"
+                    ? "steam"
+                    : (deal.source ?? "cheapshark"),
+              }}
+            />
+          </div>
+        </div>
       ) : (
         <button
           type="button"
           aria-haspopup="dialog"
-          className={cn("action secondary deal-find", compact && "min-w-28")}
+          aria-label="Find on Steam"
+          className="action secondary deal-find"
           onClick={() => openAddGame(deal.title)}
         >
-          {compact ? "Find on Steam" : "Find it on Steam to track"}
+          <span className="deal-buy-short">Find</span>
+          <span className="deal-buy-full">Find it on Steam to track</span>
         </button>
       )}
     </div>
-  );
-}
-
-/** Offers without a live Steam comparison stay scannable below the divider. */
-function DealRow({
-  group,
-  request,
-}: {
-  group: DealGroup;
-  request?: SteamRequest;
-}) {
-  const { deal } = group;
-  return (
-    <article
-      id={`offer-${encodeURIComponent(deal.id)}`}
-      className="deal-row"
-      data-testid="deal-card"
-    >
-      <div className="deal-row-art">
-        <GameArt
-          appId={deal.steamAppId}
-          title={deal.title}
-          src={deal.steamAppId ? undefined : storeArt(deal)}
-        />
-      </div>
-      <div className="deal-row-heading">
-        <Title deal={deal} level="h3" compact />
-        <StoreLine
-          group={group}
-          comparison={
-            deal.steamAppId && deal.storeId !== "1" && !isSaved(deal) ? (
-              <SteamUnavailable request={request} />
-            ) : undefined
-          }
-        />
-      </div>
-      <div className="deal-row-price">
-        <a
-          className="price-link"
-          href={offerUrl(deal)}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={`${isSaved(deal) ? "Saved price " : ""}${price(deal.cheapestPrice)} at ${storeName(deal.storeId)} (opens store)`}
-        >
-          <PriceLine deal={deal} />
-          <OfferDetails deal={deal} />
-        </a>
-      </div>
-      <DealActions group={group} compact />
-    </article>
   );
 }

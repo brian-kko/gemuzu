@@ -6,17 +6,29 @@ import { useQueries } from "@tanstack/react-query";
 
 import { SearchDealsInputSchema, storeNames } from "@acme/validators";
 
+import type { DealPlacement } from "~/components/deal-cards";
+import type { SteamQuote } from "~/components/deal-comparison";
 import { AddGameButton } from "~/components/add-game";
 import { useBacklog } from "~/components/backlog-provider";
-import { DealCards, groupDeals, rankDeals } from "~/components/deal-cards";
+import {
+  biggestSaving,
+  DealCards,
+  groupDeals,
+  placeDeals,
+  rankDeals,
+} from "~/components/deal-cards";
+import {
+  dealComparison,
+  hasSteamComparison,
+  steamQuoteMaxAge,
+} from "~/components/deal-comparison";
 import { EmptyArt } from "~/components/empty-art";
 import { GameArt, PageHeading, plural, price } from "~/components/game-ui";
-import { getRadarComparisons, PriceRadar } from "~/components/price-radar";
+import { PriceRadar } from "~/components/price-radar";
 import {
   bestOffer,
   hasFreshPrices,
   priceRefetchOptions,
-  PricesChecked,
   steamDelta,
   targetGap,
   usePriceConnection,
@@ -191,6 +203,16 @@ export default function DealsPage() {
   const trpc = useTRPC();
   const { items, isLoading } = useBacklog();
   const connection = usePriceConnection();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    const timer = window.setInterval(tick, 30_000);
+    window.addEventListener("focus", tick);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", tick);
+    };
+  }, []);
   const [filters, setFilters] = useState(defaults);
   // Owned games hidden by "Hide games I already own", snapshotted so a game
   // marked owned during this visit stays put until the filters change.
@@ -311,7 +333,10 @@ export default function DealsPage() {
   const candidates = groupDeals(filtered);
   // Check the full candidate pool before cutting it down to the display size.
   const steamIds = candidates.flatMap(({ deal }) =>
-    deal.steamAppId != null && deal.source !== "catalog"
+    deal.steamAppId != null &&
+    deal.storeId !== "1" &&
+    !deal.steamMatch &&
+    deal.source !== "catalog"
       ? [deal.steamAppId]
       : [],
   );
@@ -326,45 +351,89 @@ export default function DealsPage() {
         { steamAppIds },
         {
           retry: false,
-          staleTime: 5 * 60 * 1000,
+          staleTime: steamQuoteMaxAge,
           ...priceRefetchOptions,
         },
       ),
     ),
   });
-  const steamPrices: Record<number, number> = {};
+  const steamPrices = new Map<number, SteamQuote>();
   const steamRequests = new Map<
     number,
     { checking: boolean; retry?: () => void }
   >();
   steamChecks.forEach((check, index) => {
-    if (hasFreshPrices(check, connection))
-      Object.assign(steamPrices, check.data);
+    const prices = check.data;
+    const invalidated = !hasFreshPrices(check, connection);
     const request = {
       checking: connection.online && check.fetchStatus === "fetching",
-      retry: () => void check.refetch(),
+      retry:
+        connection.online && check.isError
+          ? () => void check.refetch()
+          : undefined,
     };
-    for (const id of steamBatches[index] ?? []) steamRequests.set(id, request);
+    for (const id of steamBatches[index] ?? []) {
+      steamRequests.set(id, request);
+      const price = prices?.[id];
+      if (price !== undefined)
+        steamPrices.set(id, {
+          price,
+          checkedAt: check.dataUpdatedAt,
+          invalidated,
+        });
+    }
   });
+
+  const comparedDeals = candidates.map((group) => ({
+    ...group,
+    comparison: dealComparison(group.deal, steamPrices, now),
+  }));
   const comparing = steamChecks.some((check) => check.isFetching);
-  // Hold the first render of a result set briefly for its Steam comparison,
-  // so ranking and the edition split don't move rows after they appear
-  // (layout shift). A slow Steam still gets offers on screen after 4s.
-  const [comparisonGraceOver, setComparisonGraceOver] = useState(false);
-  const resultsReady = !deals.isPending && loaded.length > 0;
+  const resultsReady =
+    ready && !deals.isPending && !isLoading && candidates.length > 0;
+  const [graceExpiredFor, setGraceExpiredFor] = useState<Filters>();
   useEffect(() => {
-    if (!resultsReady) return;
-    const timer = window.setTimeout(() => setComparisonGraceOver(true), 4000);
+    if (!resultsReady || !comparing) return;
+    const timer = window.setTimeout(() => setGraceExpiredFor(filters), 1500);
     return () => window.clearTimeout(timer);
-  }, [resultsReady]);
+  }, [resultsReady, comparing, filters]);
+  const [reveal, setReveal] = useState<{
+    filters: Filters;
+    placements: DealPlacement[];
+  }>();
+  const previous = reveal?.filters === filters ? reveal.placements : [];
   const awaitingSteam =
+    resultsReady &&
+    !previous.length &&
     bestDeals &&
     comparing &&
-    !comparisonGraceOver &&
-    Object.keys(steamPrices).length === 0;
-  const ranked = bestDeals ? rankDeals(candidates, steamPrices) : candidates;
-  const limit = filters.pageSize * displayBatches;
-  const groups = widePool ? ranked.slice(0, limit) : ranked;
+    graceExpiredFor !== filters &&
+    !comparedDeals.some(({ comparison }) => hasSteamComparison(comparison));
+
+  const limit = widePool
+    ? filters.pageSize * displayBatches
+    : candidates.length;
+  const byKey = new Map(comparedDeals.map((group) => [group.key, group]));
+  const visibleKeys = new Set(previous.map(({ key }) => key));
+  const ranked = bestDeals ? rankDeals(comparedDeals) : comparedDeals;
+  const room = Math.max(
+    0,
+    limit - previous.filter(({ key }) => byKey.has(key)).length,
+  );
+  const newGroups = ranked
+    .filter(({ key }) => !visibleKeys.has(key))
+    .slice(0, room);
+  const placements = newGroups.length
+    ? placeDeals(newGroups, bestDeals, previous)
+    : previous;
+  // Keep the first visible order and card sizes when Steam settles or expires.
+  if (resultsReady && !awaitingSteam && placements !== previous)
+    setReveal({ filters, placements });
+
+  const groups = placements.flatMap(({ key, slot }) => {
+    const group = byKey.get(key);
+    return group ? [{ ...group, slot }] : [];
+  });
   const moreLoaded = groups.length < candidates.length;
   const more = moreLoaded || morePages;
   const steamRedeemable = loaded.filter((deal) => deal.steamRedeemable).length;
@@ -376,10 +445,15 @@ export default function DealsPage() {
     )
       setBatches((value) => value + 1);
   };
-  const comparisons = getRadarComparisons(groups, steamPrices);
-  const comparable = comparisons.length;
-  const beatSteam = comparisons.filter(
-    ({ savingCents }) => savingCents > 0,
+  const biggest = biggestSaving(groups);
+  const compared = groups.filter(({ comparison }) =>
+    hasSteamComparison(comparison),
+  ).length;
+  const beatSteam = groups.filter(
+    ({ comparison }) => comparison.kind === "cheaper",
+  ).length;
+  const steamSales = groups.filter(
+    ({ comparison }) => comparison.kind === "steam-offer",
   ).length;
   const hidden = loaded.length - filtered.length;
   const moreActive =
@@ -389,41 +463,41 @@ export default function DealsPage() {
   const reset = () => change({ ...defaults, query: filters.query });
   const cached = Boolean(deals.data) && !deals.live;
   const showRadar =
+    !offline && !cached && !deals.isError && !awaitingSteam && compared > 0;
+  const reserveRadar =
     !offline &&
     !cached &&
     !deals.isError &&
-    !steamChecks.some((check) => check.isError);
-  const showStat =
-    showRadar && !deals.isPending && !comparing && groups.length > 0;
+    (deals.isPending || (comparing && candidates.length > 0));
   return (
-    <main className="page-shell">
+    <main className="page-shell deals-page">
       <PageHeading
         title="Deals"
         stat={
-          showRadar && (deals.isPending || comparing) ? (
-            "Comparing with Steam…"
-          ) : !showStat ? null : comparable === 0 ? (
-            "No Steam prices to compare"
-          ) : beatSteam === 0 ? (
-            "No deals beat Steam right now"
-          ) : comparable === 1 ? (
+          !showRadar ? null : beatSteam === 0 ? (
+            "No store deals beat Steam"
+          ) : compared === 1 ? (
             <>
-              <strong>1</strong> deal beats Steam
+              <strong>1</strong> store deal beats Steam
             </>
           ) : (
             <>
-              <strong>{beatSteam}</strong> of {comparable} deals beat Steam
+              <strong>{beatSteam}</strong> of {compared} store deals beat Steam
             </>
           )
         }
         visual={
-          showRadar && (
+          showRadar ? (
             <PriceRadar
-              comparisons={comparisons}
-              total={groups.length}
-              loading={deals.isPending || comparing}
+              groups={groups}
+              beatSteam={beatSteam}
+              steamSales={steamSales}
+              cantCompare={groups.length - compared - steamSales}
+              biggest={biggest}
             />
-          )
+          ) : reserveRadar ? (
+            <div className="deals-radar-space" aria-hidden="true" />
+          ) : undefined
         }
       >
         Compare prices across {Object.keys(storeNames).length} PC stores, not
@@ -652,10 +726,11 @@ export default function DealsPage() {
                       hidden ? ` · ${hidden} hidden by your filters` : ""
                     }`}
             </p>
-            {/* Saved snapshots carry their own date in the notice below. */}
-            {first && hasFreshPrices(first, connection) && deals.live ? (
-              <PricesChecked at={first.dataUpdatedAt} />
-            ) : null}
+            <p
+              className={`prices-checked${groups.length === 0 ? "invisible" : ""}`}
+            >
+              Prices in USD
+            </p>
           </div>
           <div className="deal-sort flex flex-wrap items-center gap-3">
             <label className="inline-select">
@@ -733,9 +808,12 @@ export default function DealsPage() {
             </button>
           </p>
         ) : null}
-        {offline && !groups.length ? null : deals.isPending || awaitingSteam ? (
+        {offline && !groups.length ? null : !ready ||
+          isLoading ||
+          deals.isPending ||
+          awaitingSteam ? (
           <p role="status">
-            {deals.isPending ? "Loading deals…" : "Comparing with Steam…"}
+            {awaitingSteam ? "Comparing with Steam…" : "Loading deals…"}
           </p>
         ) : deals.isError && !groups.length ? (
           <p role="alert">
@@ -747,8 +825,9 @@ export default function DealsPage() {
         ) : filtered.length ? (
           <DealCards
             groups={groups}
-            steamPrices={steamPrices}
+            now={now}
             steamRequests={steamRequests}
+            biggest={biggest}
             steamOnlyAction={
               !filters.steamOnly && !offline && !cached && steamRedeemable > 0
                 ? {
@@ -757,7 +836,6 @@ export default function DealsPage() {
                   }
                 : undefined
             }
-            bestDeals={bestDeals}
           />
         ) : cached && !loaded.length ? null : (
           <div className="empty-state space-y-3">
