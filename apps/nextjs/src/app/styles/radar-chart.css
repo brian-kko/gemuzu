@@ -329,8 +329,15 @@
     color: var(--signal);
   }
 
-  .price-chart-gap {
-    fill: color-mix(in srgb, var(--muted-foreground) 12%, transparent);
+  .price-chart-hatch {
+    stroke: color-mix(in srgb, var(--muted-foreground) 45%, transparent);
+    stroke-width: 1.5;
+  }
+
+  .price-chart-gap-label {
+    fill: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: 12px;
   }
 
   .price-chart-reveal {
@@ -338,9 +345,26 @@
     transform-origin: left;
   }
 
+  /* Prices arrive after the chart mounts; below 1024 the caption can wrap,
+     so it keeps two lines (and the observations row one). From 1024 it fits
+     on one line and the observations row only appears with the chart. */
   .price-chart-caption,
   .price-chart-low-note {
     min-height: 2lh;
+  }
+
+  .price-chart-observations {
+    min-height: 1lh;
+  }
+
+  @media (min-width: 1024px) {
+    .price-chart-caption {
+      min-height: 1lh;
+    }
+
+    .price-chart-observations {
+      min-height: 0;
+    }
   }
 
   .price-chart-observations {
@@ -348,22 +372,7 @@
     justify-content: space-between;
     align-items: baseline;
     gap: 8px;
-    min-height: 1lh;
     color: var(--muted-foreground);
-  }
-
-  .price-chart-gap-key {
-    margin-inline-start: auto;
-    white-space: nowrap;
-  }
-
-  .price-chart-gap-key::before {
-    content: "";
-    display: inline-block;
-    width: 0.7em;
-    height: 0.7em;
-    margin-inline-end: 4px;
-    background: color-mix(in srgb, var(--muted-foreground) 12%, transparent);
   }
 
   .price-chart-empty {

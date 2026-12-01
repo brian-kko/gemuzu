@@ -2803,7 +2803,7 @@ test("Wishlist draws observed steps, breaks gaps, and ends a drop with a down ar
     "d",
     /^M [\d.]+ [\d.]+ H [\d.]+ V [\d.]+ M [\d.]+ [\d.]+ H [\d.]+ V [\d.]+$/,
   );
-  await expect(chart.getByText("No data", { exact: true })).toBeVisible();
+  // A one-day gap is too narrow for an inline label; the band's title names it.
   await expect(chart.locator(".price-chart-gap")).toHaveCount(1);
   await expect(chart.locator(".price-chart-gap title")).toHaveText(
     /^No data · \w+ \d+$/,

@@ -290,6 +290,15 @@ function ChartPlot({
         aria-description="Gaps mark days with no price observation."
       >
         <defs>
+          <pattern
+            id={`${clipId}-hatch`}
+            width="4"
+            height="4"
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
+          >
+            <line className="price-chart-hatch" x1="0" y1="0" x2="0" y2="4" />
+          </pattern>
           <clipPath id={clipId}>
             <rect
               className="price-chart-reveal"
@@ -299,20 +308,34 @@ function ChartPlot({
           </clipPath>
         </defs>
         <g aria-hidden="true">
+          {/* A thin hatched band on the axis, so the absence of data marks
+              the timeline without becoming the biggest shape in the plot. */}
           {gaps.map(({ from, to }) => {
             const left = x(Math.max(start, from - 0.5));
             const right = x(Math.min(today, to + 0.5));
             return (
-              <rect
-                key={from}
-                className="price-chart-gap"
-                x={left}
-                y={plot.top}
-                width={right - left}
-                height={plot.bottom - plot.top}
-              >
-                <title>No data · {observationDates(from, to)}</title>
-              </rect>
+              <g key={from}>
+                <rect
+                  className="price-chart-gap"
+                  x={left}
+                  y={plot.bottom - 8}
+                  width={right - left}
+                  height={8}
+                  fill={`url(#${clipId}-hatch)`}
+                >
+                  <title>No data · {observationDates(from, to)}</title>
+                </rect>
+                {right - left >= 56 && (
+                  <text
+                    className="price-chart-gap-label"
+                    x={(left + right) / 2}
+                    y={plot.bottom - 12}
+                    textAnchor="middle"
+                  >
+                    No data
+                  </text>
+                )}
+              </g>
             );
           })}
         </g>
@@ -421,9 +444,6 @@ function ChartPlot({
       <p className="price-chart-observations">
         {marksOverlap &&
           `${plural(observations.length, "price")} observed · ${observationDates(first.day, last.day)}`}
-        {gaps.length > 0 && (
-          <span className="price-chart-gap-key">No data</span>
-        )}
       </p>
     </>
   );
