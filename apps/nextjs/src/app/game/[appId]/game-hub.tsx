@@ -36,6 +36,7 @@ import {
   LegacyWatchNotice,
   lowLabel,
   priceCheckedAt,
+  priceExpiryOptions,
   priceLabel,
   priceRefetchOptions,
   PricesChecked,
@@ -173,6 +174,15 @@ function StorePrices({
               <span aria-hidden="true"> ↗</span>
             </a>
             <span className="store-price">
+              {/* Steam's read can be older than the other stores' offers. */}
+              {live && !comparisonFresh && prices.steamCheckedAt && (
+                <span className="baseline-age">
+                  {lastChecked(prices.steamCheckedAt).replace(
+                    "Last checked",
+                    "checked",
+                  )}
+                </span>
+              )}
               <strong>{price(steam)}</strong>
             </span>
           </li>
@@ -331,7 +341,10 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
   const gamePriceOptions = useGamePriceOptions();
   const input = { steamAppId };
   const game = useQuery(
-    trpc.backlog.getGameDetails.queryOptions(input, priceRefetchOptions),
+    trpc.backlog.getGameDetails.queryOptions(input, {
+      ...priceExpiryOptions,
+      ...priceRefetchOptions,
+    }),
   );
   // The initial request includes prices and news. Give each source its own retry.
   const priceCheck = useQuery(gamePriceOptions(steamAppId, false));

@@ -27,11 +27,8 @@
     word-spacing: 0.08em;
   }
 
-  .deals-stat-wide {
-    display: none;
-  }
-
-  .deal-status-short {
+  .deal-status-short,
+  .ledger-edition-label {
     display: none;
   }
 
@@ -56,14 +53,6 @@
   }
 
   @media (width >= 900px) {
-    .deals-stat-wide {
-      display: inline;
-    }
-
-    .deals-stat-coverage {
-      display: none;
-    }
-
     .deals-page .page-heading {
       /* Keep the toolbar close to its loading position if the radar is empty. */
       min-height: max(0px, calc(244px - 8svh));
@@ -255,6 +244,16 @@
     position: relative;
   }
 
+  .deal-uncompared-divider {
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border);
+    color: var(--muted-foreground);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+
   .deal-ledger-header,
   .deal-row {
     display: grid;
@@ -417,13 +416,23 @@
     background: var(--card);
   }
 
-  @media (width >= 1024px) {
+  @media (1024px <= width < 1280px) {
+    .deal-ledger-header,
+    .deal-row {
+      grid-template-columns: 120px minmax(0, 1fr) 80px 132px 96px 196px;
+      column-gap: 12px;
+    }
+  }
+
+  @media (width >= 1280px) {
     .deal-ledger-header,
     .deal-row {
       grid-template-columns: 120px minmax(0, 1fr) 90px 152px 120px 222px;
       column-gap: 16px;
     }
+  }
 
+  @media (width >= 1024px) {
     .deal-row .deal-steam-amount {
       white-space: nowrap;
     }
@@ -609,6 +618,16 @@
     }
   }
 
+  @media (768px <= width < 1280px) {
+    .deal-results .deal-featured .deal-content {
+      grid-template-columns: minmax(0, 1fr) minmax(176px, 24%);
+    }
+
+    .deal-results .deal-featured .deal-buy {
+      padding-inline: 10px;
+    }
+  }
+
   @media (width < 768px) {
     .deal-results {
       gap: 8px;
@@ -617,7 +636,8 @@
     .deal-results .deal-grid {
       display: block;
       margin: 0;
-      border: 0;
+      /* The shared phone grid adds its frame outside the component layer. */
+      border-width: 0 !important;
     }
 
     .deal-results :is(.deal-card, .deal-row) {
@@ -835,11 +855,28 @@
     }
   }
 
-  /* 768–1023: the ledger keeps one 72px row and grid cards one-line actions. */
+  /* Use one bookmark control for the ledger at tablet widths. */
   @media (768px <= width < 1024px) {
     .deal-results :is(.deal-ledger-header, .deal-row) {
-      grid-template-columns: 96px minmax(0, 1fr) 72px 106px 82px 170px;
+      grid-template-columns: 96px minmax(0, 1fr) 72px 106px 82px 154px;
       column-gap: 6px;
+    }
+
+    .deal-row .deal-actions {
+      grid-template-columns: 104px 44px;
+    }
+
+    .deal-row .deal-actions .track-toggle-button {
+      min-height: 44px;
+      padding-inline: 8px;
+    }
+
+    .deal-row :is(.deal-track-label, .deal-track-chevron) {
+      display: none;
+    }
+
+    .deal-row .deal-track-icon {
+      display: block;
     }
 
     .deal-results .deal-row {
@@ -858,6 +895,10 @@
 
     .deal-grid .deal-comparison-dot {
       display: none;
+    }
+
+    .deal-results .deal-grid .deal-title {
+      -webkit-line-clamp: 3;
     }
 
     .deal-grid > .deal-card:not(.deal-featured) .deal-buy-full {
@@ -941,12 +982,9 @@
     }
   }
 
-  /* 768–1023: the ledger's column headers ("Steam", "You save") carry the
-     words, so cells keep one line; the words stay for screen readers. */
+  /* Status and savings fit on one line at split widths. */
   @media (768px <= width < 1024px) {
-    .deal-results
-      .deal-row
-      :is(.ledger-label-long, .deal-saving-word, .deal-status-full) {
+    .deal-results .deal-row :is(.deal-saving-word, .deal-status-full) {
       position: absolute;
       width: 1px;
       height: 1px;
@@ -960,14 +998,86 @@
       white-space: nowrap;
     }
 
-    /* Generated, with empty alt text, so it isn't announced or copied. */
-    .deal-results .deal-row .ledger-label[data-edition]::after {
-      content: "ed." / "";
-      font-size: 12px;
-    }
-
     .deal-results .deal-row :is(.deal-steam-amount, .deal-saving) {
       white-space: nowrap;
+    }
+  }
+
+  @media (768px <= width < 1280px) {
+    .deal-results .deal-row .ledger-label-long {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .deal-row .ledger-edition-label {
+      display: block;
+      color: var(--muted-foreground);
+      font-size: 10px;
+      line-height: 12px;
+      text-transform: uppercase;
+    }
+  }
+
+  .deal-row[data-uncompared] {
+    min-height: 48px;
+  }
+
+  .deal-row[data-uncompared] :is(.deal-row-art, .deal-row-art .game-art) {
+    width: 64px;
+    height: 30px;
+  }
+
+  .deal-row[data-uncompared] .deal-title {
+    color: var(--muted-foreground);
+    font-size: 14px;
+    font-weight: 400;
+  }
+
+  .deal-row[data-uncompared]
+    :is(.deal-row-price, .deal-steam-quote, .deal-steam-result) {
+    height: auto;
+  }
+
+  .deal-row[data-uncompared] .deal-buy {
+    gap: 4px;
+    min-height: 44px;
+    padding-block: 0;
+    border-color: transparent;
+    line-height: 16px;
+    text-decoration: underline;
+    text-decoration-color: var(--control-border);
+    text-underline-offset: 3px;
+  }
+
+  .deal-row[data-uncompared] .deal-buy .deal-buy-full {
+    display: inline;
+  }
+
+  .deal-row[data-uncompared] .deal-buy .deal-buy-short {
+    display: none;
+  }
+
+  @media (width >= 768px) and (pointer: fine) {
+    .deal-row[data-uncompared]
+      .deal-actions
+      :is(.deal-buy, .deal-find, .track-toggle-button) {
+      min-height: 36px;
+    }
+  }
+
+  @media (width < 768px) {
+    .deal-results .deal-row[data-uncompared] {
+      grid-template-columns: 64px minmax(0, 1fr);
+      grid-template-rows: minmax(30px, auto) auto auto;
+    }
+
+    /* A pending check keeps the full ledger until its result is known. */
+    .deal-results .deal-row[data-uncompared] .deal-ledger {
+      min-height: 0;
     }
   }
 }

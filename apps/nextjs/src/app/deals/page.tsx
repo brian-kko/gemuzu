@@ -37,6 +37,7 @@ import { PriceRadar } from "~/components/price-radar";
 import {
   bestOffer,
   hasFreshPrices,
+  ONLY_STEAM,
   priceRefetchOptions,
   steamDelta,
   targetGap,
@@ -145,7 +146,7 @@ function WishlistOnSale() {
               : unchecked.length === rows.length
                 ? "Wishlist prices couldn’t be checked right now."
                 : unchecked.length
-                  ? `No target hits among ${rows.length - unchecked.length} of ${rows.length} games checked`
+                  ? `No target hits among ${rows.length - unchecked.length} of ${rows.length} games checked.`
                   : "Nothing on your wishlist is at a price worth buying yet. Games show here when they hit your target or their lowest price."}
           {!pending && !offline && unchecked.length > 0 && (
             <>
@@ -193,7 +194,10 @@ function WishlistOnSale() {
                   </Link>
                   <p className="strip-meta">
                     {reason ??
-                      (delta === "Steam matches the best price" ? null : delta)}
+                      (delta === "Steam matches the best price" ||
+                      delta === ONLY_STEAM
+                        ? null
+                        : delta)}
                   </p>
                 </div>
                 {offer && (
@@ -639,6 +643,25 @@ export default function DealsPage() {
   let placements = newGroups.length
     ? placeDeals(newGroups, bestDeals, previous)
     : previous;
+  if (bestDeals && previous.length && newGroups.length) {
+    // Insert newly loaded comparisons before the unchecked tail of the ledger.
+    const firstUncompared = previous.findIndex(({ key, slot }) => {
+      const group = byKey.get(key);
+      return slot === "row" && group && !hasSteamComparison(group.comparison);
+    });
+    if (firstUncompared !== -1) {
+      const newCompared = newGroups.filter(({ comparison }) =>
+        hasSteamComparison(comparison),
+      ).length;
+      const firstNew = previous.length;
+      placements = [
+        ...previous.slice(0, firstUncompared),
+        ...placements.slice(firstNew, firstNew + newCompared),
+        ...previous.slice(firstUncompared),
+        ...placements.slice(firstNew + newCompared),
+      ];
+    }
+  }
   const lateSettled = current?.latePending && !comparing;
   let rowMoves = current?.rowMoves ?? 0;
   if (bestDeals && lateSettled && interactedFor !== filters) {
@@ -706,6 +729,7 @@ export default function DealsPage() {
     ({ comparison }) => comparison.kind === "same",
   ).length;
   const steamCheaper = compared - beatSteam - ties;
+  const comparisonCoverage = `${compared} of ${groups.length} compared`;
   const showRadar =
     !offline &&
     !cached &&
@@ -730,28 +754,14 @@ export default function DealsPage() {
       <PageHeading
         title="Deals"
         stat={
-          groups.length && !offline && !cached && !deals.isError ? (
-            <>
-              <span className="deals-stat-wide">
-                {compared === 0 ? (
-                  `0 of ${groups.length} compared`
-                ) : beatSteam === 0 ? (
-                  "No store deals beat Steam"
-                ) : compared === 1 ? (
-                  <>
-                    <strong>1</strong> store deal beats Steam
-                  </>
-                ) : (
-                  <>
-                    <strong>{beatSteam}</strong> of {compared} store deals beat
-                    Steam
-                  </>
-                )}
-              </span>
-              <span className="deals-stat-coverage">
-                {beatSteam} beat Steam · {compared} of {groups.length} compared
-              </span>
-            </>
+          groups.length &&
+          !offline &&
+          !cached &&
+          !deals.isError &&
+          !awaitingSteam ? (
+            <span className="deals-stat-coverage">
+              <strong>{beatSteam}</strong> beat Steam · {comparisonCoverage}
+            </span>
           ) : null
         }
         visual={
@@ -759,6 +769,7 @@ export default function DealsPage() {
             <PriceRadar
               groups={groups}
               beatSteam={beatSteam}
+              comparisonCoverage={comparisonCoverage}
               steamSales={steamSales}
               ties={ties}
               steamCheaper={steamCheaper}
@@ -1101,6 +1112,7 @@ export default function DealsPage() {
             groups={groups}
             now={now}
             rowMoves={rowMoves}
+            groupUncompared={bestDeals && !offline && !cached}
             biggest={biggest}
             steamOnlyAction={
               !filters.steamOnly && !offline && !cached && steamRedeemable > 0

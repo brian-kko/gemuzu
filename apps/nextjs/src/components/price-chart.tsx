@@ -7,8 +7,9 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { skipToken, useQuery } from "@tanstack/react-query";
+import { useQueries } from "@tanstack/react-query";
 
+import type { RouterOutputs } from "@acme/api";
 import { compareToSteam, toCents } from "@acme/validators";
 
 import type { useWishlistPrices } from "./price-ui";
@@ -16,6 +17,7 @@ import { useTRPC } from "~/trpc/react";
 import { plural, price, storeName } from "./game-ui";
 
 type WatchRows = ReturnType<typeof useWishlistPrices>["rows"];
+type History = RouterOutputs["backlog"]["getPriceHistory"];
 
 const periods = [30, 90, 365] as const;
 type Period = (typeof periods)[number];
@@ -50,11 +52,11 @@ const monthLabel = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
 });
 
-function checkedPrice(row?: WatchRows[number]) {
-  const current = row?.prices?.currentPrice;
+function checkedPrice(row: WatchRows[number]) {
+  const current = row.prices?.currentPrice;
   if (
     current == null ||
-    (row?.state !== "live" && row?.state !== "steam-only") ||
+    (row.state !== "live" && row.state !== "steam-only") ||
     typeof row.checkedAt !== "number"
   )
     return undefined;
@@ -68,52 +70,107 @@ function checkedPrice(row?: WatchRows[number]) {
   };
 }
 
-export function useWishlistPriceChart(rows: WatchRows, pending: boolean) {
+function gapToTarget(row: WatchRows[number], current?: ChartPoint) {
+  if (!current?.cents) return undefined;
+  const comparison = compareToSteam(current.cents / 100, row.item.targetPrice);
+  if (!comparison) return undefined;
+  if (comparison.kind === "cheaper") return -comparison.savingCents;
+  if (comparison.kind === "steam-cheaper") return comparison.extraCents;
+  return 0;
+}
+
+export function useWishlistPriceChart(
+  rows: WatchRows,
+  pending: boolean,
+  offline: boolean,
+) {
   const savedPeriod = useSyncExternalStore(
     subscribePeriod,
     readPeriod,
     noSavedPeriod,
   );
   const [selectedPeriod, setPeriod] = useState<Period>();
+  const [selectedGame, selectGame] = useState<number>();
+  const [mountedDay] = useState(() => dayNumber(Date.now()));
   const trpc = useTRPC();
-  const verified = rows.flatMap((row) => {
-    const current = checkedPrice(row);
-    return current ? [{ row, current }] : [];
-  });
-  const closest = verified.reduce<
-    { watch: (typeof verified)[number]; gap: number } | undefined
-  >((best, watch) => {
-    if (!watch.current.cents) return best;
-    const comparison = compareToSteam(
-      watch.current.cents / 100,
-      watch.row.item.targetPrice,
-    );
-    if (!comparison) return best;
-    const gap =
-      comparison.kind === "cheaper"
-        ? -comparison.savingCents
-        : comparison.kind === "steam-cheaper"
-          ? comparison.extraCents
-          : 0;
-    return !best || Math.abs(gap) < Math.abs(best.gap) ? { watch, gap } : best;
-  }, undefined);
-  const chosen = pending
-    ? undefined
-    : (closest?.watch ??
-      verified.find(({ current }) => !current.cents) ??
-      verified[0]);
-  const game = chosen?.row.item;
-  // Fetch the whole window once so switching periods can't hide older data.
-  const history = useQuery(
-    trpc.backlog.getPriceHistory.queryOptions(
-      game ? { steamAppId: game.steamAppId, days: 365 } : skipToken,
-      { retry: false, staleTime: 5 * 60 * 1000 },
+  const histories = useQueries({
+    queries: rows.map(({ item }) =>
+      // Wait for the first price checks to give today's snapshots a chance to land.
+      trpc.backlog.getPriceHistory.queryOptions(
+        { steamAppId: item.steamAppId, days: 365 },
+        {
+          enabled: !pending && !offline,
+          retry: false,
+          staleTime: 5 * 60 * 1000,
+        },
+      ),
     ),
+  });
+  const watches = rows.map((row, index) => {
+    const history = histories[index];
+    const current = checkedPrice(row);
+    const today = Math.max(
+      mountedDay,
+      current?.day ?? mountedDay,
+      dayNumber(history?.dataUpdatedAt ?? 0),
+    );
+    const points = observedPoints(history?.data, current, today);
+    return {
+      game: row.item,
+      current,
+      history,
+      today,
+      points,
+      segments: segmentCount(points),
+      gap: gapToTarget(row, current),
+    };
+  });
+  const closest = watches.reduce<(typeof watches)[number] | undefined>(
+    (best, watch) =>
+      watch.gap !== undefined &&
+      (best?.gap === undefined || Math.abs(watch.gap) < Math.abs(best.gap))
+        ? watch
+        : best,
+    undefined,
   );
-  const gap = closest?.gap;
+  const fallback =
+    closest ??
+    watches.find(({ current }) => current?.cents === 0) ??
+    watches.find(({ current }) => current) ??
+    watches[0];
+  const richest = watches.reduce(
+    (best, watch) => (watch.segments > (best?.segments ?? 0) ? watch : best),
+    fallback,
+  );
+  const selected = watches.find(({ game }) => game.steamAppId === selectedGame);
+  const chosen = selected ?? richest;
+  const historyPending = histories.some(({ isPending }) => isPending);
+  const loading =
+    !offline &&
+    (selected
+      ? Boolean(selected.history?.isPending)
+      : historyPending && !richest?.segments);
+  const view = chartWindow(
+    chosen?.points ?? [],
+    chosen?.today ?? mountedDay,
+    chosen?.history?.data,
+    selectedPeriod ?? savedPeriod,
+  );
+  const drawChart = !loading && view.drawable;
+  const recorded = chosen?.points[0];
+  const observedLow =
+    drawChart && chosen && recorded
+      ? {
+          price: Math.min(...chosen.points.map(({ cents }) => cents)) / 100,
+          since: dayLabel.format(recorded.day * dayMs),
+        }
+      : undefined;
+  const gap = chosen?.gap;
 
   return {
-    game,
+    game: chosen?.game,
+    games: rows.map(({ item }) => item),
+    selectGame,
     heading:
       gap === undefined
         ? undefined
@@ -121,9 +178,15 @@ export function useWishlistPriceChart(rows: WatchRows, pending: boolean) {
           ? "at your price"
           : `${price(gap / 100)} above your target`,
     current: chosen?.current,
-    target: chosen?.current.cents === 0 ? undefined : game?.targetPrice,
-    gap,
-    requestedPeriod: selectedPeriod ?? savedPeriod,
+    target: chosen?.current?.cents === 0 ? undefined : chosen?.game.targetPrice,
+    today: chosen?.today ?? mountedDay,
+    history: chosen?.history?.data,
+    historyError: chosen?.history?.isError && !chosen.history.data,
+    loading,
+    view,
+    drawChart,
+    anyDrawableHistory: Boolean(richest?.segments),
+    observedLow,
     changePeriod: (period: Period) => {
       setPeriod(period);
       try {
@@ -132,7 +195,6 @@ export function useWishlistPriceChart(rows: WatchRows, pending: boolean) {
         // The control still works when storage is disabled.
       }
     },
-    history,
   };
 }
 
@@ -142,10 +204,86 @@ interface ChartPoint {
   storeId: string | null;
 }
 
-function hasSegment(points: ChartPoint[]) {
-  return points.some(
-    (point, index) => points[index - 1]?.day === point.day - 1,
+function observedPoints(
+  history: History | undefined,
+  current: ChartPoint | undefined,
+  today: number,
+) {
+  const observed = new Map<number, ChartPoint>();
+  for (const point of history?.points ?? []) {
+    const day = dayNumber(point.date);
+    if (day >= today - 364 && day <= today)
+      observed.set(day, {
+        day,
+        cents: toCents(point.price),
+        storeId: point.storeId,
+      });
+  }
+  // A snapshot and a live check on the same day share one mark.
+  if (current && current.day >= today - 364) observed.set(current.day, current);
+  return [...observed.values()].sort((a, b) => a.day - b.day);
+}
+
+function segmentCount(points: ChartPoint[]) {
+  return points.reduce(
+    (count, point, index) =>
+      count + Number(points[index - 1]?.day === point.day - 1),
+    0,
   );
+}
+
+function chartWindow(
+  allPoints: ChartPoint[],
+  today: number,
+  history: History | undefined,
+  requestedPeriod: Period | undefined,
+) {
+  const firstDay = history?.observedSince
+    ? dayNumber(history.observedSince)
+    : allPoints[0]?.day;
+  const windows = periods.map((period) => {
+    const points = allPoints.filter(({ day }) => day >= today - period + 1);
+    return { period, points, drawable: segmentCount(points) > 0 };
+  });
+  const hasDrawableHistory = windows.some(({ drawable }) => drawable);
+  const addsCoverage = windows.map(({ points, drawable }, index) => {
+    const shorter = windows[index - 1];
+    return (
+      shorter !== undefined &&
+      (points.length > shorter.points.length || (drawable && !shorter.drawable))
+    );
+  });
+  // The shortest view remains reachable when its segment lives in an older window.
+  const available = addsCoverage.map((adds, index) =>
+    index === 0 ? hasDrawableHistory || addsCoverage.some(Boolean) : adds,
+  );
+  const defaultWindows = windows.filter(
+    ({ drawable }, index) =>
+      available[index] && (!hasDrawableHistory || drawable),
+  );
+  const defaultPeriod =
+    defaultWindows.find(
+      ({ period, points }) =>
+        firstDay === undefined ||
+        today - firstDay < period ||
+        points.length === allPoints.length,
+    )?.period ??
+    defaultWindows[0]?.period ??
+    30;
+  // A saved redundant period must not trap the user on a disabled control.
+  const days =
+    requestedPeriod && available[periods.indexOf(requestedPeriod)]
+      ? requestedPeriod
+      : defaultPeriod;
+  const selected = windows.find(({ period }) => period === days);
+  return {
+    days,
+    firstDay,
+    points: selected?.points ?? [],
+    drawable: selected?.drawable ?? false,
+    hasDrawableHistory,
+    available,
+  };
 }
 
 const arrowShape = {
@@ -211,6 +349,9 @@ function ChartPlot({
     return () => observer.disconnect();
   }, []);
   const plot = { left: 57, right: width - 17, top: 18, bottom: height - 35 };
+  const axisY = height - 19;
+  const bandHeight = 8;
+  const bandY = axisY - bandHeight;
   const [hovered, setHovered] = useState<string | number>();
   const [focused, setFocused] = useState<string | number>();
   const targetCents = target === undefined ? undefined : toCents(target);
@@ -235,6 +376,10 @@ function ChartPlot({
       ? (plot.top + plot.bottom) / 2
       : plot.bottom - (plot.bottom - plot.top) * ((cents - min) / (max - min));
   const targetY = targetCents === undefined ? undefined : y(targetCents);
+  const gapLabelY =
+    targetY !== undefined && targetY >= bandY - 16
+      ? Math.min(bandY - 4, targetY - 4)
+      : bandY - 4;
   const targetOffset =
     targetY !== undefined &&
     current &&
@@ -313,11 +458,7 @@ function ChartPlot({
     const left = x(Math.max(start, from - 0.5));
     const right = x(Math.min(today, to + 0.5));
     const center = (left + right) / 2;
-    const box = textBox(
-      "No data",
-      center - "No data".length * 3.6,
-      plot.bottom - 12,
-    );
+    const box = textBox("No data", center - "No data".length * 3.6, gapLabelY);
     return { from, to, left, right, center, box, fits: right - left >= 56 };
   });
   const targetText =
@@ -354,6 +495,7 @@ function ChartPlot({
         ref={svg}
         className="price-chart-plot"
         viewBox={`0 0 ${width} ${height}`}
+        data-plot-bottom={plot.bottom}
         role="group"
         aria-label="Observed price history"
         aria-description={`Gaps mark days with no price observation.${gaps.map(({ from, to }) => ` No data: ${observationDates(from, to)}.`).join("")}`}
@@ -385,9 +527,9 @@ function ChartPlot({
                 <rect
                   className="price-chart-gap"
                   x={left}
-                  y={plot.bottom - 8}
+                  y={bandY}
                   width={right - left}
-                  height={8}
+                  height={bandHeight}
                   fill={`url(#${clipId}-hatch)`}
                 >
                   <title>No data · {observationDates(from, to)}</title>
@@ -396,7 +538,7 @@ function ChartPlot({
                   <text
                     className="price-chart-gap-label"
                     x={center}
-                    y={plot.bottom - 12}
+                    y={gapLabelY}
                     textAnchor="middle"
                   >
                     No data
@@ -408,7 +550,7 @@ function ChartPlot({
         </g>
         <g className="price-chart-axis">
           <path
-            d={`M ${plot.left} ${plot.top} V ${height - 19} H ${plot.right}`}
+            d={`M ${plot.left} ${plot.top} V ${axisY} H ${plot.right}`}
             aria-hidden="true"
           />
           <text x="51" y={y(max)} dy=".35em" textAnchor="end">
@@ -502,7 +644,7 @@ function ChartPlot({
               cy={y(low.cents)}
               r="3"
               role="img"
-              aria-label={`Lowest recorded ${price(low.cents / 100)} · ${dayLabel.format(low.day * dayMs)} (CheapShark)`}
+              aria-label={`Lowest ever ${price(low.cents / 100)} · ${dayLabel.format(low.day * dayMs)} (CheapShark)`}
             />
           </g>
         )}
@@ -511,7 +653,9 @@ function ChartPlot({
         {active ? pointLabel(active) : current && checkedLabel(current, today)}
         {captionTarget && (
           <span className="price-chart-target-note">
-            <span aria-hidden="true">- - </span>
+            <svg width="16" height="2" aria-hidden="true">
+              <path d="M 0 1 H 16" />
+            </svg>
             {targetText}
           </span>
         )}
@@ -527,81 +671,32 @@ function ChartPlot({
 
 export function PriceChart({
   game,
+  games,
+  selectGame,
   heading,
   current,
   target,
-  gap,
-  requestedPeriod,
+  today,
+  view: { days, firstDay, points, hasDrawableHistory, available },
   changePeriod,
   history,
-  unavailable = false,
+  historyError,
+  loading,
+  drawChart,
+  anyDrawableHistory,
+  unavailable,
 }: ReturnType<typeof useWishlistPriceChart> & {
-  /** Every current price check failed, so there's no game to chart. */
-  unavailable?: boolean;
+  unavailable: boolean;
 }) {
-  const [mountedDay] = useState(() => dayNumber(Date.now()));
   const periodHint = useId();
-  const today = Math.max(
-    mountedDay,
-    current?.day ?? mountedDay,
-    dayNumber(history.dataUpdatedAt),
-  );
-  const observed = new Map<number, ChartPoint>();
-  for (const point of history.data?.points ?? []) {
-    const day = dayNumber(point.date);
-    if (day <= today)
-      observed.set(day, {
-        day,
-        cents: toCents(point.price),
-        storeId: point.storeId,
-      });
-  }
-  // A snapshot and a live check on the same day share one mark.
-  if (current) observed.set(current.day, current);
-  const allPoints = [...observed.values()].sort((a, b) => a.day - b.day);
-  const observedSince = history.data?.observedSince;
-  const firstDay = observedSince ? dayNumber(observedSince) : allPoints[0]?.day;
-  const windows = periods.map((period) => {
-    const points = allPoints.filter(({ day }) => day >= today - period + 1);
-    return { period, points, drawable: hasSegment(points) };
-  });
-  const hasDrawableHistory = windows.some(({ drawable }) => drawable);
-  const addsCoverage = windows.map(({ points, drawable }, index) => {
-    const shorter = windows[index - 1];
-    return (
-      shorter !== undefined &&
-      (points.length > shorter.points.length || (drawable && !shorter.drawable))
-    );
-  });
-  // The shortest view remains reachable even when its segment lives in an older window.
-  const available = addsCoverage.map((adds, index) =>
-    index === 0 ? hasDrawableHistory || addsCoverage.some(Boolean) : adds,
-  );
-  const defaultPeriod =
-    windows.find(
-      ({ period, points }, index) =>
-        available[index] &&
-        (firstDay === undefined ||
-          today - firstDay < period ||
-          points.length === allPoints.length),
-    )?.period ??
-    windows.find((_, index) => available[index])?.period ??
-    30;
-  // A saved redundant period must not trap the user on a disabled control.
-  const days =
-    requestedPeriod && available[periods.indexOf(requestedPeriod)]
-      ? requestedPeriod
-      : defaultPeriod;
-  const selected = windows.find(({ period }) => period === days);
-  const points = selected?.points ?? [];
-  const historyReady = Boolean(history.data) && !unavailable;
-  const drawChart = historyReady && selected?.drawable;
   const periodStart = today - days + 1;
   const since = Math.max(periodStart, firstDay ?? today);
   const start = Math.max(periodStart, (firstDay ?? today) - 1);
-  const showHint = historyReady && !history.isFetching && !hasDrawableHistory;
+  const compact = unavailable && !anyDrawableHistory && !current;
+  const historyReady = history !== undefined && !loading && !compact;
+  const showHint = historyReady && !hasDrawableHistory;
   const recentPoints = points.slice(-2);
-  const datedLow = history.data?.allTimeLow;
+  const datedLow = history?.allTimeLow;
   const lowDay = datedLow ? dayNumber(datedLow.date) : null;
   const lowInChart =
     drawChart &&
@@ -611,12 +706,22 @@ export function PriceChart({
     lowDay <= today
       ? { day: lowDay, cents: toCents(datedLow.price) }
       : undefined;
-  const targetDetail =
-    gap === undefined || target === undefined
-      ? null
-      : gap === 0
-        ? `Matches your ${price(target)} target`
-        : `${price(Math.abs(gap) / 100)} ${gap < 0 ? "below" : "above"} your ${price(target)} target`;
+
+  if (loading || compact)
+    return (
+      <figure
+        className={loading ? "price-chart price-chart-loading" : "price-chart"}
+        role="group"
+        aria-label="Wishlist price history"
+      >
+        <p className="price-visual-heading">Price history</p>
+        <p className="price-chart-empty" role="status">
+          {loading
+            ? "Loading price history…"
+            : "Price history returns when store prices load."}
+        </p>
+      </figure>
+    );
 
   return (
     <figure
@@ -625,10 +730,29 @@ export function PriceChart({
       aria-label="Wishlist price history"
     >
       <div className="price-chart-header">
-        <p className="price-visual-heading">
-          {game?.title ?? "Price history"}
-          {heading ? ` · ${heading}` : ""}
-        </p>
+        <div className="price-chart-game">
+          {game && games.length > 1 ? (
+            <select
+              className="price-chart-game-select"
+              aria-label="Game to chart"
+              value={game.steamAppId}
+              onChange={(event) =>
+                selectGame(Number(event.currentTarget.value))
+              }
+            >
+              {games.map(({ steamAppId, title }) => (
+                <option key={steamAppId} value={steamAppId}>
+                  {title}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <p className="price-visual-heading">
+              {game?.title ?? "Price history"}
+            </p>
+          )}
+          {heading && <p className="price-chart-game-gap">{heading}</p>}
+        </div>
         {historyReady && (
           <div className="price-chart-controls">
             <div
@@ -636,10 +760,10 @@ export function PriceChart({
               role="group"
               aria-label="Price history period"
             >
-              {windows.map(({ period }, index) => {
+              {periods.map((period, index) => {
                 const enabled = available[index];
                 const reason =
-                  hasDrawableHistory || addsCoverage.some(Boolean)
+                  hasDrawableHistory || available.some(Boolean)
                     ? "No older prices yet"
                     : "More history needed";
                 return (
@@ -663,9 +787,11 @@ export function PriceChart({
                 );
               })}
             </div>
-            <p id={periodHint} className="price-chart-period-hint">
-              {showHint && "More history needed"}
-            </p>
+            {showHint && (
+              <p id={periodHint} className="price-chart-period-hint">
+                More history needed
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -682,57 +808,51 @@ export function PriceChart({
         />
       ) : (
         <div className="price-chart-empty">
-          {historyReady && recentPoints.length > 1 ? (
+          {recentPoints.length > 0 && (
             <ol
-              className="price-chart-recent"
+              className={
+                recentPoints.length === 1 && current
+                  ? "price-chart-recent price-chart-current"
+                  : "price-chart-recent"
+              }
               aria-label="Recent price observations"
               role="list"
             >
               {recentPoints.map((point, index) => (
                 <li key={point.day}>
                   {index > 0 && <span aria-hidden="true">→ </span>}
-                  {dayLabel.format(point.day * dayMs)}{" "}
-                  {price(point.cents / 100)}
-                  {index > 0 &&
-                    point.storeId &&
-                    ` · ${storeName(point.storeId)}`}
+                  <time
+                    dateTime={new Date(point.day * dayMs)
+                      .toISOString()
+                      .slice(0, 10)}
+                  >
+                    {recentPoints.length === 1 && point === current
+                      ? checkedLabel(point, today)
+                      : `${dayLabel.format(point.day * dayMs)} ${price(point.cents / 100)}${point.storeId ? ` · ${storeName(point.storeId)}` : ""}`}
+                  </time>
                 </li>
               ))}
             </ol>
-          ) : (
-            <p className="price-chart-current">
-              {current && (
-                <span>
-                  {checkedLabel(current, today)}
-                  {targetDetail && ` · ${targetDetail}`}
-                </span>
-              )}
-            </p>
           )}
           <p role="status">
-            {!game
-              ? unavailable
-                ? "Price history returns when store prices load."
-                : "Checking prices…"
-              : historyReady
-                ? [
-                    firstDay !== undefined &&
-                      `Tracking since ${dayLabel.format(firstDay * dayMs)}`,
-                    points.length !== 2 &&
-                      `${plural(points.length, "price")} observed`,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")
-                : !history.isError && "Loading price history…"}
+            {historyError
+              ? "Price history unavailable"
+              : [
+                  firstDay !== undefined &&
+                    `Tracking since ${dayLabel.format(firstDay * dayMs)}`,
+                  points.length !== 2 &&
+                    `${plural(points.length, "price")} observed`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
           </p>
         </div>
       )}
-      <p className="price-chart-low-note">
-        {history.isError
-          ? "Price history unavailable"
-          : datedLow &&
-            `Lowest recorded ${price(datedLow.price)} · ${monthLabel.format(Date.parse(datedLow.date))} (CheapShark)`}
-      </p>
+      {datedLow && (
+        <p className="price-chart-low-note">
+          {`Lowest ever ${price(datedLow.price)} · ${monthLabel.format(Date.parse(datedLow.date))} (CheapShark)`}
+        </p>
+      )}
     </figure>
   );
 }

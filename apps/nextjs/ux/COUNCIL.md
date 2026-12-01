@@ -482,3 +482,29 @@ Opus B, astra's lens, 9.0 (9.28 weighted, states gate fails):
    queue are marked failed without asking Steam; ledger Retry needs the game
    in its name; missing full stop in partial-coverage copy.
 
+
+**Round 14 (2026-12-01).** Items 1, 2 and 6 of the round-14 list fixed in this
+session; items 3–5 by Codex `gpt-6.2-sol` workers (`specs14/r14-wishlist`,
+`r14-deals`) after the usage reset.
+- Aged ≠ outage: price queries are stale and re-checked when the oldest
+  upstream read ages out (`priceExpiryOptions`: staleTime/refetchInterval from
+  `readExpiresIn`, 1 s after expiry, 60 s back-off only when the answer itself
+  came back expired), also on game detail's getGameDetails. "Couldn't be
+  checked" counts only failed fetches, catalog data or offline. Reads up to
+  2 min ahead of the device clock count as fresh. Price clock back to 30 s.
+- Coverage copy: "Only Steam listed a price" only from a live check (shared
+  `ONLY_STEAM`, Home = Wishlist); stale Steam baseline on game detail gets its
+  own "checked N min ago".
+- Edition checks: over-cap offers and a full lookup queue stay "pending" (the
+  client follows up), never "failed" unasked; Retry is named for its game;
+  full stops on partial-coverage copy.
+- Workers: Wishlist chart defaults to the game with the most history (picker),
+  history stays drawn in an outage, the gap band sits below the plot; Deals
+  eyebrow and radar share one denominator, compared offers lead, uncompared
+  rows are compact on phones, Track padded at mid widths, "Edition" label, wider
+  title column at 1024–1279. Reverted the worker's "Find it on Steam to track"
+  for offers Steam doesn't sell (they aren't on Steam; Track works by app id).
+Integration: the coarse-pointer block in styles.css is unlayered, so it beats
+every page stylesheet; phone Deals title padding (13 → 14 px, 43 → 45 px tall)
+had to go there. Audit: all gates (106 captures); e2e 150/150; validators 269;
+api 16; lint 10 known.

@@ -109,6 +109,11 @@
     margin-top: 8px;
   }
 
+  .price-radar-coverage {
+    display: block;
+    font-weight: 600;
+  }
+
   .price-radar .price-radar-plot {
     width: 220px;
     height: 220px;
@@ -237,18 +242,6 @@
     justify-content: space-between;
     align-items: start;
     gap: 8px;
-    min-height: calc(var(--price-chart-period-height) + 1lh);
-  }
-
-  /* "Price history" becomes "Game · $x above your target" once prices load;
-     two lines are kept from the start so the chart doesn't grow. */
-  .price-chart .price-visual-heading {
-    display: -webkit-box;
-    min-height: 2lh;
-    overflow: hidden;
-    text-wrap: balance;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
   }
 
   .price-chart-controls {
@@ -345,17 +338,16 @@
     transform-origin: left;
   }
 
-  /* Two caption lines accommodate a wrapped price or the target key. */
-  .price-chart-caption,
-  .price-chart-low-note {
+  /* Keep the plot steady when a check restores the current price. */
+  .price-chart-caption {
     min-height: 2lh;
   }
 
   .price-chart-target-note {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 6px;
     color: var(--muted-foreground);
-    font-family: var(--font-mono);
-    font-size: 12px;
   }
 
   .price-chart-observations {
@@ -370,7 +362,6 @@
     display: grid;
     align-content: start;
     gap: 4px;
-    min-height: calc(var(--price-chart-plot-height) + 2lh + 4px);
   }
 
   .price-chart-recent {
@@ -388,19 +379,8 @@
     display: flex;
     align-items: baseline;
     gap: 8px;
-    min-height: 1lh;
     color: var(--foreground);
     font-weight: 600;
-  }
-
-  .price-chart-current:empty::before {
-    content: none;
-  }
-
-  @media (width < 640px) {
-    .price-chart-current {
-      min-height: 2lh;
-    }
   }
 
   .price-chart-current::before {
@@ -458,7 +438,6 @@
 
     .price-chart {
       --price-chart-plot-height: 87px;
-      min-height: 160px;
     }
   }
 
@@ -481,7 +460,6 @@
 
     .price-chart {
       --price-chart-plot-height: 107px;
-      min-height: 190px;
     }
   }
 

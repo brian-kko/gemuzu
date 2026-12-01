@@ -1,4 +1,49 @@
 @layer components {
+  /* Limit the shift to either the compact state or the drawn chart. */
+  .price-chart-loading {
+    min-height: calc(var(--price-chart-plot-height) + 2lh);
+  }
+
+  .price-chart:has(.price-chart-plot) .price-chart-header {
+    min-height: calc(var(--price-chart-period-height) + 1lh);
+  }
+
+  .price-chart-target-note path {
+    stroke: currentColor;
+    stroke-dasharray: 4 3;
+  }
+
+  .price-chart-game {
+    min-width: 0;
+  }
+
+  .price-chart-game-select {
+    max-width: 100%;
+    min-height: 28px;
+    padding-inline: 6px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--background);
+    color: var(--foreground);
+    font-weight: 600;
+  }
+
+  .price-chart-game-select:focus-visible {
+    outline: 2px solid var(--signal);
+    outline-offset: 2px;
+  }
+
+  .price-chart-game-gap {
+    color: var(--muted-foreground);
+  }
+
+  @media (pointer: coarse) {
+    .price-chart-game-select {
+      min-width: 44px;
+      min-height: 44px;
+    }
+  }
+
   /* A compact art/title row keeps the decision and actions together at every width. */
   .game-card.watch-card {
     display: grid;

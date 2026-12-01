@@ -298,12 +298,28 @@ function measure(page: Page, phone: boolean) {
     const chartOverlaps = [
       ...document.querySelectorAll(".price-chart"),
     ].flatMap((chart) => {
+      const badBands = [
+        ...chart.querySelectorAll<SVGRectElement>(".price-chart-gap"),
+      ].flatMap((band) => {
+        const plotBottom = Number(band.ownerSVGElement?.dataset.plotBottom);
+        const target = chart.querySelector(".price-chart-target path");
+        const targetBottom = target?.getBoundingClientRect().bottom;
+        const bandTop = band.getBoundingClientRect().top;
+        return [
+          ...(!Number.isFinite(plotBottom) || band.y.baseVal.value < plotBottom
+            ? ["No data band enters the price plot"]
+            : []),
+          ...(targetBottom !== undefined && bandTop - targetBottom < 3
+            ? ["No data band is within 3 px of the target line"]
+            : []),
+        ];
+      });
       const annotations = [
         ...chart.querySelectorAll(
           ".price-chart-target text, .price-chart-gap-label, .price-chart-today",
         ),
       ].filter(visible);
-      return annotations.flatMap((first, index) => {
+      const labelOverlaps = annotations.flatMap((first, index) => {
         const a = first.getBoundingClientRect();
         const padA = first.matches(".price-chart-today") ? 1 : 0;
         return annotations.slice(index + 1).flatMap((second) => {
@@ -319,6 +335,7 @@ function measure(page: Page, phone: boolean) {
             : [];
         });
       });
+      return [...badBands, ...labelOverlaps];
     });
     const narrowFeaturedTitles = isPhone
       ? [...document.querySelectorAll(".deal-featured .deal-title")]
@@ -686,10 +703,10 @@ test("states: empty collection, filters, views, dialogs", async ({
   }
 });
 
-test("layout: gap and target chart labels at split and laptop widths", async ({
+test("layout: Wishlist chart loading and annotations at each review width", async ({
   browser,
 }) => {
-  for (const viewport of ["split", "laptop"] as const) {
+  for (const viewport of ["phone", "split", "laptop", "desktop"] as const) {
     for (const theme of ["dark", "light"] as const) {
       const { context, page, log } = await newPage(browser, viewport, theme);
       // A guest with a saved list has this cookie from earlier visits.
@@ -726,6 +743,10 @@ test("layout: gap and target chart labels at split and laptop widths", async ({
         price: 20,
         storeId: "1",
       }));
+      let releaseHistory = () => undefined as void;
+      const historyHeld = new Promise<void>(
+        (resolve) => (releaseHistory = resolve),
+      );
       const t = initTRPC.create({ transformer: SuperJSON });
       const router = t.router({
         backlog: t.router({
@@ -755,12 +776,15 @@ test("layout: gap and target chart labels at split and laptop widths", async ({
               ],
             },
           })),
-          getPriceHistory: t.procedure.input(z.unknown()).query(() => ({
-            points,
-            steps: [],
-            observedSince: points[0]?.date ?? null,
-            allTimeLow: null,
-          })),
+          getPriceHistory: t.procedure.input(z.unknown()).query(async () => {
+            await historyHeld;
+            return {
+              points,
+              steps: [],
+              observedSince: points[0]?.date ?? null,
+              allTimeLow: null,
+            };
+          }),
         }),
       });
       await page.route("**/api/auth/get-session**", (route) =>
@@ -782,12 +806,24 @@ test("layout: gap and target chart labels at split and laptop widths", async ({
           body: await response.text(),
         });
       });
-      await page.goto("/wishlist");
+      try {
+        await page.goto("/wishlist", { waitUntil: "domcontentloaded" });
+        const chart = page.getByRole("group", {
+          name: "Wishlist price history",
+        });
+        await expect(chart.getByText("Loading price history…")).toBeVisible();
+        await expect(page.locator(".watch-current-price")).toHaveText("$60.00");
+      } finally {
+        releaseHistory();
+      }
       await settle(page);
-      await expect(page.locator(".price-chart-target-note")).toHaveText(
-        "- - Your target $25.00",
-      );
-      await expect(page.locator(".price-chart-target text")).toHaveCount(0);
+      await expect(
+        page.locator(".price-chart").getByText("Your target $25.00"),
+      ).toBeVisible();
+      if (viewport === "split" || viewport === "laptop") {
+        await expect(page.locator(".price-chart-target-note")).toBeVisible();
+        await expect(page.locator(".price-chart-target text")).toHaveCount(0);
+      }
       await expect(page.locator(".price-chart-gap")).toHaveAttribute(
         "height",
         "8",
@@ -795,9 +831,11 @@ test("layout: gap and target chart labels at split and laptop widths", async ({
       await expect(page.locator(".price-chart-gap-label")).toHaveText(
         "No data",
       );
-      await page.locator(".price-chart-today").focus();
-      const metrics = await measure(page, false);
+      await expect(page.getByText(/^History unavailable$/i)).toHaveCount(0);
+      const metrics = await measure(page, viewport === "phone");
       expect(metrics.chartOverlaps).toEqual([]);
+      expect(metrics.cls).toBeLessThan(0.1);
+      await page.locator(".price-chart-today").focus();
       await auditPage(
         page,
         log,

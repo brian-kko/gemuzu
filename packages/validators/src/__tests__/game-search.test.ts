@@ -67,9 +67,7 @@ describe("Game search & collection feed", () => {
 
   it("does not report non-USD prices as USD", () => {
     const [result] = parseSteamStoreSearch({
-      items: [
-        { name: "Game", id: 20, price: { currency: "EUR", final: 999 } },
-      ],
+      items: [{ name: "Game", id: 20, price: { currency: "EUR", final: 999 } }],
     });
     expect(result?.price).toBeNull();
   });
@@ -93,9 +91,9 @@ describe("Game search & collection feed", () => {
   });
 
   it("bounds the collection feed request", () => {
-    expect(
-      CollectionFeedInputSchema.parse({ steamAppIds: [570] }).limit,
-    ).toBe(60);
+    expect(CollectionFeedInputSchema.parse({ steamAppIds: [570] }).limit).toBe(
+      60,
+    );
     expect(
       CollectionFeedInputSchema.safeParse({
         steamAppIds: Array.from({ length: 25 }, (_, i) => i + 1),

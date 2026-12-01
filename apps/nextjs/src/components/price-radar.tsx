@@ -76,6 +76,7 @@ function labelFor({ deal, savingCents, titleMatch }: Dot) {
 export function PriceRadar({
   groups,
   beatSteam,
+  comparisonCoverage,
   steamSales,
   ties,
   steamCheaper,
@@ -84,6 +85,7 @@ export function PriceRadar({
 }: {
   groups: ComparedDeal[];
   beatSteam: number;
+  comparisonCoverage: string;
   steamSales: number;
   ties: number;
   steamCheaper: number;
@@ -265,9 +267,11 @@ export function PriceRadar({
         </ul>
       </div>
       <figcaption className="price-radar-caption">
+        <span className="price-radar-coverage">
+          {beatSteam} beat Steam · {comparisonCoverage}
+        </span>
         <span>
           {[
-            beatSteam > 0 && `${beatSteam} beat Steam`,
             ties > 0 && `${ties} same as Steam`,
             steamCheaper > 0 && `${steamCheaper} cheaper at Steam`,
             steamSales > 0 &&

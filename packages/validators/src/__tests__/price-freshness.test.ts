@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  CLOCK_SKEW_TOLERANCE_MS,
   needsBaseGameTargetConfirmation,
   priceFreshness,
 } from "../price-freshness";
@@ -43,8 +44,17 @@ describe("priceFreshness", () => {
     });
   });
 
-  it("fails closed on missing, invalid or future timestamps", () => {
-    for (const invalid of [undefined, null, "invalid", start + 1]) {
+  it("accepts reads up to two minutes ahead of a slow device clock", () => {
+    expect(priceFreshness(reads, start - 90_000)).toEqual({
+      live: true,
+      steam: true,
+      comparison: true,
+    });
+    expect(priceFreshness(reads, start - 121_000).live).toBe(false);
+  });
+
+  it("fails closed on missing, invalid or far-future timestamps", () => {
+    for (const invalid of [undefined, null, "invalid", start + 121_000]) {
       expect(
         priceFreshness(
           { offersCheckedAt: invalid, steamCheckedAt: invalid },
@@ -58,6 +68,10 @@ describe("priceFreshness", () => {
     }
     expect(priceFreshness(undefined, start).live).toBe(false);
   });
+});
+
+it("tolerates two minutes of clock skew", () => {
+  expect(CLOCK_SKEW_TOLERANCE_MS).toBe(120_000);
 });
 
 describe("needsBaseGameTargetConfirmation", () => {

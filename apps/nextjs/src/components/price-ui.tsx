@@ -50,7 +50,9 @@ function subscribePriceClock(onChange: () => void) {
     priceClock = window.setInterval(() => {
       priceTime = Date.now();
       for (const listener of priceClockListeners) listener();
-    }, 1000);
+      // Coarse on purpose: a refetch is scheduled for each price's expiry
+      // (see readExpiresIn), so this only ages labels and catches stragglers.
+    }, 30_000);
   }
   return () => {
     priceClockListeners.delete(onChange);
@@ -158,6 +160,45 @@ export function alertFor(
   return result.reason ?? "WAIT";
 }
 
+/**
+ * Milliseconds until the oldest upstream read behind these prices passes the
+ * freshness window. Negative once it has.
+ */
+export function readExpiresIn(prices: Prices | null | undefined, now: number) {
+  if (!prices || prices.source === "catalog") return 0;
+  const reads = [prices.offersCheckedAt, prices.steamCheckedAt]
+    .filter((at): at is string => at != null)
+    .map((at) => Math.min(Date.parse(at), now));
+  if (!reads.length || reads.some(Number.isNaN)) return 0;
+  return Math.min(...reads) + PRICE_CACHE_TTL_MS - now;
+}
+
+interface PriceQueryState {
+  state: {
+    data?: { prices?: Prices | null } | undefined;
+    dataUpdatedAt: number;
+  };
+}
+
+/**
+ * Query options that keep any query carrying `prices` live: stale and due for
+ * a re-check when the oldest upstream read ages out, not when this tab fetched.
+ */
+export const priceExpiryOptions = {
+  staleTime: (query: PriceQueryState) =>
+    Math.max(0, readExpiresIn(query.state.data?.prices, Date.now())),
+  // If the server keeps answering with an aged read, back off to once a minute.
+  refetchInterval: (query: PriceQueryState) => {
+    const prices = query.state.data?.prices;
+    if (!prices || prices.source === "catalog") return false;
+    const now = Date.now();
+    const left = readExpiresIn(prices, now);
+    if (left > 0) return left + 1_000;
+    // Expired: re-check now unless this answer already came back expired.
+    return query.state.dataUpdatedAt < now + left ? 1_000 : 60_000;
+  },
+} as const;
+
 export function useGamePriceOptions() {
   const trpc = useTRPC();
   const client = useTRPCClient();
@@ -166,7 +207,9 @@ export function useGamePriceOptions() {
     const options = trpc.backlog.getGamePrices.queryOptions(input, {
       enabled,
       retry: false,
-      staleTime: PRICE_CACHE_TTL_MS,
+      // Re-check as soon as a price ages out, so an open page stays live
+      // instead of quietly falling back to "last checked".
+      ...priceExpiryOptions,
       ...priceRefetchOptions,
     });
     return {
@@ -210,6 +253,13 @@ export function useWishlistPrices(items: BacklogItem[]) {
     });
     const verified = state === "live" || state === "steam-only";
     const alert = verified ? alertFor(item, prices) : null;
+    // A price that has only aged out is being re-checked, not missing.
+    const failed =
+      state === "unavailable" ||
+      (state === "cached" &&
+        (query?.isError === true ||
+          prices?.source === "catalog" ||
+          !connection.online));
     const free =
       verified &&
       prices?.currentPrice === 0 &&
@@ -222,6 +272,7 @@ export function useWishlistPrices(items: BacklogItem[]) {
       free,
       buyNow: free || alert === "ALL_TIME_LOW" || alert === "TARGET_MET",
       checkedAt: priceCheckedAt(prices),
+      failed,
     };
   });
   return {
@@ -243,9 +294,7 @@ export function useWishlistPrices(items: BacklogItem[]) {
     ),
     refresh: () => Promise.all(queries.map((query) => query.refetch())),
     alerts: rows.filter((row) => row.buyNow),
-    unchecked: rows.filter(
-      (row) => row.state === "unavailable" || row.state === "cached",
-    ),
+    unchecked: rows.filter((row) => row.failed),
   };
 }
 
@@ -385,6 +434,8 @@ export function priceLabel(state: PriceState) {
         : "Store price";
 }
 
+export const ONLY_STEAM = "Only Steam listed a price";
+
 /** The saving versus Steam, the price most people would otherwise pay. */
 export function steamDelta(
   prices: Prices | null | undefined,
@@ -395,6 +446,13 @@ export function steamDelta(
     return null;
   const comparison = compareToSteam(prices.currentPrice, prices.steamPrice);
   if (!comparison) return null;
+  // One seller is not a comparison: say what was found, as Wishlist does.
+  if (
+    comparison.kind === "same" &&
+    prices.deals.length > 0 &&
+    prices.deals.every((deal) => deal.storeID === "1")
+  )
+    return ONLY_STEAM;
   return comparison.kind === "cheaper"
     ? `${money(comparison.savingCents / 100)} less than Steam`
     : comparison.kind === "same"

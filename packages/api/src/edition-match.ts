@@ -160,6 +160,11 @@ async function enrichSteamTitle(
     cached === undefined
       ? queueSteamMatch(normalized)
       : Promise.resolve(cached);
+  // A full queue means Steam wasn't asked yet; that's not a failed check.
+  if (!lookup) {
+    publish({ steamLookupStatus: "pending" });
+    return;
+  }
   const mapping = await lookup;
   if (!mapping) {
     publish({ steamLookupStatus: mapping === null ? "none" : "failed" });
@@ -271,9 +276,9 @@ export async function addSteamEditionMatches(offers: Deal[], budgetMs = 1500) {
           if (withinBudget()) enriched[index] = { ...offer, ...result };
         }),
       );
-    } else {
-      enriched[index] = { ...offer, steamLookupStatus: "failed" };
     }
+    // Past this request's lookup cap Steam was never asked: the offer stays
+    // "pending" so the client's per-title follow-up checks it.
   }
   await waitForLookups(pending, deadlineAt);
   accepting = false;

@@ -472,3 +472,24 @@ test("exact Deluxe and Digital Deluxe packages retain their separate identities"
     { packageId: 1002, quote: { price: 69.99 } },
   ]);
 });
+
+test("offers past the per-request lookup cap stay pending instead of failing unasked", async () => {
+  const fetch = vi.fn(() => Promise.resolve(Response.json({ items: [] })));
+  vi.stubGlobal("fetch", fetch);
+  const { addSteamEditionMatches } = await import("../src/edition-match");
+  const offers = Array.from({ length: 45 }, (_, index) => ({
+    ...offer,
+    id: `deal-${index}`,
+    title: `Unmatched Game ${index}`,
+  }));
+  const result = await addSteamEditionMatches(offers);
+  expect(
+    result.slice(0, 40).every((deal) => deal.steamLookupStatus === "none"),
+  ).toBe(true);
+  expect(result.slice(40).map((deal) => deal.steamLookupStatus)).toEqual(
+    Array(5).fill("pending"),
+  );
+  expect(result.some((deal) => deal.steamLookupStatus === "failed")).toBe(
+    false,
+  );
+});

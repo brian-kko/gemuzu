@@ -1423,6 +1423,9 @@
   .store-baseline {
     @apply bg-muted/60 -mx-2 rounded px-2;
   }
+  .baseline-age {
+    @apply text-muted-foreground font-sans text-xs font-normal;
+  }
   .baseline-tag {
     @apply text-muted-foreground ml-1 text-xs font-normal;
   }
@@ -2293,6 +2296,13 @@
     display: inline-block;
     padding-block: 13px;
     margin-block: -13px;
+  }
+  /* Phone Deals rows keep titles inline, so the hit area is the text box plus
+     padding; 13px leaves a 15px title at 43px. Padding doesn't move the text. */
+  @media (width < 768px) {
+    .deal-results .deal-title > a {
+      padding-block: 14px;
+    }
   }
 }
 

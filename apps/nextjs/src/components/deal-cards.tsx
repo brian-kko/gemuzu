@@ -188,6 +188,11 @@ const storeArt = (deal: Deal) =>
 
 const offerAnchor = (deal: Deal) => `offer-${encodeURIComponent(deal.id)}`;
 
+const settledWithoutComparison = (comparison: DealComparison) =>
+  comparison.kind !== "checking" &&
+  comparison.kind !== "steam-offer" &&
+  !hasSteamComparison(comparison);
+
 function SteamQuoteLine({
   deal,
   comparison,
@@ -231,7 +236,12 @@ function SteamQuoteLine({
         {retrySteam && (
           <>
             {" · "}
-            <button type="button" className="text-link" onClick={retrySteam}>
+            <button
+              type="button"
+              className="text-link"
+              aria-label={`Retry the Steam check for ${deal.title}`}
+              onClick={retrySteam}
+            >
               Retry
             </button>
           </>
@@ -242,15 +252,15 @@ function SteamQuoteLine({
   return (
     <>
       <span className="deal-steam-amount">
-        {/* Narrow ledgers show "ed." (CSS) under a "Steam" column header;
-            the full words stay for screen readers. */}
-        <span
-          className="ledger-label"
-          data-edition={comparison.edition || undefined}
-        >
+        <span className="ledger-label">
           <span className="ledger-label-long">
             {comparison.edition ? "Steam edition" : "Steam"}
           </span>
+          {comparison.edition && (
+            <span className="ledger-edition-label" aria-hidden="true">
+              Edition
+            </span>
+          )}
         </span>{" "}
         <span className="ledger-value">
           {price(comparison.steamCents / 100)}
@@ -297,12 +307,14 @@ function SteamResult({
 export function DealCards({
   groups,
   rowMoves,
+  groupUncompared,
   steamOnlyAction,
   biggest,
   now,
 }: {
   groups: VisibleDeal[];
   rowMoves: number;
+  groupUncompared: boolean;
   steamOnlyAction?: { count: number; onClick: () => void };
   biggest?: string;
   now: number;
@@ -311,6 +323,14 @@ export function DealCards({
   const cards = groups.filter(({ slot }) => slot === "card");
   const rows = groups.filter(({ slot }) => slot === "row");
   const steam = groups.filter(({ slot }) => slot === "steam");
+  const firstUncompared = groupUncompared
+    ? rows.findIndex(({ comparison }) => settledWithoutComparison(comparison))
+    : -1;
+  const uncomparedTail =
+    firstUncompared === -1 ? [] : rows.slice(firstUncompared);
+  const showDivider = uncomparedTail.every(({ comparison }) =>
+    settledWithoutComparison(comparison),
+  );
   const ledger = useRef<HTMLDivElement>(null);
   const previousLayout = useRef({
     rowMoves,
@@ -365,7 +385,20 @@ export function DealCards({
       )}
       {rows.length > 0 && (
         <div className="deal-edition-list deal-ledger-rows" ref={ledger}>
-          {rows.map(render)}
+          {rows.flatMap((group, index) =>
+            showDivider && index === firstUncompared
+              ? [
+                  <h3
+                    className="deal-uncompared-divider"
+                    key="uncompared-divider"
+                  >
+                    No Steam comparison · {uncomparedTail.length}{" "}
+                    {uncomparedTail.length === 1 ? "offer" : "offers"}
+                  </h3>,
+                  render(group),
+                ]
+              : render(group),
+          )}
         </div>
       )}
       {steam.length > 0 && (
@@ -420,6 +453,7 @@ function DealOffer({
     (!("steamCents" in comparison) ||
       Math.abs(normalCents - comparison.steamCents) > 1);
   const result = hasSteamComparison(comparison);
+  const compact = !card && settledWithoutComparison(comparison);
 
   return (
     <article
@@ -432,6 +466,7 @@ function DealOffer({
       )}
       data-testid="deal-card"
       data-deal-key={group.key}
+      data-uncompared={compact || undefined}
       tabIndex={-1}
     >
       <div className={cn("deal-art", !card && "deal-row-art")}>

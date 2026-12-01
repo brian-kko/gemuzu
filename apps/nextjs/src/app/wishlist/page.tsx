@@ -30,6 +30,7 @@ import {
   bestOffer,
   lastChecked,
   LegacyWatchNotice,
+  ONLY_STEAM,
   priceLabel,
   PriceTrack,
   steamDelta,
@@ -40,14 +41,22 @@ import {
   watchTitle,
 } from "~/components/price-ui";
 
+const historicalLowMonth = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
 function WatchCard({
   row: { item, prices, state, alert, free, buyNow, checkedAt },
   pagePricesUnavailable,
+  observedLow,
   onOwned,
   moveBusy,
 }: {
   row: ReturnType<typeof useWishlistPrices>["rows"][number];
   pagePricesUnavailable: boolean;
+  observedLow?: ReturnType<typeof useWishlistPriceChart>["observedLow"];
   onOwned: (item: BacklogItem, prices: Prices | undefined) => void;
   /** Another move is in flight; one at a time keeps the panel coherent. */
   moveBusy: boolean;
@@ -61,12 +70,15 @@ function WatchCard({
   const offer = bestOffer(prices);
   const verified = state === "live" || state === "steam-only";
   const showHistory = pending || verified;
-  const onlySteam = verified && offer?.stores === 1 && offer.store === "Steam";
+  // Only when the other stores were actually checked (live) and had nothing.
+  const onlySteam =
+    delta === ONLY_STEAM ||
+    (state === "live" && offer?.stores === 1 && offer.store === "Steam");
   const source =
     state === "cached" && prices
       ? lastChecked(checkedAt)
       : onlySteam
-        ? "Only Steam listed a price"
+        ? ONLY_STEAM
         : offer
           ? `at ${offer.store} · ${state === "steam-only" ? "Other stores couldn’t be checked" : `${plural(offer.stores, "store")} compared`}`
           : null;
@@ -203,13 +215,11 @@ function WatchCard({
           {showHistory && (
             <div>
               <dt>
-                {!pending && prices?.historicalLow == null
-                  ? "History unavailable"
-                  : prices?.historicalLowSource === "cheapshark"
-                    ? "Lowest ever"
-                    : prices?.historicalLowSource === "catalog"
-                      ? "Lowest recorded"
-                      : "Price history"}
+                {prices?.historicalLowSource === "catalog"
+                  ? "Lowest recorded"
+                  : prices?.historicalLow == null && observedLow
+                    ? "Lowest seen"
+                    : "Lowest ever"}
               </dt>
               <dd className="watch-secondary-value">
                 {pending ? (
@@ -217,19 +227,40 @@ function WatchCard({
                     className="watch-skeleton watch-skeleton-value"
                     aria-hidden="true"
                   />
+                ) : prices?.historicalLow == null ? (
+                  observedLow ? (
+                    <>
+                      {price(observedLow.price)}
+                      <span className="watch-history-note">
+                        {" "}
+                        · since {observedLow.since}
+                      </span>
+                    </>
+                  ) : (
+                    "Not known yet"
+                  )
                 ) : (
                   <>
-                    {price(prices?.historicalLow)}
-                    {prices?.historicalLow != null &&
-                      prices.historicalLowSource === "catalog" && (
-                        <span
-                          className="watch-history-note"
-                          title={`Saved ${prices.historicalLowAsOf ?? "catalog data"}`}
-                        >
+                    {price(prices.historicalLow)}
+                    {prices.historicalLowSource === "cheapshark" &&
+                      prices.historicalLowDate && (
+                        <span className="watch-history-note">
                           {" "}
-                          · saved
+                          ·{" "}
+                          {historicalLowMonth.format(
+                            Date.parse(prices.historicalLowDate),
+                          )}
                         </span>
                       )}
+                    {prices.historicalLowSource === "catalog" && (
+                      <span
+                        className="watch-history-note"
+                        title={`Saved ${prices.historicalLowAsOf ?? "catalog data"}`}
+                      >
+                        {" "}
+                        · saved
+                      </span>
+                    )}
                   </>
                 )}
               </dd>
@@ -377,7 +408,7 @@ export default function WishlistPage() {
     refresh,
     refreshing,
   } = useWishlistPrices(items);
-  const chart = useWishlistPriceChart(rows, pending);
+  const chart = useWishlistPriceChart(rows, pending, offline);
   const targetsMet = alerts.filter((row) => row.alert === "TARGET_MET").length;
   const wishlist = [
     ...rows,
@@ -561,9 +592,7 @@ export default function WishlistPage() {
         visual={
           hasPriceWatches &&
           !offline && (
-            // A price outage keeps the chart (and the masthead's shape); it
-            // says once that history returns when prices load.
-            <PriceChart {...chart} unavailable={pricesUnavailable} />
+            <PriceChart {...chart} unavailable={pricesUnavailable || pending} />
           )
         }
       >
@@ -582,7 +611,7 @@ export default function WishlistPage() {
                 : alerts.length
                   ? `${plural(alerts.length, "game")} worth buying now.`
                   : partialCoverage
-                    ? `No target hits among ${rows.length - unchecked.length} of ${rows.length} games checked`
+                    ? `No target hits among ${rows.length - unchecked.length} of ${rows.length} games checked.`
                     : "Nothing has hit your targets yet."}
           </p>
           <p className="checked-at">
@@ -733,6 +762,11 @@ export default function WishlistPage() {
                   key={row.item.steamAppId}
                   row={row}
                   pagePricesUnavailable={hideChart}
+                  observedLow={
+                    chart.game?.steamAppId === row.item.steamAppId
+                      ? chart.observedLow
+                      : undefined
+                  }
                   moveBusy={moveBusy}
                   onOwned={(owned, ownedPrices) =>
                     void moveToLibrary(owned, ownedPrices)
