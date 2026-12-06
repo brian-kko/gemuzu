@@ -150,10 +150,6 @@
       min-width: 44px;
       min-height: 44px;
     }
-
-    .price-chart .price-chart-caption {
-      min-height: calc(1lh + 44px);
-    }
   }
 
   /* A compact art/title row keeps the decision and actions together at every width. */
@@ -175,6 +171,14 @@
   @media (width >= 640px) {
     .game-card.watch-card[data-price-watch] {
       min-height: 390px;
+    }
+
+    /* Steam-only cards have no comparison line; don't keep its space as a
+       blank tail under View game. */
+    .game-card.watch-card[data-price-watch]:has(
+        .watch-steam-comparison[hidden]
+      ) {
+      min-height: 340px;
     }
   }
 

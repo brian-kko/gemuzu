@@ -1350,7 +1350,14 @@
 
     .deal-results .deal-row[data-steam-sale] .deal-actions {
       grid-column: 4;
+      /* The uncompared rows' minmax(0, …) tracks squeezed "Buy at Steam"
+         onto two lines. */
+      grid-template-columns: max-content max-content;
       justify-content: end;
+    }
+
+    .deal-results .deal-row[data-steam-sale] .deal-buy {
+      white-space: nowrap;
     }
   }
 
