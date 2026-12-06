@@ -737,3 +737,15 @@ pass): `ux/reviews/opus-r17.md`. astra hit the Codex limit; it re-runs at
 Also: the UX audit builds into `.next-ux` (it had been replacing the files
 of a running `next start` on `.next`, giving 500s on :3100), and its
 price-font check measures a shown price only.
+
+**Round 19 review (2026-12-06).** Opus 9.4 (9.45 weighted, all gates pass):
+`ux/reviews/opus-r19.md`. Round 20 (integrator):
+1. Phone Wishlist cards size to their content (no fixed 416 px reserve;
+   tails 58–79 px → 13 px of padding); the loading card matches a live
+   card's lines, so a card only ever loses the comparison line a Steam-only
+   listing hides.
+2. A wishlisted deck card keeps its price in line at 768–1023: the wishlist
+   chip is an equal peer of "I own this" and reads "♥ Wishlisted" below
+   1024 px (e2e at 768/840/1024).
+3. The Home alert tile's caption doesn't repeat its value's "at Steam"
+   ("other stores paused" / "other stores didn't respond"; e2e).
