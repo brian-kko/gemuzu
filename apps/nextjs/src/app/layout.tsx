@@ -105,7 +105,10 @@ export default async function RootLayout(props: { children: React.ReactNode }) {
                 <a className="skip-link" href="#main">
                   Skip to content
                 </a>
-                <Navbar />
+                <Navbar
+                  // Only providers with credentials configured are offered.
+                  google={Boolean(env.AUTH_GOOGLE_ID && env.AUTH_GOOGLE_SECRET)}
+                />
                 <MotionRoot />
                 <PwaSupport />
                 <div id="main" tabIndex={-1} className="outline-none">

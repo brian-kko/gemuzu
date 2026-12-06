@@ -3173,8 +3173,13 @@ test("wishlist targets persist in guest mode and drive alerts", async ({
   await expect(watch.locator(".price-track")).toBeVisible();
   await expect(page.getByText("1 of 2 at your price")).toBeVisible();
   await expect(page.getByText("1 game worth buying now.")).toBeVisible();
-  // The nav shows the alert count, not the list size, while alerts exist.
-  await expect(page.getByTestId("nav-wishlist")).toContainText("1 price alert");
+  // The badge keeps counting games; the alert is a separate dot.
+  await expect(page.getByTestId("nav-wishlist")).toContainText(
+    "2 wishlisted games, 1 price alert",
+  );
+  await expect(
+    page.getByTestId("nav-wishlist").locator(".nav-alert-dot"),
+  ).toBeVisible();
   await expect(watch.locator('[data-field="target"]')).toContainText("$25.00");
   await page
     .getByRole("button", { name: "Edit target price for Helldivers 2" })
@@ -3193,6 +3198,9 @@ test("wishlist targets persist in guest mode and drive alerts", async ({
   await expect(page.getByTestId("nav-wishlist")).toContainText(
     "2 wishlisted games",
   );
+  await expect(
+    page.getByTestId("nav-wishlist").locator(".nav-alert-dot"),
+  ).toHaveCount(0);
   await page.reload();
   await expect(watch.locator('[data-field="target"]')).toContainText("$5.00");
   await expect(page.getByRole("switch")).toHaveCount(0);

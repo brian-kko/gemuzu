@@ -78,7 +78,22 @@ export function BrandMark() {
   );
 }
 
-export function Navbar() {
+/** Starts a sign-in with one provider; a toast if it can't start. */
+async function signInWith(provider: "discord" | "google") {
+  const fail = () =>
+    toast.error("Sign in is unavailable right now. Try again.");
+  try {
+    const result = await authClient.signIn.social({
+      provider,
+      callbackURL: "/",
+    });
+    if (result.error) fail();
+  } catch {
+    fail();
+  }
+}
+
+export function Navbar({ google = false }: { google?: boolean }) {
   const pathname = usePathname();
   const session = authClient.useSession();
   const { items, isGuest } = useBacklog();
@@ -167,21 +182,25 @@ export function Navbar() {
                   <path d={path} />
                 </svg>
                 <span>{label}</span>
-                {id === "wishlist" && alerts.length > 0 ? (
-                  <span className="nav-count nav-alert">
-                    {alerts.length}
-                    <span className="sr-only">
-                      {alerts.length === 1 ? " price alert" : " price alerts"}
-                    </span>
-                  </span>
-                ) : count > 0 ? (
+                {/* The count always means games; alerts get their own dot,
+                    so the badge never jumps from "4" to "1". */}
+                {count > 0 && (
                   <span className="nav-count">
                     {count}
                     <span className="sr-only">
                       {id === "library" ? " owned games" : " wishlisted games"}
                     </span>
                   </span>
-                ) : null}
+                )}
+                {id === "wishlist" && alerts.length > 0 && (
+                  <span className="nav-dot nav-alert-dot">
+                    <span className="sr-only">
+                      {alerts.length === 1
+                        ? ", 1 price alert"
+                        : `, ${alerts.length} price alerts`}
+                    </span>
+                  </span>
+                )}
                 {id === "updates" && unread && (
                   <span className="nav-dot">
                     <span className="sr-only">New posts</span>
@@ -214,24 +233,39 @@ export function Navbar() {
                 Sign out
               </button>
             </div>
+          ) : google ? (
+            // More than one way in: a small menu, so the button doesn't
+            // promise one provider.
+            <details className="popover-picker sign-in-picker">
+              <summary>Sign in</summary>
+              <div
+                className="picker-menu"
+                role="group"
+                aria-label="Sign in with"
+              >
+                <button
+                  type="button"
+                  className="action secondary"
+                  onClick={() => void signInWith("google")}
+                >
+                  Continue with Google
+                </button>
+                <button
+                  type="button"
+                  className="action secondary"
+                  onClick={() => void signInWith("discord")}
+                >
+                  Continue with Discord
+                </button>
+              </div>
+            </details>
           ) : (
             <button
               className="action secondary"
-              onClick={async () => {
-                const fail = () =>
-                  toast.error("Sign in is unavailable right now. Try again.");
-                try {
-                  const result = await authClient.signIn.social({
-                    provider: "discord",
-                    callbackURL: "/",
-                  });
-                  if (result.error) fail();
-                } catch {
-                  fail();
-                }
-              }}
+              onClick={() => void signInWith("discord")}
             >
-              <span className="sm:hidden">Sign in</span>
+              {/* Names the provider on phones too. */}
+              <span className="sm:hidden">Sign in (Discord)</span>
               <span className="hidden sm:inline">Sign in with Discord</span>
             </button>
           )}

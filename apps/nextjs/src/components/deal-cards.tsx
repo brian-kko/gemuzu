@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 
 import { cn } from "@acme/ui";
@@ -707,6 +707,26 @@ function DealActions({ group }: { group: VisibleDeal }) {
   const saved = isSavedDeal(deal);
   const openAddGame = useAddGame();
   const [open, setOpen] = useState(false);
+  const toggle = useRef<HTMLDivElement>(null);
+  // Escape or a click outside closes the Track options, like the pickers.
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: Event) => {
+      if (event instanceof KeyboardEvent) {
+        if (event.key !== "Escape") return;
+        setOpen(false);
+        toggle.current?.querySelector("button")?.focus();
+        return;
+      }
+      if (!toggle.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("keydown", close);
+    document.addEventListener("pointerdown", close);
+    return () => {
+      document.removeEventListener("keydown", close);
+      document.removeEventListener("pointerdown", close);
+    };
+  }, [open]);
   const appId = deal.steamMatch?.steamAppId ?? deal.steamAppId;
   // The compact Track button shows whether the game is already tracked.
   const { items } = useBacklog();
@@ -740,7 +760,11 @@ function DealActions({ group }: { group: VisibleDeal }) {
         <span aria-hidden="true">↗</span>
       </a>
       {appId ? (
-        <div className="track-toggle" data-open={open || undefined}>
+        <div
+          className="track-toggle"
+          data-open={open || undefined}
+          ref={toggle}
+        >
           <button
             type="button"
             className="action secondary track-toggle-button"

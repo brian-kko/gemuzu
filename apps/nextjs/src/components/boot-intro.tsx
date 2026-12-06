@@ -9,7 +9,9 @@
  * click, or the Skip button ends it; the overlay catches that click so it
  * never presses something underneath. "?boot" replays it on demand.
  */
-export const bootScript = `(function(){var d=document.documentElement;try{if(matchMedia("(prefers-reduced-motion: reduce)").matches){d.dataset.boot="skip";return}var force=/[?&]boot(?:[=&]|$)/.test(location.search);if(!force&&sessionStorage.getItem("gemuzu-booted")){d.dataset.boot="skip";return}sessionStorage.setItem("gemuzu-booted","1");d.dataset.boot="play";var done=false;var s=function(e){if(done)return;done=true;d.dataset.boot="skip";if(e&&e.type==="pointerdown"&&e.target&&e.target.closest&&e.target.closest(".boot")){e.preventDefault()}removeEventListener("pointerdown",s,true);removeEventListener("keydown",s,true)};addEventListener("pointerdown",s,true);addEventListener("keydown",s,true);setTimeout(s,1400)}catch(e){d.dataset.boot="skip"}})();`;
+// Hidden for now (owner, 2026-12-06): plays only with ?boot in the URL, for
+// polishing it later.
+export const bootScript = `(function(){var d=document.documentElement;try{if(matchMedia("(prefers-reduced-motion: reduce)").matches){d.dataset.boot="skip";return}var force=/[?&]boot(?:[=&]|$)/.test(location.search);if(!force){d.dataset.boot="skip";return}sessionStorage.setItem("gemuzu-booted","1");d.dataset.boot="play";var done=false;var s=function(e){if(done)return;done=true;d.dataset.boot="skip";if(e&&e.type==="pointerdown"&&e.target&&e.target.closest&&e.target.closest(".boot")){e.preventDefault()}removeEventListener("pointerdown",s,true);removeEventListener("keydown",s,true)};addEventListener("pointerdown",s,true);addEventListener("keydown",s,true);setTimeout(s,1400)}catch(e){d.dataset.boot="skip"}})();`;
 
 export function BootIntro() {
   return (
