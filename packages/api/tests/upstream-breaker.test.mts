@@ -189,3 +189,38 @@ test("requests identify Gemuzu with the configured contact, or the repo URL", as
     "GemuzuApp/1.0 (+https://github.com/brian-kko/gemuzu)",
   );
 });
+
+test("a lower price seen today doesn't take the saved catalog low's date", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: string) => {
+      const url = new URL(input);
+      if (url.hostname === "www.cheapshark.com")
+        return Promise.resolve(new Response("busy", { status: 503 }));
+      return Promise.resolve(
+        Response.json({
+          "1091500": {
+            success: true,
+            data: {
+              name: "Cyberpunk 2077",
+              price_overview: { currency: "USD", initial: 5999, final: 999 },
+            },
+          },
+        }),
+      );
+    }),
+  );
+  const { fetchGamePrices } = await import("../src/steam-discovery");
+  const { curatedGames, catalogVerifiedAt } = await import(
+    "../src/curated-games"
+  );
+  const saved = curatedGames.find((game) => game.steamAppId === 1091500);
+  const prices = await fetchGamePrices(1091500);
+  expect(prices).toMatchObject({
+    currentPrice: 9.99,
+    historicalLow: saved?.historicalLow,
+    historicalLowSource: "catalog",
+    historicalLowAsOf: catalogVerifiedAt,
+  });
+  expect(saved?.historicalLow).toBeGreaterThan(9.99);
+});

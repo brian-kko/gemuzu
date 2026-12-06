@@ -910,8 +910,12 @@ export default function DealsPage() {
         stat={
           steamFallback && !offline ? (
             <span className="deals-stat-coverage">
-              {steamPricesSaved ? "Saved Steam prices" : "Steam sales"} · other
-              stores unreachable
+              {steamPricesSaved
+                ? "Saved Steam prices"
+                : filters.query
+                  ? "Steam prices"
+                  : "Steam sales"}{" "}
+              · other stores unreachable
             </span>
           ) : groups.length &&
             !offline &&
@@ -944,7 +948,10 @@ export default function DealsPage() {
           ) : steamFallback && !offline && groups.length > 0 ? (
             // The radar has nothing to compare; say what this page is now.
             <div className="deals-fallback-status">
-              <p className="deals-fallback-label">Steam sales</p>
+              <p className="deals-fallback-label">
+                {/* A title search returns full-price matches too. */}
+                {filters.query ? "Steam prices" : "Steam sales"}
+              </p>
               <p>
                 {plural(groups.length, "game")} · {checkedAgo(checkedAt, now)}
               </p>
@@ -1290,7 +1297,7 @@ export default function DealsPage() {
                   steamPricesSaved
                     ? "Check Steam for today's price."
                     : filters.query
-                      ? "Searching Steam only."
+                      ? "Showing Steam search results."
                       : "Showing Steam's current sales."
                 }`
               : savedDate && loaded.length

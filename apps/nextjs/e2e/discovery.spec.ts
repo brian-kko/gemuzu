@@ -489,7 +489,7 @@ test("Deals use Steam specials before falling back to the saved catalog", async 
   }
 });
 
-test("Steam and CheapShark responses share concurrent requests; price reads are reused for 3.5 minutes, deals for five", async () => {
+test("Steam and CheapShark responses share concurrent requests; price and deal reads are reused for 3.5 minutes", async () => {
   const original = globalThis.fetch;
   const previousNow = Date.now;
   let now = Date.now();
@@ -522,20 +522,14 @@ test("Steam and CheapShark responses share concurrent requests; price reads are 
       Promise.all([fetchGameMetadata(99999001), fetchDeals("cache-ttl")]);
     await Promise.all(Array.from({ length: 10 }, read));
     expect(calls).toBe(2);
-    // Steam metadata carries a price, so it is reused only while it has 90 s
-    // of its five minutes left (PRICE_REUSE_MS); a re-check then gets a new read.
+    // Steam metadata and deal listings carry prices, so they are reused only
+    // while they have 90 s of their five minutes left (PRICE_REUSE_MS); a
+    // re-check then gets a new read.
     now += 3.5 * 60 * 1000 - 1;
     const [metadata, deals] = await read();
     expect(metadata?.name).toBe("Cached Game");
     expect(deals[0]?.cheapestPrice).toBe(9.99);
     expect(calls).toBe(2);
-    now += 1;
-    await read();
-    expect(calls).toBe(3);
-    // The deal list keeps the full five minutes.
-    now += 1.5 * 60 * 1000 - 1;
-    await read();
-    expect(calls).toBe(3);
     now += 1;
     await read();
     expect(calls).toBe(4);
