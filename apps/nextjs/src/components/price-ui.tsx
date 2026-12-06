@@ -218,12 +218,17 @@ export const priceExpiryOptions = {
 export function usePriceDeadline(expiresAt: number | null | undefined) {
   useEffect(() => {
     if (expiresAt == null || !Number.isFinite(expiresAt)) return;
-    const delay = expiresAt - Date.now();
-    if (delay <= 0) return;
-    const timer = window.setTimeout(() => {
-      priceTime = Date.now();
-      for (const listener of priceClockListeners) listener();
-    }, delay + 20);
+    // A claim can already be past its expiry on real time while the shared
+    // clock still lags (it ticks every 30 s): advance it at once.
+    const delay = Math.max(0, expiresAt - Date.now());
+    if (delay === 0 && priceTime >= expiresAt) return;
+    const timer = window.setTimeout(
+      () => {
+        priceTime = Date.now();
+        for (const listener of priceClockListeners) listener();
+      },
+      delay && delay + 20,
+    );
     return () => window.clearTimeout(timer);
   }, [expiresAt]);
 }

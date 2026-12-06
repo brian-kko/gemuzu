@@ -93,7 +93,7 @@ KEEP (what must not regress)
 | 12    | 9.0 (9.31 capped) | 9.0 (9.2 capped) | astra: honesty (game-price route expiry), layout (gap vs target label), states (unfinished edition lookup) |
 | 13    | — (Opus B stand-in: 9.0, 9.28 capped) | 9.3 (9.26, no cap) | Codex out of usage: two Opus reviewers. B caps on states (aged price shown as outage); A: first round with no gate fail since round 9 |
 | 14    | 9.0 (9.35 capped) | 9.0 (9.34 capped) | Both cap on layout (target label on the gap band); astra also honesty (game-detail ledger saving after Steam expiry) and states (aged reads counted as checked) |
-| 15    | pending (Codex limit) | 9.0 (9.18 capped) | Opus: layout (Deals buy links truncate store names), states (Steam-only checks give "no hit" verdicts); first audit had CheapShark down, re-run live |
+| 15    | 9.0 (9.28 capped) | 9.0 (9.18 capped) | astra: honesty (game detail saving from an expired Steam read; Deals checked only the older timestamp), layout, states, touch (short phone titles < 44 px). Opus: layout (Deals buy links truncate store names), states (Steam-only checks give "no hit" verdicts) |
 
 ## Status and open items
 
@@ -562,12 +562,13 @@ flakes that pass alone; validators 269; api 17; lint 10 known.
 Known issues and future scope: `docs/known-issues.md`.
 
 **Round 15 reviews (2026-12-06).** Opus 9.0 (9.18 weighted; layout and states
-gates): `ux/reviews/opus-r15.md`. astra hit the Codex usage limit mid-review;
-it re-runs after the reset against the re-run audit (the first round-15 audit
-ran while CheapShark was down, so Deals showed only the saved catalog). PR #9
+gates): `ux/reviews/opus-r15.md`. astra 9.0 (9.28 weighted; honesty, layout,
+states and touch gates): `ux/reviews/astra-r15.md`, re-run after a Codex usage
+limit against the 06:41 live audit (the first round-15 audit ran while
+CheapShark was down). PR #9
 merged to main (`cad3763`); CI fixes in PR #10 (`7f5a0e8`).
 
-Round-16 list (Opus items; astra's to be merged in):
+Round-16 list (Opus 1–5, astra A1–A6 merged in):
 1. Deals buy links truncate the store name ("Get it free at Epic Ga…",
    "Check price at Epic Games St…") at 768–1440 (layout gate): the round-15
    one-line fix clips. Show the full store name: shorter verb ("Buy ↗" with
@@ -592,4 +593,24 @@ Round-16 list (Opus items; astra's to be merged in):
    0.066, desktop 43 px, phone 109 px).
 5. Chart labels: "No data" belongs on its band, not the target line; today's
    arrowhead must read as the line's end, not an icon.
-
+6. Done by the integrator before dispatch (astra 1–2, honesty gate):
+   - Deals applies the 5-minute TTL and 2-minute forward tolerance to the
+     store read and the Steam read separately (it checked only the older);
+     e2e for each read alone stamped 10 min ahead.
+   - `usePriceDeadline` advances the shared price clock at once when a
+     claim is already past its expiry on real time while the clock lags
+     (game detail showed −$95.00 from a 5:05-old Steam read); e2e for a
+     response that arrives with its Steam read already expired.
+7. Wishlist masthead, summary and Deals strip share one coverage count
+   (astra 3): no "0 of 2 at your price" at zero fresh checks; Steam-only
+   misses say "Neither target was met at Steam. Other stores couldn't be
+   checked." with Try again (with item 2).
+8. Free offers and editions (astra 4): keep **Free** in the price column,
+   "Get at Epic Games Store ↗", edition suffix gets a second line; add the
+   long free-store label to the geometry fixture (with item 1).
+9. Short phone titles (astra 5): a real 44 × 44 px minimum hit box on
+   coarse pointers, clamping on an inner text element; verify taps near both
+   edges of a `FEZ` link at 390 px.
+10. Chart loading vs outage (astra 6): "Loading price history…" while
+    pending; after failure keep the axis and saved target, hide the empty
+    control outline, keep Try again (with item 4).

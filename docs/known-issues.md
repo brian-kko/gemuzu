@@ -1,19 +1,19 @@
 # Known issues and future scope
 
-State as of the merge of `feat/ui-council-6` (second UI council, rounds 1–15, November–December 2026). The live council log, with every round's scores and blocking lists, is [`apps/nextjs/ux/COUNCIL.md`](../apps/nextjs/ux/COUNCIL.md); the full reviews are in [`apps/nextjs/ux/reviews/`](../apps/nextjs/ux/reviews/).
+State as of round 15 of the second UI council (November–December 2026; round 15 merged in `feat/ui-council-6`, reviews on `feat/ui-council-7`). The live council log, with every round's scores and blocking lists, is [`apps/nextjs/ux/COUNCIL.md`](../apps/nextjs/ux/COUNCIL.md); the full reviews are in [`apps/nextjs/ux/reviews/`](../apps/nextjs/ux/reviews/).
 
 ## Where the UI council stands
 
 - The goal is 9.5 from both reviewers (astra, Codex `gpt-6.2-astra`; Opus, a Claude subagent) against [`ux/RUBRIC.md`](../apps/nextjs/ux/RUBRIC.md). **It has not been reached.**
-- **Last scored round: 14.** astra 9.0 (9.35 before the gate cap), Opus 9.0 (9.34). Both capped by the layout gate (the Wishlist chart's target label drawn over the "No data" band); astra also failed honesty and states.
-- **Round 15 is merged but unreviewed.** It addresses all eight round-14 blocking items. The next step is a round-15 review by both reviewers.
+- **Round 14:** astra 9.0 (9.35 before the gate cap), Opus 9.0 (9.34). Both capped by the layout gate (the Wishlist chart's target label drawn over the "No data" band); astra also failed honesty and states.
+- **Round 15:** Opus 9.0 (9.18 before the cap; layout and states gates). astra 9.0 (9.28; honesty, layout, states and touch gates). The round-16 blocking list is in COUNCIL.md.
 - Round 13 was reviewed by two Opus agents while Codex usage was exhausted, so astra has no round-13 score.
 
 ## Known issues
 
-### Open review findings (non-blocking)
+### Open review findings
 
-From the round-14 reviews; none has been fixed yet.
+The round-15 blocking items (Deals buy links truncating store names, Steam-only verdicts, the Deals outage state, the Wishlist chart header and labels) are the round-16 list in COUNCIL.md. The non-blocking findings below are from the round-14 reviews; none has been fixed yet.
 
 - **Deals**
   - Ledger titles use `text-wrap: balance` and break early at 1024px; `pretty` would read better.
@@ -37,6 +37,7 @@ From the round-14 reviews; none has been fixed yet.
 
 ### Pricing and data limits
 
+- **Store outages (decided 2026-12-06, ships in round 16).** Steam is the fallback price source when CheapShark fails. Today Deals falls back to the saved catalog (`steam-discovery.ts`); round 16 makes it show Steam's live specials instead, with the radar and "You save" column hidden, and keeps the catalog only for when Steam is down too. Steam-only verdicts: positive ones stand ("Target met at Steam"), negative ones say other stores couldn't be checked and offer Try again.
 - **Coverage.** Store prices come from CheapShark plus Steam's own store API. IsThereAnyDeal is not used (its API terms forbid competing apps), so regional prices and some stores are missing.
 - **Price history is sparse.** Snapshots are recorded only when someone loads a price; there is no scheduled poller yet (M4). Charts show gaps as "No data" and longer periods stay disabled until they add coverage.
 - **Server price cache is per instance and in memory.** Reads are reused only while they have at least 90s of their 5-minute life left (`PRICE_REUSE_MS`), which raises upstream calls to roughly one per game per 3.5 minutes per instance. On serverless hosting, each instance has its own cache.
@@ -60,7 +61,7 @@ From the round-14 reviews; none has been fixed yet.
 
 The product roadmap is in [`PLAN.md`](../PLAN.md) §2. Summary of what is next:
 
-- **Finish the UI council:** review round 15, fix what remains, repeat until both reviewers give 9.5; then decide the Updates masthead and build the planned cartridge boot animation.
+- **Finish the UI council:** build round 16, fix what remains, repeat until both reviewers give 9.5; then decide the Updates masthead and build the planned cartridge boot animation.
 - **M3, accounts and import:** Steam OpenID linking and `GetOwnedGames` import (also public-profile import for guests), "cost per hour" once playtime exists, Google sign-in.
 - **M4, alerts that reach you:** a cron price poller (`/api/cron/sync-backlog`, `CRON_SECRET`) storing snapshots, which also fills the price history; delivery by web push, email digest and Discord webhook; a weekly "since your last visit" digest; patch keyword alerts.
 - **M5, beyond Steam:** library entries without a Steam AppID (GOG, Epic, itch.io, console, manual), which needs an internal game ID; wider store coverage and regional prices; collection news beyond 24 games.

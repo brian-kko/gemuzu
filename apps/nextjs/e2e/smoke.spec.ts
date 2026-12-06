@@ -5977,6 +5977,28 @@ test("Deals rejects reads stamped far ahead of the device clock", async ({
   await expect(page.locator(".deal-saving, .deal-ribbon")).toHaveCount(0);
 });
 
+for (const [label, store, steam] of [
+  ["the store read", 10, 0],
+  ["the Steam read", 0, 10],
+] as const)
+  test(`Deals rejects a comparison when only ${label} is far ahead of the clock`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const now = Date.now();
+    await page.clock.setFixedTime(now);
+    const offers = deals.slice(2, 3).map((deal) => ({
+      ...deal,
+      cheapestPrice: 4.99,
+      checkedAt: now + store * 60_000,
+      steamQuote: steamQuote(99.99, now + steam * 60_000),
+    }));
+    await mockDealResults(page, offers, {});
+    await page.goto("/deals");
+    await expect(page.getByTestId("deal-card")).toHaveCount(1);
+    await expect(page.locator(".deal-saving, .deal-ribbon")).toHaveCount(0);
+  });
+
 test("Deals withdraws a saving the moment its read expires, not at the next tick", async ({
   page,
 }) => {
@@ -6013,6 +6035,24 @@ test("game detail withdraws the ledger saving the moment Steam's read expires", 
   await page.clock.fastForward(12_000);
   await expect(main.locator(".store-saving")).toHaveCount(0);
   await expect(main).not.toContainText("less than Steam");
+  await expect(main.locator(".baseline-age")).toContainText(/checked/);
+});
+
+test("game detail shows no saving from a response whose Steam read had already expired", async ({
+  page,
+}) => {
+  const now = Date.now();
+  await page.clock.install({ time: new Date(now) });
+  // A fresh store read arrives with Steam's read already 5:05 old.
+  priceFixtureOverrides.set(page, (id) =>
+    watchPriceReads(id, now, now - (5 * 60_000 + 5_000)),
+  );
+  await page.goto("/game/553850");
+  const main = page.locator("main");
+  await expect(main.locator(".store-prices")).toBeVisible();
+  await expect(main.locator(".store-saving")).toHaveCount(0);
+  await expect(main).not.toContainText("less than Steam");
+  await expect(main).not.toContainText("$95.00");
   await expect(main.locator(".baseline-age")).toContainText(/checked/);
 });
 
