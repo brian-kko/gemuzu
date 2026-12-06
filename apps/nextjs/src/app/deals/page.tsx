@@ -40,7 +40,10 @@ import { PriceRadar } from "~/components/price-radar";
 import {
   bestOffer,
   hasFreshPrices,
+  nextCheckLabel,
+  nextCheckSentence,
   ONLY_STEAM,
+  otherStoresPausedUntil,
   priceRefetchOptions,
   readsExpiryOptions,
   steamDelta,
@@ -130,7 +133,11 @@ const steamQuotesExpiryOptions = readsExpiryOptions(
 
 const STILL_QUEUED = "Steam edition check is still queued";
 
-function WishlistOnSale() {
+/**
+ * `storesOut`: the page's banner already says other stores are unreachable,
+ * so the strip doesn't repeat it or offer a second retry.
+ */
+function WishlistOnSale({ storesOut }: { storesOut: boolean }) {
   const { items } = useBacklog();
   const {
     rows,
@@ -144,6 +151,10 @@ function WishlistOnSale() {
     refreshing,
     retryIncomplete,
   } = useWishlistPrices(items);
+  const pausedUntil = otherStoresPausedUntil(
+    partial.map((row) => row.prices),
+    now,
+  );
   // Only games worth buying now; the full list lives on the wishlist.
   const live = alerts.slice(0, 3);
   const checking = "Checking your wishlist prices…";
@@ -187,13 +198,22 @@ function WishlistOnSale() {
               : unchecked.length === rows.length
                 ? "Wishlist prices couldn’t be checked right now."
                 : partial.length
-                  ? `${checked.length ? `${noHits} ` : ""}Only Steam could be checked${steamScope}; other stores didn't respond.`
+                  ? storesOut
+                    ? `${checked.length ? `${noHits} ` : ""}Nothing on your wishlist is at your target at Steam.`
+                    : `${checked.length ? `${noHits} ` : ""}Only Steam could be checked${steamScope}; other stores didn't respond.`
                   : noHits}
           {!pending &&
             !offline &&
+            !(storesOut && partial.length > 0) &&
+            pausedUntil != null &&
+            partial.length > 0 && <> · {nextCheckLabel(pausedUntil)}</>}
+          {!pending &&
+            !offline &&
+            !(storesOut && partial.length > 0) &&
+            !(pausedUntil != null && partial.length > 0) &&
             (unchecked.length > 0 || partial.length > 0) && (
               <>
-                {partial.length ? <span aria-hidden="true">·</span> : " "}
+                {partial.length ? <span aria-hidden="true"> · </span> : " "}
                 <button
                   type="button"
                   className="text-link wishlist-check-retry"
@@ -377,6 +397,10 @@ export default function DealsPage() {
     first?.data?.coverage ?? (first?.data?.live === false ? "saved" : "stores");
   const cached = coverage === "saved";
   const steamFallback = coverage === "steam";
+  // While other stores are paused after a rate limit, say when we'll ask.
+  const dealsPausedUntil = steamFallback
+    ? otherStoresPausedUntil([first?.data], now)
+    : null;
   const skipStoreFilter =
     steamFallback &&
     filters.storeIds.length > 0 &&
@@ -886,8 +910,12 @@ export default function DealsPage() {
         stat={
           steamFallback && !offline ? (
             <span className="deals-stat-coverage">
-              {steamPricesSaved ? "Saved Steam prices" : "Steam sales"} · other
-              stores unreachable
+              {steamPricesSaved
+                ? "Saved Steam prices"
+                : filters.query
+                  ? "Steam prices"
+                  : "Steam sales"}{" "}
+              · other stores unreachable
             </span>
           ) : groups.length &&
             !offline &&
@@ -912,9 +940,28 @@ export default function DealsPage() {
               biggest={biggest}
             />
           ) : cached && !offline ? (
-            <p className="deals-saved-summary">
-              Saved offers{savedDate && ` · ${savedDate}`}
-            </p>
+            <div className="deals-fallback-status">
+              <p className="deals-fallback-label">Saved offers</p>
+              <p>{savedDate ? `Saved ${savedDate}` : "Saved earlier"}</p>
+              <p>Live stores · not responding</p>
+            </div>
+          ) : steamFallback && !offline && groups.length > 0 ? (
+            // The radar has nothing to compare; say what this page is now.
+            <div className="deals-fallback-status">
+              <p className="deals-fallback-label">
+                {/* A title search returns full-price matches too. */}
+                {filters.query ? "Steam prices" : "Steam sales"}
+              </p>
+              <p>
+                {plural(groups.length, "game")} · {checkedAgo(checkedAt, now)}
+              </p>
+              <p>
+                Other stores ·{" "}
+                {dealsPausedUntil
+                  ? nextCheckLabel(dealsPausedUntil)
+                  : "not responding"}
+              </p>
+            </div>
           ) : reserveRadar ? (
             <div className="deals-radar-space" aria-hidden="true" />
           ) : undefined
@@ -1140,7 +1187,7 @@ export default function DealsPage() {
           </div>
         </div>
       </section>
-      <WishlistOnSale />
+      <WishlistOnSale storesOut={steamFallback || cached} />
       <section data-reveal className="space-y-5" aria-busy={fetching}>
         <div className="section-heading">
           <div>
@@ -1242,19 +1289,32 @@ export default function DealsPage() {
         ) : steamFallback || cached ? (
           <p className="source-notice" role="note">
             {steamFallback
-              ? steamPricesSaved
-                ? "Other stores are unreachable. Check Steam for today's price."
-                : "Other stores are unreachable. Showing Steam's current sales."
+              ? `${
+                  dealsPausedUntil
+                    ? "Other stores are rate-limiting us."
+                    : "Other stores are unreachable."
+                } ${
+                  steamPricesSaved
+                    ? "Check Steam for today's price."
+                    : filters.query
+                      ? "Showing Steam search results."
+                      : "Showing Steam's current sales."
+                }`
               : savedDate && loaded.length
                 ? `Live store prices didn't load. These offers were saved ${savedDate}; check the store for today's price.`
                 : "Live store prices didn't load."}{" "}
-            <button
-              type="button"
-              className="text-link deals-inline-action"
-              onClick={deals.refetch}
-            >
-              Try again
-            </button>
+            {dealsPausedUntil ? (
+              // A retry can't reach them before then; say when we'll ask.
+              <span>{nextCheckSentence(dealsPausedUntil)}</span>
+            ) : (
+              <button
+                type="button"
+                className="text-link deals-inline-action"
+                onClick={deals.refetch}
+              >
+                Try again
+              </button>
+            )}
           </p>
         ) : deals.isError && groups.length > 0 ? (
           <p className="source-notice" role="alert">

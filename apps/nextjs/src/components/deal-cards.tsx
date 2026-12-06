@@ -295,7 +295,8 @@ function SteamResult({
       <strong className="deal-saving">
         <span className="deal-saving-word">save </span>
         {price(comparison.savingCents / 100)}
-        {featured && (
+        {/* A free offer already reads "Free"; "(−100%)" adds nothing. */}
+        {featured && comparison.savingCents < comparison.steamCents && (
           <span className="deal-steam-discount">
             {" "}
             (−

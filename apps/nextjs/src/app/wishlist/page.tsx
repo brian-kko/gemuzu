@@ -29,7 +29,9 @@ import {
   bestOffer,
   lastChecked,
   LegacyWatchNotice,
+  nextCheckLabel,
   ONLY_STEAM,
+  otherStoresPausedUntil,
   priceLabel,
   PriceTrack,
   steamDelta,
@@ -60,6 +62,9 @@ function WatchCard({
   },
   now,
   pagePricesUnavailable,
+  pageCoverage,
+  offline,
+  pausedUntil,
   observedLow,
   onOwned,
   moveBusy,
@@ -67,6 +72,14 @@ function WatchCard({
   row: ReturnType<typeof useWishlistPrices>["rows"][number];
   now: number;
   pagePricesUnavailable: boolean;
+  /**
+   * The page already states this card's coverage (every card is Steam-only,
+   * or none could be checked): the card doesn't repeat it or its retry.
+   */
+  pageCoverage: boolean;
+  offline: boolean;
+  /** Other stores are paused after a rate limit until then (epoch ms). */
+  pausedUntil: number | null;
   observedLow?: ReturnType<typeof useWishlistPriceChart>["observedLow"];
   onOwned: (item: BacklogItem, prices: Prices | undefined) => void;
   /** Another move is in flight; one at a time keeps the panel coherent. */
@@ -91,8 +104,23 @@ function WatchCard({
       : onlySteam
         ? ONLY_STEAM
         : offer
-          ? `at ${offer.store} · ${state === "steam-only" ? "Other stores couldn’t be checked" : `${plural(offer.stores, "store")} compared`}`
+          ? state === "steam-only"
+            ? pageCoverage
+              ? `at ${offer.store}`
+              : `at ${offer.store} · Other stores couldn’t be checked`
+            : `at ${offer.store} · ${plural(offer.stores, "store")} compared`
           : null;
+  const cardRetry = (
+    <button
+      type="button"
+      className="text-link pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center pointer-coarse:py-0"
+      aria-label={`Try again for ${watchTitle(item, prices)}`}
+      disabled={retrying}
+      onClick={() => void retry()}
+    >
+      Try again
+    </button>
+  );
   const savedTarget = item.targetPrice !== undefined ? "Target saved" : null;
   const steamTargetVerdict = state === "steam-only" && hasTarget && !free;
   const decision =
@@ -168,32 +196,18 @@ function WatchCard({
                     aria-hidden="true"
                   />
                 </span>
+              ) : offline && !offer ? (
+                "Offline"
               ) : !offer && state === "unavailable" ? (
-                // Fill the reserved line with the next step, not a blank.
-                <span>
-                  Stores didn’t respond ·{" "}
-                  <button
-                    type="button"
-                    className="text-link pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center pointer-coarse:py-0"
-                    aria-label={`Try again for ${watchTitle(item, prices)}`}
-                    disabled={retrying}
-                    onClick={() => void retry()}
-                  >
-                    Try again
-                  </button>
-                </span>
-              ) : state === "steam-only" ? (
+                // The page says it once when no game could be checked; a
+                // single failed game gets its own next step.
+                pageCoverage ? null : (
+                  <span>Stores didn’t respond · {cardRetry}</span>
+                )
+              ) : state === "steam-only" && !pageCoverage ? (
                 <span>
                   {source} ·{" "}
-                  <button
-                    type="button"
-                    className="text-link pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center pointer-coarse:py-0"
-                    aria-label={`Try again for ${watchTitle(item, prices)}`}
-                    disabled={retrying}
-                    onClick={() => void retry()}
-                  >
-                    Try again
-                  </button>
+                  {pausedUntil ? nextCheckLabel(pausedUntil) : cardRetry}
                 </span>
               ) : (
                 source
@@ -257,11 +271,14 @@ function WatchCard({
           {showHistory && (
             <div>
               <dt>
-                {prices?.historicalLowSource === "catalog"
-                  ? "Lowest recorded"
-                  : prices?.historicalLow == null && observedLow
-                    ? "Lowest seen"
-                    : "Lowest ever"}
+                {/* Neutral while loading: it may settle as recorded or seen. */}
+                {pending
+                  ? "Lowest"
+                  : prices?.historicalLowSource === "catalog"
+                    ? "Lowest recorded"
+                    : prices?.historicalLow == null && observedLow
+                      ? "Lowest seen"
+                      : "Lowest ever"}
               </dt>
               <dd className="watch-secondary-value">
                 {pending ? (
@@ -312,7 +329,7 @@ function WatchCard({
         {/* Always mounted: a failed check leaves it empty rather than pulling
             the actions up under the reader's pointer. */}
         <div className="watch-track-slot">
-          {!offer && state === "unavailable" ? (
+          {!offer && state === "unavailable" && !pageCoverage && !offline ? (
             <p className="watch-track-note">
               The price track returns when stores respond.
             </p>
@@ -476,7 +493,7 @@ export default function WishlistPage() {
           : rows.length === 2 && partial.length === 2
             ? "Neither target was met"
             : `${plural(partial.length, "target")} ${partial.length === 1 ? "wasn’t" : "weren’t"} met`
-      } at Steam. Other stores couldn’t be checked.`
+      } at Steam`
     : partial.length === rows.length
       ? "Only Steam could be checked."
       : "Only Steam could be checked for some games.";
@@ -495,6 +512,11 @@ export default function WishlistPage() {
       : "."
   }`;
   const showPartial = !pending && partial.length > 0;
+  const pageSteamOnly = showPartial && partial.length === rows.length;
+  const pausedUntil = otherStoresPausedUntil(
+    partial.map((row) => row.prices),
+    now,
+  );
   const retryButton = (
     <button
       type="button"
@@ -514,6 +536,11 @@ export default function WishlistPage() {
     </button>
   );
   const hideChart = offline || pricesUnavailable;
+  const pageRetry = pausedUntil ? (
+    <span className="text-muted-foreground">{nextCheckLabel(pausedUntil)}</span>
+  ) : (
+    retryButton
+  );
   const checkedAgo = useRelativeTime(checkedAt);
   const { save, isSample } = useBacklog();
   // Moving a game to the library is owned by the page, not the card (which
@@ -683,12 +710,14 @@ export default function WishlistPage() {
           ) : null
         }
         visual={
-          hasPriceWatches &&
-          !offline && (
+          hasPriceWatches && (
             <PriceChart
               {...chart}
-              pending={pending}
-              unavailable={pricesUnavailable}
+              pending={pending && !offline}
+              unavailable={pricesUnavailable || offline}
+              offline={offline}
+              // The summary row owns the page's one retry.
+              showRetry={false}
               onRetry={() => void refresh()}
             />
           )
@@ -699,6 +728,13 @@ export default function WishlistPage() {
           : "Set the price you’re willing to pay. Each time you open Gemuzu it compares stores and flags games at your target or their lowest price ever."}
       </PageHeading>
       <GuestBanner compact />
+      {hasPriceWatches && offline && (
+        <div className="summary-row">
+          <p className="summary-line" aria-live="polite">
+            You’re offline. Your targets are saved.
+          </p>
+        </div>
+      )}
       {hasPriceWatches && !offline && (
         <div className="summary-row">
           <p className="summary-line" aria-live="polite">
@@ -718,10 +754,14 @@ export default function WishlistPage() {
             {showPartial && (
               <>
                 {(alerts.length > 0 || checked.length > 0) && " "}
-                {steamSummary}
+                {/* Every card is Steam-only: the masthead has the verdict,
+                    so this line only says what's missing and what's next. */}
+                {pageSteamOnly
+                  ? "Other stores couldn’t be checked"
+                  : steamSummary}
                 <span className="checked-at whitespace-nowrap">
                   {" · "}
-                  {retryButton}
+                  {pageRetry}
                 </span>
               </>
             )}
@@ -865,6 +905,13 @@ export default function WishlistPage() {
                   row={row}
                   now={now}
                   pagePricesUnavailable={hideChart}
+                  pageCoverage={
+                    offline ||
+                    (row.state === "steam-only" && pageSteamOnly) ||
+                    (row.state === "unavailable" && pricesUnavailable)
+                  }
+                  offline={offline}
+                  pausedUntil={pausedUntil}
                   observedLow={
                     chart.game?.steamAppId === row.item.steamAppId
                       ? chart.observedLow

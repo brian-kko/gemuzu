@@ -28,6 +28,8 @@ import {
   bestOffer,
   lastChecked,
   LegacyWatchNotice,
+  nextCheckLabel,
+  otherStoresPausedUntil,
   steamDelta,
   targetGap,
   useWishlistPrices,
@@ -534,6 +536,10 @@ export default function HomePage() {
   const { alerts, pending, checked, partial, refreshing, retryIncomplete } =
     prices;
   const steamOnly = partial.length > 0 && checked.length === 0;
+  const pausedUntil = otherStoresPausedUntil(
+    partial.map((row) => row.prices),
+    prices.now,
+  );
   return (
     <main className="page-shell home-page">
       <div className="dash-hero">
@@ -581,17 +587,23 @@ export default function HomePage() {
                 <Link className="text-link" href="/deals">
                   Browse deals across stores
                 </Link>
-                {partial.length > 0 && (
-                  <button
-                    type="button"
-                    className="text-link"
-                    disabled={refreshing}
-                    aria-label="Try again for wishlist prices"
-                    onClick={() => void retryIncomplete()}
-                  >
-                    Try again
-                  </button>
-                )}
+                {partial.length > 0 &&
+                  (pausedUntil ? (
+                    // A retry can't reach paused stores; say when we'll ask.
+                    <span className="text-muted-foreground text-sm">
+                      Other stores · {nextCheckLabel(pausedUntil)}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="text-link"
+                      disabled={refreshing}
+                      aria-label="Try again for wishlist prices"
+                      onClick={() => void retryIncomplete()}
+                    >
+                      Try again
+                    </button>
+                  ))}
               </div>
             </section>
             <section className="dash-play space-y-4" data-reveal>

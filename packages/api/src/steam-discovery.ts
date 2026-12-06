@@ -448,16 +448,20 @@ async function fetchSteamDeals(
       }),
     ];
   });
-  return offers.sort(dealFallbackSort(options?.sort)).slice(0, pageSize);
+  // Steam's featured order isn't a "best deals" order: deepest discount first.
+  return offers
+    .sort(dealFallbackSort(options?.sort, "discount"))
+    .slice(0, pageSize);
 }
 
 function dealFallbackSort(
   sort: NonNullable<z.infer<typeof SearchDealsInputSchema>>["sort"],
+  bestDeals?: "discount",
 ) {
   type Offer = z.infer<typeof DealItemSchema>;
   if (sort === "price")
     return (a: Offer, b: Offer) => a.cheapestPrice - b.cheapestPrice;
-  if (sort === "savings")
+  if (sort === "savings" || (bestDeals && (sort ?? "deals") === "deals"))
     return (a: Offer, b: Offer) => b.savingsPercent - a.savingsPercent;
   if (sort === "title")
     return (a: Offer, b: Offer) => a.title.localeCompare(b.title);
@@ -497,7 +501,9 @@ export async function fetchDealsWithStatus(
     // desc=1 reverses that order, rather than universally meaning descending.
     url = `https://www.cheapshark.com/api/1.0/deals?${params.toString()}`;
   }
-  const read = await readJson(url);
+  // Reuse a listing only while it has life left, so the client's 30 s early
+  // re-check gets a newer read rather than the same aging one.
+  const read = await readJson(url, 4000, PRICE_CACHE_TTL_MS, PRICE_REUSE_MS);
   const response = read?.value;
   if (Array.isArray(response)) {
     const rows: unknown[] = response;
@@ -883,8 +889,10 @@ async function fetchPriceFallback(
     title,
     currentPrice,
     steamPrice: live?.current ?? null,
-    // Steam has no historical API. Preserve that distinction for non-catalog games.
-    historicalLow: cached ? Math.min(cached.historicalLow, currentPrice) : null,
+    // Steam has no historical API. Preserve that distinction for non-catalog
+    // games. The catalog low keeps its own value: it's dated (saved Oct 29),
+    // so a lower price seen today must not inherit that date.
+    historicalLow: cached ? cached.historicalLow : null,
     historicalLowSource: cached ? ("catalog" as const) : null,
     historicalLowAsOf: cached ? catalogVerifiedAt : null,
     historicalLowDate: null,
@@ -1132,8 +1140,8 @@ export async function fetchGamePrices(
         title: data.info.title,
         currentPrice: best,
         historicalLow:
-          recordedLow ??
-          (catalogLow == null ? null : Math.min(catalogLow, best)),
+          // A dated catalog low keeps its own value (see fetchPriceFallback).
+          recordedLow ?? catalogLow ?? null,
         // Where "lowest ever" comes from: the live price history, or a saved
         // catalog snapshot that may be out of date.
         historicalLowSource:

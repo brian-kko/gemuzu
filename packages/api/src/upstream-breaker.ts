@@ -87,6 +87,14 @@ export function settleCheapShark(
   }
 }
 
+/**
+ * When CheapShark will next be asked (epoch ms) while requests are paused,
+ * else null. Clients show it as the next check instead of a futile retry.
+ */
+export function cheapSharkRetryAt(now = Date.now()) {
+  return state.openUntil > now ? state.openUntil : null;
+}
+
 /** Tests only: close the breaker. */
 export function resetCheapSharkBreaker() {
   state.openUntil = 0;

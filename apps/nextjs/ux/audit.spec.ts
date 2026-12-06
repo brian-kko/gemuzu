@@ -8,6 +8,8 @@ import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 import SuperJSON from "superjson";
 import { z } from "zod/v4";
 
+import { mockDeals } from "./deal-fixtures";
+
 /*
  * Gemuzu UX audit. Produces ux/report/{report.md,report.json,shots/*.png}
  * for reviewers to score against ux/RUBRIC.md. Run with:
@@ -949,8 +951,14 @@ test("layout: Wishlist chart loading and annotations at each review width", asyn
         await expect(chart.getByRole("status")).toHaveText(
           "Price history returns when store prices load.",
         );
+        // One retry per page: the summary row owns it, not the chart.
         await expect(
           chart.getByRole("button", { name: "Try again" }),
+        ).toHaveCount(0);
+        await expect(
+          page
+            .locator(".checked-at")
+            .getByRole("button", { name: "Try again" }),
         ).toBeVisible();
         await expect(
           chart.locator(".price-chart-periods, .price-chart-target path"),
@@ -961,6 +969,36 @@ test("layout: Wishlist chart loading and annotations at each review width", asyn
       }
       expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(
         4,
+      );
+      await context.close();
+    }
+  }
+});
+
+// The compared ledger and the saved catalog from fixed data, so every review
+// sees the happy path even when CheapShark is rate-limiting us.
+test("states: compared Deals and the saved catalog", async ({ browser }) => {
+  for (const [viewport, width] of [
+    ["phone", undefined],
+    ["split", undefined],
+    ["laptop", undefined],
+    ["desktop", 1280],
+    ["desktop", undefined],
+  ] as const) {
+    for (const mode of ["compared", "saved"] as const) {
+      if (mode === "saved" && width) continue;
+      const { context, page, log } = await newPage(browser, viewport, "dark");
+      if (width) await page.setViewportSize({ width, height: 900 });
+      await mockDeals(page, mode);
+      await page.goto("/deals");
+      await settle(page);
+      await auditPage(
+        page,
+        log,
+        `${viewport}${width ? `-${width}` : ""}-dark-state-deals-${mode}`,
+        "/deals",
+        viewport,
+        "dark",
       );
       await context.close();
     }

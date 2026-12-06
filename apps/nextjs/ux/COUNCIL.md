@@ -94,6 +94,7 @@ KEEP (what must not regress)
 | 13    | — (Opus B stand-in: 9.0, 9.28 capped) | 9.3 (9.26, no cap) | Codex out of usage: two Opus reviewers. B caps on states (aged price shown as outage); A: first round with no gate fail since round 9 |
 | 14    | 9.0 (9.35 capped) | 9.0 (9.34 capped) | Both cap on layout (target label on the gap band); astra also honesty (game-detail ledger saving after Steam expiry) and states (aged reads counted as checked) |
 | 15    | 9.0 (9.28 capped) | 9.0 (9.18 capped) | astra: honesty (game detail saving from an expired Steam read; Deals checked only the older timestamp), layout, states, touch (short phone titles < 44 px). Opus: layout (Deals buy links truncate store names), states (Steam-only checks give "no hit" verdicts) |
+| 16    | 9.0 (9.29 capped) | 9.3 (9.26, no gate failed) | astra: honesty (catalog low took a new price's date), layout (edition suffix clipped at 768/paired), states (search labelled sales, history-only failure had no retry, futile retries). Opus: outage stated 4–6 times with futile retries while CheapShark is paused; offline cards blame stores; phone fallback Buy floats; desktop fallback half-finished; happy path not captured |
 
 ## Status and open items
 
@@ -661,3 +662,48 @@ replay (`7d5084b`, `ux/upstream/README.md`). Codex was out of usage until
   share one width. Updates: corner count badges below 1200 px (no reserved
   blank, no reflow). Phone tab-bar badges clear their icons. App icons in
   the current palette. "Wishlist base game" accessible name without "+".
+
+**Round 16 reviews (2026-12-06).** Opus 9.3 (9.26 weighted, no gate failed;
+first round without a cap): `ux/reviews/opus-r16.md`. Every round-15 blocking
+item from both reviewers resolved. astra runs after the Codex reset (09:58).
+
+Round-17 work (integrator, Codex out of usage; `1f7cd8f` and after):
+1. One statement, one control (Opus 1): the API reports `otherStoresRetryAt`
+   while the CheapShark breaker is open; Wishlist puts the verdict in the
+   masthead and the coverage once in the summary with one retry, or "next
+   check about 1:05 PM" with no retry while paused; cards repeat coverage
+   only when theirs differs from the page's; the chart's retry moved to the
+   summary; Deals' banner owns the retry or next check and the strip doesn't
+   restate it; Home's Price watch footer gives the next check. e2e for the
+   paused Wishlist and Deals.
+2. Offline Wishlist (Opus 2): cards say "Offline" with no button, the chart
+   keeps its frame ("Price history returns when you reconnect."), and the
+   summary row says "You're offline. Your targets are saved."
+3. Phone fallback (Opus 3): Steam-sale Buy is a full-width button aligned
+   with the price; strip separator " · "; the coarse strip retry no longer
+   grows its line.
+4. Desktop fallback (Opus 4): a "Steam sales" status block (games · checked,
+   other stores · next check) fills the radar slot; Steam-sale rows have a
+   64 px art column, one-line Buy, and a header aligned with the price. Not
+   done: collapsing the strip in the fallback (it keeps its loading height so
+   alerts arriving never move the results; collapsing after load would trade
+   a 60 px shift for the blank).
+5. Captures (Opus 5): the audit adds compared Deals at 390/840/1024/1280/1440
+   and the saved catalog, from fixed data (`ux/deal-fixtures.ts`).
+Nitpicks done: fallback "Searching Steam only" for a search; fallback sorts
+by discount; no lone Steam baseline row on game detail in Steam-only;
+loading label "Lowest"; "Tracking since today"; roomier sparse note;
+Steam-only cards drop the blank tail.
+
+**astra round 16 (2026-12-06):** 9.0 (9.29 weighted; honesty, layout and
+states gates): `ux/reviews/astra-r16.md`. All in round 17:
+1. A dated catalog low keeps its own value; a lower price seen today no longer
+   inherits "saved Oct 29" (API test).
+2. Uncompared titles allow three lines; edition suffixes fit at 768–1440 (e2e
+   asserts fit at six widths).
+3. Fallback title searches read "Steam prices" / "Showing Steam search
+   results"; "Steam sales" only for the specials feed.
+4. Deals listings are reused only within PRICE_REUSE_MS, so the 30 s early
+   re-check gets a newer read.
+5. A history-only failure offers "Retry history" (refetches the history only).
+6. One recovery control / next check time / offline copy: done with Opus 1–2.

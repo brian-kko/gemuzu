@@ -206,6 +206,7 @@ export function useWishlistPriceChart(
     today: chosen?.today ?? mountedDay,
     history: chosen?.history?.data,
     historyError: chosen?.history?.isError && !chosen.history.data,
+    retryHistory: () => void chosen?.history?.refetch(),
     loading,
     view,
     drawChart,
@@ -356,6 +357,8 @@ function ChartPlot({
   low,
   status,
   onRetry,
+  showRetry,
+  onRetryHistory,
 }: {
   observations: ChartPoint[];
   drawable: boolean;
@@ -367,7 +370,12 @@ function ChartPlot({
   today: number;
   low: { day: number; cents: number } | undefined;
   status: string | undefined;
+  /** Set in the outage frame (target note in the caption). */
   onRetry: (() => void) | undefined;
+  /** False when the page owns the one retry control. */
+  showRetry: boolean;
+  /** Only the history failed: retry just that, keeping the current price. */
+  onRetryHistory: (() => void) | undefined;
 }) {
   const clipId = useId();
   const svg = useRef<SVGSVGElement>(null);
@@ -474,7 +482,11 @@ function ChartPlot({
     a.bottom + margin > b.top;
   const fitsPlot = (box: ReturnType<typeof textBox>) =>
     box.left >= plot.left && box.right <= plot.right && box.top >= 0;
-  const sinceText = `Since ${dayLabel.format(since * dayMs)}`;
+  // A one-day range: "Since Dec 6 … Dec 6" reads as a typo.
+  const sinceText =
+    since >= today
+      ? "Tracking since today"
+      : `Since ${dayLabel.format(since * dayMs)}`;
   const todayDate = dayLabel.format(today * dayMs);
   const dateY = height - 4;
   const dateBoxes = [
@@ -533,7 +545,7 @@ function ChartPlot({
   ];
   const placeNote = (lines: string[], centre: number) =>
     lines.map((text, index) => {
-      const baseline = centre + 3 + (index - (lines.length - 1) / 2) * 10;
+      const baseline = centre + 3 + (index - (lines.length - 1) / 2) * 12;
       return {
         text,
         baseline,
@@ -807,7 +819,19 @@ function ChartPlot({
         )}
         <div className={onRetry ? "price-chart-outage" : undefined}>
           <span role="status">{status ?? currentCaption}</span>
-          {onRetry && (
+          {onRetryHistory && (
+            <>
+              <span aria-hidden="true"> · </span>
+              <button
+                type="button"
+                className="price-chart-retry"
+                onClick={onRetryHistory}
+              >
+                Retry history
+              </button>
+            </>
+          )}
+          {onRetry && showRetry && (
             <>
               <span aria-hidden="true">·</span>
               <button
@@ -868,15 +892,21 @@ export function PriceChart({
   changePeriod,
   history,
   historyError,
+  retryHistory,
   pending,
   loading,
   drawChart,
   unavailable,
   onRetry,
+  offline = false,
+  showRetry = true,
 }: ReturnType<typeof useWishlistPriceChart> & {
   pending: boolean;
   unavailable: boolean;
   onRetry: () => void;
+  offline?: boolean;
+  /** False when the page already offers the one retry for this outage. */
+  showRetry?: boolean;
 }) {
   const periodStart = today - days + 1;
   const since = Math.max(periodStart, firstDay ?? today);
@@ -887,7 +917,9 @@ export function PriceChart({
   const status = busy
     ? "Loading price history…"
     : outage
-      ? "Price history returns when store prices load."
+      ? offline
+        ? "Price history returns when you reconnect."
+        : "Price history returns when store prices load."
       : historyError
         ? "Price history unavailable"
         : points.length === 0
@@ -990,6 +1022,12 @@ export function PriceChart({
         low={lowInChart}
         status={status}
         onRetry={outage ? onRetry : undefined}
+        showRetry={showRetry && !offline}
+        onRetryHistory={
+          historyError && !outage && !busy && !offline
+            ? retryHistory
+            : undefined
+        }
       />
       <p
         className="price-chart-low-note"
