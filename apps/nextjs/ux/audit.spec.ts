@@ -298,44 +298,55 @@ function measure(page: Page, phone: boolean) {
     const chartOverlaps = [
       ...document.querySelectorAll(".price-chart"),
     ].flatMap((chart) => {
-      const badBands = [
+      const bands = [
         ...chart.querySelectorAll<SVGRectElement>(".price-chart-gap"),
-      ].flatMap((band) => {
+      ];
+      const overlaps = (a: DOMRect, b: DOMRect, margin: number) =>
+        a.left - margin < b.right &&
+        a.right + margin > b.left &&
+        a.top - margin < b.bottom &&
+        a.bottom + margin > b.top;
+      const badBands = bands.flatMap((band) => {
         const plotBottom = Number(band.ownerSVGElement?.dataset.plotBottom);
-        const target = chart.querySelector(".price-chart-target path");
-        const targetBottom = target?.getBoundingClientRect().bottom;
-        const bandTop = band.getBoundingClientRect().top;
-        return [
-          ...(!Number.isFinite(plotBottom) || band.y.baseVal.value < plotBottom
-            ? ["No data band enters the price plot"]
-            : []),
-          ...(targetBottom !== undefined && bandTop - targetBottom < 3
-            ? ["No data band is within 3 px of the target line"]
-            : []),
-        ];
+        return !Number.isFinite(plotBottom) || band.y.baseVal.value < plotBottom
+          ? ["No data band enters the price plot"]
+          : [];
+      });
+      const bandTextOverlaps = [
+        ...chart.querySelectorAll(".price-chart-plot text"),
+      ].flatMap((text) => {
+        const margin = text.matches(".price-chart-target text") ? 3 : -1;
+        const box = text.getBoundingClientRect();
+        return bands.some((band) =>
+          overlaps(box, band.getBoundingClientRect(), margin),
+        )
+          ? [`${text.textContent} overlaps or crowds the No data band`]
+          : [];
       });
       const annotations = [
         ...chart.querySelectorAll(
-          ".price-chart-target text, .price-chart-gap-label, .price-chart-today",
+          ".price-chart-target text, .price-chart-gap-label, .price-chart-today-label, .price-chart-today",
         ),
-      ].filter(visible);
+      ];
       const labelOverlaps = annotations.flatMap((first, index) => {
         const a = first.getBoundingClientRect();
-        const padA = first.matches(".price-chart-today") ? 1 : 0;
         return annotations.slice(index + 1).flatMap((second) => {
           const b = second.getBoundingClientRect();
-          const padB = second.matches(".price-chart-today") ? 1 : 0;
-          return a.left - padA < b.right + padB &&
-            a.right + padA > b.left - padB &&
-            a.top - padA < b.bottom + padB &&
-            a.bottom + padA > b.top - padB
+          const pair = [first, second];
+          const margin = pair.some((item) => item.matches(".price-chart-today"))
+            ? 1
+            : pair.some((item) => item.matches(".price-chart-target text")) &&
+                pair.some((item) => item.matches(".price-chart-gap-label"))
+              ? 3
+              : 0;
+          return overlaps(a, b, margin)
             ? [
                 `${first.getAttribute("class") ?? first.textContent} intersects ${second.getAttribute("class") ?? second.textContent}`,
               ]
             : [];
         });
       });
-      return [...badBands, ...labelOverlaps];
+      return [...badBands, ...bandTextOverlaps, ...labelOverlaps];
     });
     const narrowFeaturedTitles = isPhone
       ? [...document.querySelectorAll(".deal-featured .deal-title")]
@@ -706,9 +717,27 @@ test("states: empty collection, filters, views, dialogs", async ({
 test("layout: Wishlist chart loading and annotations at each review width", async ({
   browser,
 }) => {
-  for (const viewport of ["phone", "split", "laptop", "desktop"] as const) {
+  for (const viewport of [
+    "phone",
+    "tablet",
+    "split",
+    "laptop",
+    "desktop",
+  ] as const) {
     for (const theme of ["dark", "light"] as const) {
       const { context, page, log } = await newPage(browser, viewport, theme);
+      if (theme === "light" && viewport !== "phone" && viewport !== "desktop") {
+        await page.goto("/wishlist");
+        await settle(page);
+        await auditPage(
+          page,
+          log,
+          `${viewport}-${theme}-wishlist`,
+          "/wishlist",
+          viewport,
+          theme,
+        );
+      }
       // A guest with a saved list has this cookie from earlier visits.
       await context.addCookies([
         {
@@ -806,17 +835,31 @@ test("layout: Wishlist chart loading and annotations at each review width", asyn
           body: await response.text(),
         });
       });
+      const chart = page.getByRole("group", { name: "Wishlist price history" });
+      const masthead = page.locator(".page-heading");
+      const mastheadHeight = () =>
+        masthead.evaluate((element) => element.getBoundingClientRect().height);
+      let loadingHeight = 0;
       try {
         await page.goto("/wishlist", { waitUntil: "domcontentloaded" });
-        const chart = page.getByRole("group", {
-          name: "Wishlist price history",
-        });
         await expect(chart.getByText("Loading price history…")).toBeVisible();
         await expect(page.locator(".watch-current-price")).toHaveText("$60.00");
+        await expect(chart.locator(".price-chart-axis")).toBeVisible();
+        await expect(chart.locator(".price-chart-target path")).toHaveCount(1);
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        loadingHeight = await mastheadHeight();
       } finally {
         releaseHistory();
       }
+      // A flat line has no height, so check the drawn path, not visibility.
+      await expect(chart.locator(".price-chart-line")).toHaveAttribute(
+        "d",
+        /\b[HLV]\s/,
+      );
       await settle(page);
+      expect(
+        Math.abs((await mastheadHeight()) - loadingHeight),
+      ).toBeLessThanOrEqual(4);
       await expect(
         page.locator(".price-chart").getByText("Your target $25.00"),
       ).toBeVisible();
@@ -835,7 +878,17 @@ test("layout: Wishlist chart loading and annotations at each review width", asyn
       const metrics = await measure(page, viewport === "phone");
       expect(metrics.chartOverlaps).toEqual([]);
       expect(metrics.cls).toBeLessThan(0.1);
-      await page.locator(".price-chart-today").focus();
+      const mark = chart.locator(".price-chart-today");
+      await expect(mark.locator(".price-chart-arrow")).toHaveAttribute(
+        "data-direction",
+        "up",
+      );
+      await expect(mark).toHaveAttribute("aria-description", /^Change since /);
+      await mark.focus();
+      await expect(mark.locator(".price-chart-focus")).toHaveCSS(
+        "opacity",
+        "1",
+      );
       await auditPage(
         page,
         log,
@@ -1127,7 +1180,7 @@ test.afterAll(() => {
     "clipped text": pages
       .filter((audit) => audit.clipped.length)
       .map((audit) => audit.id),
-    "price chart labels or today's mark overlap": pages
+    "price chart labels, gap bands or today's mark overlap": pages
       .filter((audit) => audit.chartOverlaps.length)
       .map((audit) => audit.id),
     "featured deal title below 300px on phone": pages

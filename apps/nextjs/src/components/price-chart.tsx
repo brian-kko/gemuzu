@@ -10,11 +10,16 @@ import {
 import { useQueries } from "@tanstack/react-query";
 
 import type { RouterOutputs } from "@acme/api";
-import { compareToSteam, toCents } from "@acme/validators";
+import {
+  compareToSteam,
+  needsBaseGameTargetConfirmation,
+  toCents,
+} from "@acme/validators";
 
 import type { useWishlistPrices } from "./price-ui";
 import { useTRPC } from "~/trpc/react";
 import { plural, price, storeName } from "./game-ui";
+import { watchTitle } from "./price-ui";
 
 type WatchRows = ReturnType<typeof useWishlistPrices>["rows"];
 type History = RouterOutputs["backlog"]["getPriceHistory"];
@@ -70,9 +75,12 @@ function checkedPrice(row: WatchRows[number]) {
   };
 }
 
-function gapToTarget(row: WatchRows[number], current?: ChartPoint) {
+function gapToTarget(
+  target: number | undefined,
+  current: ChartPoint | undefined,
+) {
   if (!current?.cents) return undefined;
-  const comparison = compareToSteam(current.cents / 100, row.item.targetPrice);
+  const comparison = compareToSteam(current.cents / 100, target);
   if (!comparison) return undefined;
   if (comparison.kind === "cheaper") return -comparison.savingCents;
   if (comparison.kind === "steam-cheaper") return comparison.extraCents;
@@ -114,15 +122,29 @@ export function useWishlistPriceChart(
       current?.day ?? mountedDay,
       dayNumber(history?.dataUpdatedAt ?? 0),
     );
-    const points = observedPoints(history?.data, current, today);
+    const { points, lowestCents } = observedPoints(
+      history?.data,
+      current,
+      today,
+    );
+    const target =
+      current?.cents === 0 ||
+      needsBaseGameTargetConfirmation(row.item.title, row.prices?.title)
+        ? undefined
+        : row.item.targetPrice;
     return {
-      game: row.item,
+      game: {
+        steamAppId: row.item.steamAppId,
+        title: watchTitle(row.item, row.prices),
+      },
       current,
       history,
       today,
       points,
+      lowestCents,
+      target,
       segments: segmentCount(points),
-      gap: gapToTarget(row, current),
+      gap: gapToTarget(target, current),
     };
   });
   const closest = watches.reduce<(typeof watches)[number] | undefined>(
@@ -158,10 +180,11 @@ export function useWishlistPriceChart(
   );
   const drawChart = !loading && view.drawable;
   const recorded = chosen?.points[0];
+  const lowestCents = chosen?.lowestCents;
   const observedLow =
-    drawChart && chosen && recorded
+    drawChart && recorded && lowestCents !== undefined
       ? {
-          price: Math.min(...chosen.points.map(({ cents }) => cents)) / 100,
+          price: lowestCents / 100,
           since: dayLabel.format(recorded.day * dayMs),
         }
       : undefined;
@@ -169,7 +192,7 @@ export function useWishlistPriceChart(
 
   return {
     game: chosen?.game,
-    games: rows.map(({ item }) => item),
+    games: watches.map(({ game }) => game),
     selectGame,
     heading:
       gap === undefined
@@ -178,7 +201,7 @@ export function useWishlistPriceChart(
           ? "at your price"
           : `${price(gap / 100)} above your target`,
     current: chosen?.current,
-    target: chosen?.current?.cents === 0 ? undefined : chosen?.game.targetPrice,
+    target: chosen?.target,
     today: chosen?.today ?? mountedDay,
     history: chosen?.history?.data,
     historyError: chosen?.history?.isError && !chosen.history.data,
@@ -210,18 +233,23 @@ function observedPoints(
   today: number,
 ) {
   const observed = new Map<number, ChartPoint>();
+  let lowestCents: number | undefined;
   for (const point of history?.points ?? []) {
     const day = dayNumber(point.date);
-    if (day >= today - 364 && day <= today)
-      observed.set(day, {
-        day,
-        cents: toCents(point.price),
-        storeId: point.storeId,
-      });
+    if (!(day >= today - 364 && day <= today)) continue;
+    const cents = toCents(point.price);
+    observed.set(day, { day, cents, storeId: point.storeId });
+    lowestCents = Math.min(lowestCents ?? cents, cents);
   }
-  // A snapshot and a live check on the same day share one mark.
-  if (current && current.day >= today - 364) observed.set(current.day, current);
-  return [...observed.values()].sort((a, b) => a.day - b.day);
+  // The live check replaces the mark for that day, while the stored low still counts.
+  if (current && current.day >= today - 364) {
+    observed.set(current.day, current);
+    lowestCents = Math.min(lowestCents ?? current.cents, current.cents);
+  }
+  return {
+    points: [...observed.values()].sort((a, b) => a.day - b.day),
+    lowestCents,
+  };
 }
 
 function segmentCount(points: ChartPoint[]) {
@@ -356,12 +384,11 @@ function ChartPlot({
   const [focused, setFocused] = useState<string | number>();
   const targetCents = target === undefined ? undefined : toCents(target);
   const checkedToday = current?.day === today ? current : undefined;
-  const previous = observations.at(-2);
-  const arrowPoint = previous?.day === today - 1 ? checkedToday : undefined;
+  const previous = checkedToday ? observations.at(-2) : undefined;
   const direction =
-    !arrowPoint || !previous || previous.cents === arrowPoint.cents
+    !checkedToday || !previous || previous.cents === checkedToday.cents
       ? "right"
-      : arrowPoint.cents > previous.cents
+      : checkedToday.cents > previous.cents
         ? "up"
         : "down";
   const amounts = observations.map((point) => point.cents);
@@ -380,12 +407,6 @@ function ChartPlot({
     targetY !== undefined && targetY >= bandY - 16
       ? Math.min(bandY - 4, targetY - 4)
       : bandY - 4;
-  const targetOffset =
-    targetY !== undefined &&
-    current &&
-    Math.abs(y(current.cents) - targetY) <= 14
-      ? 12
-      : -5;
   const path = observations
     .map((point, index) => {
       const before = observations[index - 1];
@@ -432,11 +453,14 @@ function ChartPlot({
   const intersects = (
     a: ReturnType<typeof textBox>,
     b: ReturnType<typeof textBox>,
+    margin = 0,
   ) =>
-    a.left < b.right &&
-    a.right > b.left &&
-    a.top < b.bottom &&
-    a.bottom > b.top;
+    a.left - margin < b.right &&
+    a.right + margin > b.left &&
+    a.top - margin < b.bottom &&
+    a.bottom + margin > b.top;
+  const fitsPlot = (box: ReturnType<typeof textBox>) =>
+    box.left >= plot.left && box.right <= plot.right && box.top >= 0;
   // Include focus rings even at rest so keyboard focus never covers a label.
   const markBoxes = steps.map((point) => {
     const radius = point.day === today ? 11 : 7;
@@ -454,40 +478,62 @@ function ChartPlot({
       top: y(low.cents) - 4,
       bottom: y(low.cents) + 4,
     });
-  const gapLabels = gaps.map(({ from, to }) => {
+  const visibleGapLabels: ReturnType<typeof textBox>[] = [];
+  const labelledGaps = gaps.map(({ from, to }) => {
     const left = x(Math.max(start, from - 0.5));
     const right = x(Math.min(today, to + 0.5));
     const center = (left + right) / 2;
     const box = textBox("No data", center - "No data".length * 3.6, gapLabelY);
-    return { from, to, left, right, center, box, fits: right - left >= 56 };
+    const visible =
+      right - left >= 56 &&
+      !markBoxes.some((mark) => intersects(box, mark)) &&
+      !visibleGapLabels.some((label) => intersects(box, label));
+    if (visible) visibleGapLabels.push(box);
+    return { from, to, left, right, center, visible };
   });
+  const gapBoxes = labelledGaps.map(({ left, right }) => ({
+    left,
+    right,
+    top: bandY,
+    bottom: axisY,
+  }));
+  const gapAnnotations = [...gapBoxes, ...visibleGapLabels];
+  const hitsMark = (box: ReturnType<typeof textBox>) =>
+    markBoxes.some((mark) => intersects(box, mark));
+  const clearsGaps = (box: ReturnType<typeof textBox>) =>
+    !gapAnnotations.some((gap) => intersects(box, gap, 3));
   const targetText =
     targetCents === undefined
       ? undefined
       : `Your target ${price(targetCents / 100)}`;
-  const targetBox =
+  const targetX = plot.left + 4;
+  const targetLabelY =
     targetText && targetY !== undefined
-      ? textBox(targetText, plot.left + 4, targetY + targetOffset)
+      ? targetY +
+        (hitsMark(textBox(targetText, targetX, targetY - 5)) ? 12 : -5)
       : undefined;
-  const captionTarget = Boolean(
+  const targetBox =
+    targetText && targetLabelY !== undefined
+      ? textBox(targetText, targetX, targetLabelY)
+      : undefined;
+  const inlineTarget =
     targetBox &&
-      (targetBox.right > plot.right ||
-        markBoxes.some(
-          (box, index) =>
-            steps[index]?.day === today && intersects(targetBox, box),
-        ) ||
-        gapLabels.some(({ box, fits }) => fits && intersects(targetBox, box))),
-  );
-  const visibleGapLabels: ReturnType<typeof textBox>[] = [];
-  const labelledGaps = gapLabels.map((gap) => {
-    const visible =
-      gap.fits &&
-      !markBoxes.some((box) => intersects(gap.box, box)) &&
-      !visibleGapLabels.some((box) => intersects(gap.box, box)) &&
-      !(targetBox && !captionTarget && intersects(gap.box, targetBox));
-    if (visible) visibleGapLabels.push(gap.box);
-    return { ...gap, visible };
-  });
+    fitsPlot(targetBox) &&
+    !hitsMark(targetBox) &&
+    clearsGaps(targetBox);
+  const todayText = checkedToday && `Today ${price(checkedToday.cents / 100)}`;
+  const todayLabelX = plot.right - 15;
+  const todayLabelY = checkedToday && y(checkedToday.cents) - 6;
+  const todayBox =
+    todayText && todayLabelY !== undefined
+      ? textBox(todayText, todayLabelX - todayText.length * 7.2, todayLabelY)
+      : undefined;
+  const inlineToday =
+    todayBox &&
+    fitsPlot(todayBox) &&
+    !hitsMark(todayBox) &&
+    clearsGaps(todayBox) &&
+    !(inlineTarget && intersects(todayBox, targetBox, 3));
 
   return (
     <>
@@ -556,7 +602,7 @@ function ChartPlot({
           <text x="51" y={y(max)} dy=".35em" textAnchor="end">
             {price(max / 100)}
           </text>
-          {min !== max && (
+          {min !== max && min !== targetCents && (
             <text x="51" y={y(min)} dy=".35em" textAnchor="end">
               {price(min / 100)}
             </text>
@@ -574,12 +620,8 @@ function ChartPlot({
               d={`M ${plot.left} ${targetY} H ${plot.right}`}
               aria-hidden="true"
             />
-            {!captionTarget && (
-              <text
-                x={plot.left + 4}
-                y={targetY + targetOffset}
-                textAnchor="start"
-              >
+            {inlineTarget && (
+              <text x={targetX} y={targetLabelY}>
                 {targetText}
               </text>
             )}
@@ -592,8 +634,7 @@ function ChartPlot({
           const key = point.day;
           const cx = x(point.day);
           const cy = y(point.cents);
-          const isToday = point.day === today;
-          const endsInArrow = point === arrowPoint;
+          const isToday = point === checkedToday;
           return (
             <g
               key={key}
@@ -604,9 +645,14 @@ function ChartPlot({
               }
               role="img"
               aria-label={
-                endsInArrow
+                isToday
                   ? `${pointLabel(point)} · ${arrowDescription[direction]}`
                   : pointLabel(point)
+              }
+              aria-description={
+                isToday && previous
+                  ? `Change since ${dayLabel.format(previous.day * dayMs)}.`
+                  : undefined
               }
               tabIndex={0}
               onFocus={() => setFocused(key)}
@@ -616,13 +662,25 @@ function ChartPlot({
               onPointerDown={(event) => event.currentTarget.focus()}
             >
               <circle className="price-visual-hit" cx={cx} cy={cy} r="7" />
-              {endsInArrow ? (
-                <g clipPath={`url(#${clipId})`} aria-hidden="true">
+              {isToday ? (
+                <g aria-hidden="true">
+                  <circle
+                    className="price-chart-today-ring"
+                    cx={cx}
+                    cy={cy}
+                    r="5.5"
+                  />
                   <polygon
                     className="price-chart-arrow"
                     points={arrowShape[direction]}
                     transform={`translate(${cx} ${cy})`}
                     data-direction={direction}
+                  />
+                  <circle
+                    className="price-chart-mark"
+                    cx={cx}
+                    cy={cy}
+                    r="1.5"
                   />
                 </g>
               ) : (
@@ -637,6 +695,17 @@ function ChartPlot({
             </g>
           );
         })}
+        {inlineToday && (
+          <text
+            className="price-chart-today-label"
+            x={todayLabelX}
+            y={todayLabelY}
+            textAnchor="end"
+            aria-hidden="true"
+          >
+            {todayText}
+          </text>
+        )}
         {low && (
           <g className="price-chart-low">
             <circle
@@ -650,8 +719,12 @@ function ChartPlot({
         )}
       </svg>
       <p className="price-chart-caption" aria-live="polite">
-        {active ? pointLabel(active) : current && checkedLabel(current, today)}
-        {captionTarget && (
+        {active
+          ? pointLabel(active)
+          : inlineToday
+            ? current?.storeId && `Checked at ${storeName(current.storeId)}`
+            : current && checkedLabel(current, today)}
+        {targetText && !inlineTarget && (
           <span className="price-chart-target-note">
             <svg width="16" height="2" aria-hidden="true">
               <path d="M 0 1 H 16" />
@@ -707,18 +780,47 @@ export function PriceChart({
       ? { day: lowDay, cents: toCents(datedLow.price) }
       : undefined;
 
+  // The outage state keeps the loading frame (axis and saved target, no
+  // skeleton bars), so learning that stores are down never shifts the page.
   if (loading || compact)
     return (
       <figure
-        className={loading ? "price-chart price-chart-loading" : "price-chart"}
+        className={
+          compact
+            ? "price-chart price-chart-loading price-chart-unavailable"
+            : "price-chart price-chart-loading"
+        }
         role="group"
         aria-label="Wishlist price history"
       >
-        <p className="price-visual-heading">Price history</p>
-        <p className="price-chart-empty" role="status">
-          {loading
-            ? "Loading price history…"
-            : "Price history returns when store prices load."}
+        <div className="price-chart-header" aria-hidden="true">
+          <span className="price-chart-skeleton-picker" />
+          <div className="price-chart-periods price-chart-skeleton-periods">
+            {periods.map((period) => (
+              <span key={period} />
+            ))}
+          </div>
+        </div>
+        <svg
+          className="price-chart-plot"
+          viewBox="0 0 320 107"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <path className="price-chart-axis" d="M 57 18 V 88 H 303" />
+          {target !== undefined && (
+            <g className="price-chart-target">
+              <path d="M 57 57 H 303" />
+            </g>
+          )}
+        </svg>
+        <p className="price-chart-caption" role="status">
+          {compact
+            ? "Price history returns when store prices load."
+            : "Loading price history…"}
+        </p>
+        <p className="price-chart-low-note" aria-hidden="true">
+          <span className="price-chart-skeleton-low" />
         </p>
       </figure>
     );
@@ -848,9 +950,13 @@ export function PriceChart({
           </p>
         </div>
       )}
-      {datedLow && (
-        <p className="price-chart-low-note">
-          {`Lowest ever ${price(datedLow.price)} · ${monthLabel.format(Date.parse(datedLow.date))} (CheapShark)`}
+      {(datedLow != null || drawChart) && (
+        <p
+          className="price-chart-low-note"
+          aria-hidden={datedLow ? undefined : true}
+        >
+          {datedLow &&
+            `Lowest ever ${price(datedLow.price)} · ${monthLabel.format(Date.parse(datedLow.date))} (CheapShark)`}
         </p>
       )}
     </figure>

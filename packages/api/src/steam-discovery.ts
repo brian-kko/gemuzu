@@ -41,13 +41,23 @@ export async function fetchJson(
   return (await readJson(url, timeoutMs))?.value ?? null;
 }
 
+/**
+ * Price reads are reused only while they have this much life left, so a
+ * client that re-checks shortly before expiry gets a new upstream read
+ * instead of the same aging one.
+ */
+export const PRICE_REUSE_MS = PRICE_CACHE_TTL_MS - 90_000;
+
 async function readJson(
   url: string,
   timeoutMs = 4000,
   ttlMs = PRICE_CACHE_TTL_MS,
+  maxReuseMs = ttlMs,
 ) {
   const cached = jsonCache.get(url);
-  if (cached && cached.expiresAt > Date.now()) return cached;
+  const now = Date.now();
+  if (cached && cached.expiresAt > now && now - cached.checkedAt < maxReuseMs)
+    return cached;
   jsonCache.delete(url);
   // Share the first request too, before a response is available to cache.
   const pending = pendingJson.get(url);
@@ -283,6 +293,9 @@ export async function fetchGameMetadata(
 async function readGameMetadata(steamAppId: number) {
   const read = await readJson(
     `https://store.steampowered.com/api/appdetails?appids=${steamAppId}&cc=us&l=en&filters=price_overview,basic`,
+    4000,
+    PRICE_CACHE_TTL_MS,
+    PRICE_REUSE_MS,
   );
   const response = z
     .record(
@@ -773,6 +786,9 @@ async function fetchCheapSharkPriceData(steamAppId: number) {
   const read = match
     ? await readJson(
         `https://www.cheapshark.com/api/1.0/games?id=${encodeURIComponent(match.gameID)}`,
+        4000,
+        PRICE_CACHE_TTL_MS,
+        PRICE_REUSE_MS,
       )
     : null;
   const parsed = gamePricesSchema.safeParse(read?.value);

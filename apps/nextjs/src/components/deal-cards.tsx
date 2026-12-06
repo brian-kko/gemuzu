@@ -384,7 +384,11 @@ export function DealCards({
         </div>
       )}
       {rows.length > 0 && (
-        <div className="deal-edition-list deal-ledger-rows" ref={ledger}>
+        <div
+          className="deal-edition-list deal-ledger-rows"
+          data-group-uncompared={groupUncompared || undefined}
+          ref={ledger}
+        >
           {rows.flatMap((group, index) =>
             showDivider && index === firstUncompared
               ? [
@@ -454,6 +458,15 @@ function DealOffer({
       Math.abs(normalCents - comparison.steamCents) > 1);
   const result = hasSteamComparison(comparison);
   const compact = !card && settledWithoutComparison(comparison);
+  const steamMiss =
+    compact &&
+    !saved &&
+    (comparison.kind === "none" || comparison.kind === "no-price");
+  const title = compact ? (
+    <span className="deal-row-title-text">{deal.title}</span>
+  ) : (
+    deal.title
+  );
 
   return (
     <article
@@ -467,6 +480,7 @@ function DealOffer({
       data-testid="deal-card"
       data-deal-key={group.key}
       data-uncompared={compact || undefined}
+      data-steam-miss={steamMiss || undefined}
       tabIndex={-1}
     >
       <div className={cn("deal-art", !card && "deal-row-art")}>
@@ -506,11 +520,14 @@ function DealOffer({
           {slot === "card" && comparison.kind === "cheaper" && (
             <span className="deal-ribbon">Beats Steam</span>
           )}
-          <Heading className="deal-title">
+          <Heading
+            className="deal-title"
+            title={compact ? deal.title : undefined}
+          >
             {deal.steamAppId ? (
-              <Link href={`/game/${deal.steamAppId}`}>{deal.title}</Link>
+              <Link href={`/game/${deal.steamAppId}`}>{title}</Link>
             ) : (
-              deal.title
+              title
             )}
           </Heading>
           <p className="deal-store">
@@ -586,15 +603,17 @@ function DealOffer({
                 now={now}
               />
             </span>
-            <span className="deal-steam-result">
-              {result && (
-                <span className="deal-comparison-dot" aria-hidden="true">
-                  {" "}
-                  ·{" "}
-                </span>
-              )}
-              <SteamResult comparison={comparison} featured={featured} />
-            </span>
+            {!compact && (
+              <span className="deal-steam-result">
+                {result && (
+                  <span className="deal-comparison-dot" aria-hidden="true">
+                    {" "}
+                    ·{" "}
+                  </span>
+                )}
+                <SteamResult comparison={comparison} featured={featured} />
+              </span>
+            )}
           </div>
         </div>
         <DealActions group={group} />

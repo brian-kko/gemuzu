@@ -1,7 +1,7 @@
 "use client";
 
 import type { QueryFunctionContext } from "@tanstack/react-query";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useQueries } from "@tanstack/react-query";
 
 import type { RouterOutputs } from "@acme/api";
@@ -177,8 +177,12 @@ interface PriceQueryState {
   state: {
     data?: { prices?: Prices | null } | undefined;
     dataUpdatedAt: number;
+    errorUpdatedAt: number;
   };
 }
+
+/** Re-check this long before a read expires, so a live price stays live. */
+export const PRICE_RECHECK_LEAD_MS = 30_000;
 
 /**
  * Query options that keep any query carrying `prices` live: stale and due for
@@ -186,18 +190,54 @@ interface PriceQueryState {
  */
 export const priceExpiryOptions = {
   staleTime: (query: PriceQueryState) =>
-    Math.max(0, readExpiresIn(query.state.data?.prices, Date.now())),
-  // If the server keeps answering with an aged read, back off to once a minute.
+    Math.max(
+      0,
+      readExpiresIn(query.state.data?.prices, Date.now()) -
+        PRICE_RECHECK_LEAD_MS,
+    ),
   refetchInterval: (query: PriceQueryState) => {
-    const prices = query.state.data?.prices;
+    const { data, dataUpdatedAt, errorUpdatedAt } = query.state;
+    const prices = data?.prices;
     if (!prices || prices.source === "catalog") return false;
+    // The last attempt failed: try again in a minute (Retry stays immediate).
+    if (errorUpdatedAt > dataUpdatedAt) return 60_000;
     const now = Date.now();
     const left = readExpiresIn(prices, now);
-    if (left > 0) return left + 1_000;
-    // Expired: re-check now unless this answer already came back expired.
-    return query.state.dataUpdatedAt < now + left ? 1_000 : 60_000;
+    if (left > PRICE_RECHECK_LEAD_MS) return left - PRICE_RECHECK_LEAD_MS;
+    // Inside the re-check window: ask now, unless this answer was itself the
+    // re-check and the server still had nothing newer.
+    const windowStart = now + left - PRICE_RECHECK_LEAD_MS;
+    return dataUpdatedAt < windowStart ? 1_000 : 60_000;
   },
 } as const;
+
+/**
+ * Re-render price consumers at the moment a shown claim expires, rather than
+ * at the next 30 s tick.
+ */
+export function usePriceDeadline(expiresAt: number | null | undefined) {
+  useEffect(() => {
+    if (expiresAt == null || !Number.isFinite(expiresAt)) return;
+    const delay = expiresAt - Date.now();
+    if (delay <= 0) return;
+    const timer = window.setTimeout(() => {
+      priceTime = Date.now();
+      for (const listener of priceClockListeners) listener();
+    }, delay + 20);
+    return () => window.clearTimeout(timer);
+  }, [expiresAt]);
+}
+
+/** When the first of these prices' live claims expires (epoch ms). */
+export function nextPriceExpiry(
+  list: (Prices | null | undefined)[],
+  now = Date.now(),
+) {
+  const upcoming = list
+    .map((prices) => (prices ? now + readExpiresIn(prices, now) : 0))
+    .filter((at) => at > now);
+  return upcoming.length ? Math.min(...upcoming) : null;
+}
 
 export function useGamePriceOptions() {
   const trpc = useTRPC();
@@ -273,8 +313,13 @@ export function useWishlistPrices(items: BacklogItem[]) {
       buyNow: free || alert === "ALL_TIME_LOW" || alert === "TARGET_MET",
       checkedAt: priceCheckedAt(prices),
       failed,
+      /** A current price from a live check: the only kind a verdict can use. */
+      fresh: verified,
     };
   });
+  usePriceDeadline(
+    nextPriceExpiry(rows.map((row) => (row.fresh ? row.prices : null))),
+  );
   return {
     rows,
     pending: rows.some((row) => row.state === "checking"),
@@ -295,6 +340,8 @@ export function useWishlistPrices(items: BacklogItem[]) {
     refresh: () => Promise.all(queries.map((query) => query.refetch())),
     alerts: rows.filter((row) => row.buyNow),
     unchecked: rows.filter((row) => row.failed),
+    /** Rows with a current, live-checked price. */
+    checked: rows.filter((row) => row.fresh),
   };
 }
 

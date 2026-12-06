@@ -112,7 +112,7 @@ function WishlistOnSale() {
   const { items } = useBacklog();
   const trpc = useTRPC();
   const queryClient = useQueryClient();
-  const { rows, alerts, pending, offline, unchecked } =
+  const { rows, alerts, pending, offline, unchecked, checked, refreshing } =
     useWishlistPrices(items);
   // Only games worth buying now; the full list lives on the wishlist.
   const live = alerts.slice(0, 3);
@@ -145,9 +145,14 @@ function WishlistOnSale() {
               ? "Wishlist prices refresh when you’re back online."
               : unchecked.length === rows.length
                 ? "Wishlist prices couldn’t be checked right now."
-                : unchecked.length
-                  ? `No target hits among ${rows.length - unchecked.length} of ${rows.length} games checked.`
-                  : "Nothing on your wishlist is at a price worth buying yet. Games show here when they hit your target or their lowest price."}
+                : // Only current, live-checked prices support a verdict.
+                  !checked.length
+                  ? refreshing
+                    ? "Checking your wishlist prices…"
+                    : "No current wishlist prices to compare yet."
+                  : checked.length < rows.length
+                    ? `No target hits among ${checked.length} of ${rows.length} games checked.`
+                    : "Nothing on your wishlist is at a price worth buying yet. Games show here when they hit your target or their lowest price."}
           {!pending && !offline && unchecked.length > 0 && (
             <>
               {" "}
@@ -569,6 +574,25 @@ export default function DealsPage() {
       };
     },
   );
+  // Withdraw a saving the moment either of its reads expires, not at the
+  // next 30 s tick.
+  const nextExpiry = Math.min(
+    ...comparedDeals.flatMap(({ comparison, deal, quote }) => {
+      if (!hasSteamComparison(comparison) || !quote) return [];
+      const at =
+        Math.min(deal.checkedAt ?? quote.checkedAt, quote.checkedAt) +
+        steamQuoteMaxAge;
+      return at > now ? [at] : [];
+    }),
+  );
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return;
+    const timer = window.setTimeout(
+      () => setNow(Date.now()),
+      Math.max(0, nextExpiry - Date.now()) + 20,
+    );
+    return () => window.clearTimeout(timer);
+  }, [nextExpiry]);
   const comparing =
     steamChecks.some((check) => check.isFetching) ||
     editionChecks.some((check) => check.isFetching);

@@ -537,3 +537,26 @@ states), Opus 9.0 (9.34 weighted; layout).** Reviews: `ux/reviews/astra-r14.md`,
    (desktop) / 93 px (phone) jump when history lands; today's mark is a plain
    dot; the arrowhead never shows in captures.
 
+**Round 15 (2026-12-06), merged with PR #9, not yet reviewed.** Items 2–4 of
+the round-15 list fixed in this session; 1, 5, 6, 8 by `r15-chart` and 7 by
+`r15-deals` (`gpt-6.2-sol`, specs in `../gemuzu-wt/specs15/`).
+- Freshness: one reading per render on game detail (price clock advanced at
+  each expiry by `usePriceDeadline`); Deals rejects reads > 2 min ahead and
+  withdraws a saving at its expiry, not the next 30 s tick.
+- Re-checks 30 s before expiry; the server reuses a price read only while it
+  has ≥ 90 s left (`PRICE_REUSE_MS`), so the re-check gets a new read; 60 s
+  back-off after a failed re-check. Verdicts count only fresh checks ("No
+  current prices to compare yet." / "No target hits among X of N games
+  checked.").
+- Chart: target text vs gap band collision with caption fallback; legacy
+  watches use the base title with no target claim; arrowhead today mark;
+  "Lowest seen" keeps today's stored low; loading footprint reserved; the
+  outage keeps the same frame (axis + saved target) instead of collapsing
+  (that collapse was CLS 0.118 on phone).
+- Deals: uncompared Buy spans the empty saving cell; uncompared rows pair at
+  ≥ 1280. Phone fixes in the unlayered coarse block: inline price links
+  `inline-flex` (were 15 px tall), short inline titles padded to 44 px wide.
+Audit: all gates (111 captures, 89 interaction checks); e2e 152 + 3 load
+flakes that pass alone; validators 269; api 17; lint 10 known.
+Known issues and future scope: `docs/known-issues.md`.
+

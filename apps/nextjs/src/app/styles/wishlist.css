@@ -1,11 +1,44 @@
 @layer components {
-  /* Limit the shift to either the compact state or the drawn chart. */
-  .price-chart-loading {
-    min-height: calc(var(--price-chart-plot-height) + 2lh);
-  }
-
   .price-chart:has(.price-chart-plot) .price-chart-header {
     min-height: calc(var(--price-chart-period-height) + 1lh);
+  }
+
+  .price-chart-low-note {
+    min-height: 1lh;
+  }
+
+  .price-chart-skeleton-picker,
+  .price-chart-skeleton-periods > span,
+  .price-chart-skeleton-low {
+    background: var(--muted);
+    border-radius: 4px;
+  }
+
+  .price-chart-skeleton-picker {
+    width: min(50%, 8rem);
+    height: var(--price-chart-period-height);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+
+  .price-chart-skeleton-periods > span + span {
+    border-left: 1px solid var(--border);
+  }
+
+  .price-chart-skeleton-low {
+    display: inline-block;
+    width: 45%;
+    height: 0.55lh;
+  }
+
+  /* Outage: same frame as loading, without the placeholder bars. */
+  .price-chart-unavailable
+    :is(
+      .price-chart-skeleton-picker,
+      .price-chart-skeleton-periods > span,
+      .price-chart-skeleton-low
+    ) {
+    visibility: hidden;
   }
 
   .price-chart-target-note path {

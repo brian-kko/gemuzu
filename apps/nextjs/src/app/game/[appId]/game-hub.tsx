@@ -35,6 +35,7 @@ import {
   lastChecked,
   LegacyWatchNotice,
   lowLabel,
+  nextPriceExpiry,
   priceCheckedAt,
   priceExpiryOptions,
   priceLabel,
@@ -45,6 +46,7 @@ import {
   targetGap,
   useGamePriceOptions,
   usePriceConnection,
+  usePriceDeadline,
   watchTitle,
 } from "~/components/price-ui";
 import { useTRPC } from "~/trpc/react";
@@ -373,6 +375,10 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
       (game.fetchStatus === "fetching" ||
         priceCheck.fetchStatus === "fetching"),
   });
+  // One freshness reading per render for the headline, ledger and age label.
+  // The shared price clock is advanced at each expiry (usePriceDeadline).
+  const reads = priceFreshness(prices, connection.now);
+  usePriceDeadline(nextPriceExpiry([prices], connection.now));
   const offer = bestOffer(prices);
   const lowDate =
     prices?.historicalLowSource === "cheapshark" && prices.historicalLowDate
@@ -622,10 +628,7 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
                 prices={prices}
                 steamUrl={steamUrl}
                 live={state !== "cached"}
-                comparisonFresh={
-                  state !== "cached" &&
-                  priceFreshness(prices, connection.now).comparison
-                }
+                comparisonFresh={state !== "cached" && reads.comparison}
                 collapsed={item?.isOwned}
               />
             </>

@@ -2302,7 +2302,15 @@
   @media (width < 768px) {
     .deal-results .deal-title > a {
       padding-block: 14px;
+      /* Short titles ("Bzzzt") still get a 44px-wide target; the negative
+         margin keeps the text where it was. */
+      padding-inline: 4px;
+      margin-inline: -4px;
     }
+  }
+  /* The min-height above only applies to a box, not inline text. */
+  .deal-ledger a.price-link {
+    display: inline-flex;
   }
 }
 

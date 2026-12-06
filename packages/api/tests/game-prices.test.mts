@@ -70,11 +70,11 @@ function mockProviders({ steamOffer = true, offers = true } = {}) {
   return fetcher;
 }
 
-test("game-price cache hits retain 12:00 upstream reads at 12:04:59", async () => {
+test("game-price cache hits retain 12:00 upstream reads at 12:03:29", async () => {
   const fetcher = mockProviders();
   const { fetchGamePrices } = await import("../src/steam-discovery");
   const original = await fetchGamePrices(appId);
-  vi.setSystemTime(start + 299_000);
+  vi.setSystemTime(start + 209_000);
   const cached = await fetchGamePrices(appId);
   expect(cached).toMatchObject({
     currentPrice: 4.99,
@@ -101,7 +101,7 @@ test("a metadata fallback keeps Steam's older read and snapshots each provider a
   await metadata;
   vi.setSystemTime(start + 120_000);
   const first = await fetchGamePrices(appId, metadata);
-  vi.setSystemTime(start + 299_000);
+  vi.setSystemTime(start + 209_000);
   const cached = await fetchGamePrices(appId);
   for (const result of [first, cached])
     expect(result).toMatchObject({
@@ -124,7 +124,7 @@ test("Steam-only fallback never stamps a cached metadata price with response tim
   const fetcher = mockProviders({ offers: false });
   const { fetchGamePrices } = await import("../src/steam-discovery");
   await fetchGamePrices(appId);
-  vi.setSystemTime(start + 299_000);
+  vi.setSystemTime(start + 209_000);
   expect(await fetchGamePrices(appId)).toMatchObject({
     source: "steam",
     offersCheckedAt: iso(start),
@@ -137,4 +137,18 @@ test("Steam-only fallback never stamps a cached metadata price with response tim
     iso(start),
     expect.any(Array),
   );
+});
+
+test("a read with under 90 s of life left is not reused, so an early re-check gets a new one", async () => {
+  const fetcher = mockProviders();
+  const { fetchGamePrices } = await import("../src/steam-discovery");
+  await fetchGamePrices(appId);
+  const calls = fetcher.mock.calls.length;
+  vi.setSystemTime(start + 211_000);
+  const refreshed = await fetchGamePrices(appId);
+  expect(fetcher.mock.calls.length).toBeGreaterThan(calls);
+  expect(refreshed).toMatchObject({
+    offersCheckedAt: iso(start + 211_000),
+    verifiedAt: iso(start + 211_000),
+  });
 });

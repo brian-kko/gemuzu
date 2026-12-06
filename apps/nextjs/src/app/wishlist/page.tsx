@@ -404,6 +404,7 @@ export default function WishlistPage() {
     pending,
     offline,
     unchecked,
+    checked: freshRows,
     checkedAt,
     refresh,
     refreshing,
@@ -416,8 +417,15 @@ export default function WishlistPage() {
   ];
   const hasPriceWatches = rows.length > 0;
   const pricesUnavailable = !pending && unchecked.length === rows.length;
+  // Coverage counts current, live-checked prices; an aged price is neither a
+  // hit nor a miss until its re-check lands.
   const partialCoverage =
-    !pending && unchecked.length > 0 && !pricesUnavailable;
+    !pending &&
+    !pricesUnavailable &&
+    freshRows.length > 0 &&
+    freshRows.length < rows.length;
+  const noCurrentPrices =
+    !pending && !pricesUnavailable && freshRows.length === 0;
   const retryFailedChecks = () =>
     Promise.all(
       unchecked.map(({ item }) =>
@@ -610,9 +618,13 @@ export default function WishlistPage() {
                 ? "Checking prices across stores…"
                 : alerts.length
                   ? `${plural(alerts.length, "game")} worth buying now.`
-                  : partialCoverage
-                    ? `No target hits among ${rows.length - unchecked.length} of ${rows.length} games checked.`
-                    : "Nothing has hit your targets yet."}
+                  : noCurrentPrices
+                    ? refreshing
+                      ? "Checking prices across stores…"
+                      : "No current prices to compare yet."
+                    : partialCoverage
+                      ? `No target hits among ${freshRows.length} of ${rows.length} games checked.`
+                      : "Nothing has hit your targets yet."}
           </p>
           <p className="checked-at">
             {!pricesUnavailable &&
@@ -622,12 +634,14 @@ export default function WishlistPage() {
               className="text-link"
               disabled={refreshing}
               onClick={() =>
-                void (partialCoverage ? retryFailedChecks() : refresh())
+                void (unchecked.length && !pricesUnavailable
+                  ? retryFailedChecks()
+                  : refresh())
               }
             >
               {refreshing
                 ? "Checking…"
-                : pricesUnavailable || partialCoverage
+                : pricesUnavailable || unchecked.length
                   ? "Try again"
                   : "Check prices now"}
             </button>

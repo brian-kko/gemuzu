@@ -256,7 +256,7 @@
     border-radius: 6px;
   }
 
-  .price-chart-periods button {
+  .price-chart-periods > :is(button, span) {
     min-width: 32px;
     min-height: 26px;
     padding-inline: 3px;
@@ -295,7 +295,13 @@
     color: var(--signal);
   }
 
-  .price-chart-step :is(.price-chart-mark, .price-chart-focus),
+  .price-chart-step
+    :is(
+      .price-chart-mark,
+      .price-chart-focus,
+      .price-chart-arrow,
+      .price-chart-today-ring
+    ),
   .price-chart-low {
     pointer-events: none;
   }
@@ -320,6 +326,17 @@
 
   .price-chart-arrow {
     color: var(--signal);
+  }
+
+  .price-chart-today-ring {
+    fill: none;
+    stroke: currentColor;
+  }
+
+  .price-chart-today-label {
+    fill: var(--signal);
+    font-family: var(--font-mono);
+    font-size: 12px;
   }
 
   .price-chart-hatch {
@@ -396,7 +413,7 @@
       stroke-width: 44px;
     }
 
-    .price-chart-periods button {
+    .price-chart-periods > :is(button, span) {
       min-width: 44px;
       min-height: 44px;
     }
