@@ -654,7 +654,7 @@ function DealOffer({
             ) : saved && !aged && deal.savingsPercent >= 1 ? (
               // What the saved offer was worth, where uncompared rows show
               // their Steam status.
-              <div className="steam-line deal-title-status deal-saved-detail">
+              <div className="deal-title-status deal-saved-detail">
                 <span className="deal-phone-separator" aria-hidden="true">
                   {" "}
                   ·{" "}

@@ -314,7 +314,7 @@
     column-gap: 6px;
   }
 
-  .deal-results .steam-line {
+  .deal-results :is(.steam-line, .deal-saved-detail) {
     display: block;
     min-width: 0;
     color: var(--muted-foreground);
@@ -859,7 +859,13 @@
 
     .deal-results
       .deal-ledger
-      :is(.deal-row-price, .price-link, .steam-line, .deal-steam-quote) {
+      :is(
+        .deal-row-price,
+        .price-link,
+        .steam-line,
+        .deal-saved-detail,
+        .deal-steam-quote
+      ) {
       display: inline;
       height: auto;
       font: inherit;
