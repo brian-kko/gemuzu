@@ -936,9 +936,11 @@ export default function DealsPage() {
               biggest={biggest}
             />
           ) : cached && !offline ? (
-            <p className="deals-saved-summary">
-              Saved offers{savedDate && ` · ${savedDate}`}
-            </p>
+            <div className="deals-fallback-status">
+              <p className="deals-fallback-label">Saved offers</p>
+              <p>{savedDate ? `Saved ${savedDate}` : "Saved earlier"}</p>
+              <p>Live stores · not responding</p>
+            </div>
           ) : steamFallback && !offline && groups.length > 0 ? (
             // The radar has nothing to compare; say what this page is now.
             <div className="deals-fallback-status">

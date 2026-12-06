@@ -4926,7 +4926,9 @@ test("saved offers during a store outage are labelled and never promise savings"
     "These offers were saved Oct 29; check the store for today's price.",
   );
   await expect(page.locator(".deal-ledger-header")).toHaveText("Saved offer");
-  await expect(page.getByText("Saved offers · Oct 29")).toBeVisible();
+  await expect(page.locator(".deals-fallback-status")).toContainText(
+    "Saved offersSaved Oct 29",
+  );
   await expect(page.getByText("2026-10-29", { exact: false })).toHaveCount(0);
   const card = page.getByTestId("deal-card").first();
   const tag = card.locator(".deal-row-price .deal-saved-tag");

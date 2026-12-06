@@ -74,7 +74,6 @@
       .page-heading:has(
         .price-radar,
         .deals-radar-space,
-        .deals-saved-summary,
         .deals-fallback-status
       ) {
       grid-template-columns: minmax(0, 1fr) 518px;
@@ -99,12 +98,6 @@
       display: block;
       width: 100%;
     }
-  }
-
-  .deals-saved-summary {
-    color: var(--muted-foreground);
-    font-size: 14px;
-    line-height: 20px;
   }
 
   /* The fallback's status block in the radar's slot: a label and two quiet
