@@ -204,7 +204,11 @@ export const priceExpiryOptions = {
     if (errorUpdatedAt > dataUpdatedAt) return 60_000;
     const now = Date.now();
     const left = readExpiresIn(prices, now);
-    if (left > PRICE_RECHECK_LEAD_MS) return left - PRICE_RECHECK_LEAD_MS;
+    // Other stores paused after a rate limit: ask again when the pause ends.
+    const paused = otherStoresPausedUntil([prices], now);
+    const resume = paused == null ? Infinity : paused - now + 2_000;
+    if (left > PRICE_RECHECK_LEAD_MS)
+      return Math.min(left - PRICE_RECHECK_LEAD_MS, resume);
     // Inside the re-check window: ask now, unless this answer was itself the
     // re-check and the server still had nothing newer.
     const windowStart = now + left - PRICE_RECHECK_LEAD_MS;
@@ -600,6 +604,37 @@ export function targetGap(
       ? "At your target, worth buying"
       : `${alert === "ALL_TIME_LOW" ? "Lowest ever · " : ""}${money(comparison.extraCents / 100)} above your target`;
 }
+
+const clockTime = new Intl.DateTimeFormat("en-US", {
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+/**
+ * When the other stores will next be asked (epoch ms), if they're paused
+ * after a rate limit; the latest among these reads. Null when not paused.
+ */
+export function otherStoresPausedUntil(
+  list: (Prices | { otherStoresRetryAt?: string | null } | null | undefined)[],
+  now: number,
+) {
+  const times = list
+    .map((prices) =>
+      prices && "otherStoresRetryAt" in prices && prices.otherStoresRetryAt
+        ? Date.parse(prices.otherStoresRetryAt)
+        : Number.NaN,
+    )
+    .filter((at) => Number.isFinite(at) && at > now);
+  return times.length ? Math.max(...times) : null;
+}
+
+/** "next check about 1:05 PM": a time, never a promise that they'll answer. */
+export const nextCheckLabel = (at: number) =>
+  `next check about ${clockTime.format(at)}`;
+
+/** The same as a sentence: "Next check about 1:05 PM." */
+export const nextCheckSentence = (at: number) =>
+  `Next check about ${clockTime.format(at)}.`;
 
 /** Label for a game's historical low, honest about where it came from. */
 export function lowLabel(prices: Prices | null | undefined) {

@@ -1,0 +1,147 @@
+/**
+ * Fixed Deals data for the UX audit's compared-ledger and saved-catalog
+ * captures, so reviewers see the happy path even when CheapShark is down or
+ * rate-limiting us. Served in the browser by a stand-in tRPC router, like the
+ * e2e `mockDealResults`.
+ */
+import type { Page } from "@playwright/test";
+import { initTRPC } from "@trpc/server";
+import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
+import SuperJSON from "superjson";
+import { z } from "zod/v4";
+
+// Real Steam apps, so the capture shows real art.
+const games: [number, string][] = [
+  [1091500, "Cyberpunk 2077"],
+  [1245620, "Elden Ring"],
+  [1145360, "Hades"],
+  [553850, "Helldivers 2"],
+  [1086940, "Baldur's Gate 3"],
+  [413150, "Stardew Valley"],
+  [367520, "Hollow Knight"],
+  [1174180, "Red Dead Redemption 2"],
+  [292030, "The Witcher 3: Wild Hunt"],
+  [1593500, "God of War"],
+  [990080, "Hogwarts Legacy"],
+  [1817070, "Marvel's Spider-Man Remastered"],
+];
+// Store ids with long names on purpose: Green Man Gaming, Epic, GameBillet,
+// Fanatical, GOG.
+const stores = ["3", "25", "23", "15", "7"];
+const storeNames: Record<string, string> = {
+  "3": "Green Man Gaming",
+  "25": "Epic Games Store",
+  "23": "GameBillet",
+  "15": "Fanatical",
+  "7": "GOG",
+};
+
+function offers(mode: "compared" | "saved") {
+  const now = Date.now();
+  return games.map(([steamAppId, title], index): Record<string, unknown> => {
+    const store = stores[index % stores.length] ?? "7";
+    const steam = 29.99 + index * 5;
+    const price =
+      index === 5
+        ? 0
+        : Math.round(steam * (0.35 + (index % 4) * 0.12) * 100) / 100;
+    const base = {
+      id: `${mode}-${steamAppId}`,
+      title,
+      cheapestPrice: price,
+      normalPrice: steam,
+      savingsPercent: Math.round((1 - price / steam) * 100),
+      steamAppId,
+      thumb: `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${steamAppId}/capsule_sm_120.jpg`,
+      storeId: store,
+      storeName: storeNames[store],
+      url: `https://www.cheapshark.com/redirect?dealID=${mode}-${steamAppId}`,
+      steamRedeemable: true,
+    };
+    if (mode === "saved")
+      return { ...base, source: "catalog", steamRedeemable: false };
+    // Every fourth offer has no Steam comparison (not sold there).
+    const compared = index % 4 !== 3;
+    return {
+      ...base,
+      source: "cheapshark",
+      checkedAt: now,
+      steamQuote: compared
+        ? { status: "ok", price: steam, checkedAt: now }
+        : { status: "no-price", checkedAt: now },
+    };
+  });
+}
+
+export async function mockDeals(page: Page, mode: "compared" | "saved") {
+  const t = initTRPC.create({ transformer: SuperJSON });
+  const router = t.router({
+    backlog: t.router({
+      searchDeals: t.procedure.input(z.unknown()).query(() => ({
+        offers: offers(mode),
+        live: mode === "compared",
+        coverage: mode === "compared" ? "stores" : "saved",
+        snapshotAt: mode === "compared" ? null : "2026-10-29",
+        otherStoresRetryAt: null,
+      })),
+      getSteamPrices: t.procedure
+        .input(z.object({ steamAppIds: z.array(z.number()) }).passthrough())
+        .query(({ input }) =>
+          Object.fromEntries(
+            input.steamAppIds.map((id) => [
+              id,
+              { status: "no-price", checkedAt: Date.now() },
+            ]),
+          ),
+        ),
+      getSteamEditionMatch: t.procedure
+        .input(z.unknown())
+        .query(() => ({ steamLookupStatus: "none" as const })),
+      // The wishlist strip: a live price above target, so it stays quiet.
+      getGamePrices: t.procedure.input(z.unknown()).query(() => {
+        const at = new Date().toISOString();
+        return {
+          prices: {
+            title: "Game",
+            currentPrice: 39.99,
+            historicalLow: 19.99,
+            historicalLowSource: "cheapshark",
+            steamPrice: 39.99,
+            source: "cheapshark",
+            verifiedAt: at,
+            offersCheckedAt: at,
+            steamCheckedAt: at,
+            otherStoresRetryAt: null,
+            deals: [
+              {
+                storeID: "1",
+                dealID: "steam",
+                price: 39.99,
+                retailPrice: 39.99,
+                savings: 0,
+                url: "https://store.steampowered.com/",
+              },
+            ],
+          },
+        };
+      }),
+      getCollectionFeed: t.procedure
+        .input(z.unknown())
+        .query(() => ({ items: [], unavailable: [] })),
+    }),
+  });
+  await page.route("**/api/trpc/**", async (route) => {
+    const request = route.request();
+    const response = await fetchRequestHandler({
+      endpoint: "/api/trpc",
+      router,
+      createContext: () => ({}),
+      req: new Request(request.url(), { headers: await request.allHeaders() }),
+    });
+    await route.fulfill({
+      status: response.status,
+      headers: Object.fromEntries(response.headers),
+      body: await response.text(),
+    });
+  });
+}

@@ -42,12 +42,13 @@
   }
 
   @media (pointer: coarse) {
+    /* A 44px target that doesn't grow the line it sits in. */
     .wishlist-check-retry {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
+      display: inline-block;
       min-width: 44px;
-      min-height: 44px;
+      padding-block: 12px;
+      margin-block: -12px;
+      text-align: center;
     }
   }
 
@@ -61,7 +62,8 @@
       .page-heading:has(
         .price-radar,
         .deals-radar-space,
-        .deals-saved-summary
+        .deals-saved-summary,
+        .deals-fallback-status
       ) {
       grid-template-columns: minmax(0, 1fr) 518px;
     }
@@ -82,6 +84,35 @@
     color: var(--muted-foreground);
     font-size: 14px;
     line-height: 20px;
+  }
+
+  /* The fallback's status block in the radar's slot: a label and two quiet
+     lines, top-aligned with the heading. Hidden below 900px, where the
+     eyebrow already says it and the slot stacks under the heading. */
+  .deals-fallback-status {
+    display: none;
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: 14px;
+    line-height: 22px;
+  }
+
+  .deals-fallback-status .deals-fallback-label {
+    margin-bottom: 4px;
+    color: var(--foreground);
+    font-family: var(--font-display);
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 26px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  @media (width >= 900px) {
+    .deals-fallback-status {
+      display: block;
+      padding-top: 6px;
+    }
   }
 
   .deals-page .deals-inline-action {
@@ -1275,16 +1306,36 @@
   }
 
   @media (width >= 768px) {
+    /* Own grid: 64px art on the ledger's left edge, the title takes the
+       slack, the price line, and a fixed action column the header can
+       align against (the compared ledger's 120px first column left a dead
+       gutter here). */
+    .deal-results .deal-row[data-steam-sale] {
+      grid-template-columns: 64px minmax(0, 1fr) max-content 220px;
+      column-gap: 24px;
+    }
+
+    .deal-row[data-steam-sale] :is(.deal-row-art, .deal-row-art .game-art) {
+      width: 64px;
+      height: 30px;
+      justify-self: start;
+    }
+
+    .deal-ledger-header:has(> .deal-steam-sale-header) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 220px;
+      column-gap: 24px;
+    }
+
     .deal-ledger-header > .deal-steam-sale-header {
-      grid-column: 3 / 5;
+      grid-column: 1;
       justify-self: end;
     }
 
-    /* Price, was-price and discount on one line across the price and
-       Steam columns. */
+    /* Price, was-price and discount on one line. */
     .deal-row[data-steam-sale] .deal-row-price {
       display: flex;
-      grid-column: 3 / 5;
+      grid-column: 3;
       align-items: baseline;
       justify-content: end;
       gap: 8px;
@@ -1297,8 +1348,22 @@
       margin: 0;
     }
 
-    .deal-row[data-steam-sale] .deal-actions {
-      grid-column: 5 / -1;
+    .deal-results .deal-row[data-steam-sale] .deal-actions {
+      grid-column: 4;
+      justify-content: end;
+    }
+  }
+
+  /* Phones: Buy is a real button filling the row beside Track, aligned with
+     the price above, not a text link floating in its cell. */
+  @media (width < 768px) {
+    .deal-results .deal-row[data-steam-sale] .deal-buy {
+      justify-content: center;
+      justify-self: stretch;
+      width: 100%;
+      min-height: 44px;
+      border-color: var(--control-border);
+      text-decoration: none;
     }
   }
 }

@@ -43,6 +43,28 @@ import {
   searchGames,
 } from "../steam-discovery";
 import { protectedProcedure, publicProcedure } from "../trpc";
+import { cheapSharkRetryAt } from "../upstream-breaker";
+
+/**
+ * When the other stores (CheapShark) will next be asked, while we're pausing
+ * after a rate limit; null otherwise. Lets pages say "next check about 1:05
+ * PM" instead of offering a retry that can't reach them.
+ */
+function otherStoresRetryAt() {
+  const at = cheapSharkRetryAt();
+  return at == null ? null : new Date(at).toISOString();
+}
+
+/** Prices plus the pause time when they didn't come from the other stores. */
+function withOtherStores<T extends { source: string } | null>(prices: T) {
+  return prices
+    ? {
+        ...prices,
+        otherStoresRetryAt:
+          prices.source === "cheapshark" ? null : otherStoresRetryAt(),
+      }
+    : prices;
+}
 
 async function loadPatch(steamAppId: number, gid: string) {
   const result = await fetchSteamPost(steamAppId, gid);
@@ -103,6 +125,8 @@ export const backlogRouter = {
         live: z.boolean(),
         coverage: z.enum(["stores", "steam", "saved"]),
         snapshotAt: z.string().nullable(),
+        /** Set while other stores are paused after a rate limit. */
+        otherStoresRetryAt: z.string().nullable(),
       }),
     )
     .query(async ({ input }) => {
@@ -114,6 +138,8 @@ export const backlogRouter = {
             ? await addSteamEditionMatches(result.offers, 1500)
             : result.offers,
         snapshotAt: result.live ? null : catalogVerifiedAt,
+        otherStoresRetryAt:
+          result.coverage === "stores" ? null : otherStoresRetryAt(),
       };
     }),
 
@@ -189,7 +215,7 @@ export const backlogRouter = {
       z.object({ steamAppId: z.number().int().positive().max(2147483647) }),
     )
     .query(async ({ input }) => ({
-      prices: await fetchGamePrices(input.steamAppId),
+      prices: withOtherStores(await fetchGamePrices(input.steamAppId)),
     })),
 
   getPriceHistory: publicProcedure
@@ -241,7 +267,7 @@ export const backlogRouter = {
         steamAppId: input.steamAppId,
         feed,
         metadata: game,
-        prices,
+        prices: withOtherStores(prices),
       };
     }),
 

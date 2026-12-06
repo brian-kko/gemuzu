@@ -163,6 +163,9 @@ function StorePrices({
   const preview = collapsed ? 2 : 5;
   const visible = showAll ? others : others.slice(0, preview);
   const total = others.length + (steam != null ? 1 : 0);
+  // Steam-only: the headline already is Steam's price, and there's nothing
+  // to compare it with; a lone "Steam baseline" row would say it a third time.
+  if (prices.source === "steam" && others.length === 0) return null;
   return (
     <>
       <ul className="store-prices">

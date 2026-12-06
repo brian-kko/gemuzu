@@ -213,6 +213,8 @@ async function mockDealResults(
     edition?: (title: string) => Promise<SteamEditionLookup>;
     wishlist?: (appId: number) => ReturnType<typeof fixturePrices> | null;
     coverage?: "steam";
+    /** Other stores paused after a rate limit until then (epoch ms). */
+    pausedUntil?: number;
   } = {},
 ) {
   const t = initTRPC.create({ transformer: SuperJSON });
@@ -245,6 +247,10 @@ async function mockDealResults(
             live,
             coverage,
             snapshotAt: live ? null : "2026-10-29",
+            otherStoresRetryAt:
+              coverage !== "stores" && followUps.pausedUntil
+                ? new Date(followUps.pausedUntil).toISOString()
+                : null,
           };
         }),
       getSteamPrices: t.procedure
@@ -3742,7 +3748,11 @@ for (const width of [390, 840, 1024, 1440]) {
     heights.push(await height());
 
     storesAvailable = true;
-    await chart.getByRole("button", { name: "Try again" }).click();
+    // The summary row owns the page's one retry.
+    await page
+      .locator(".checked-at")
+      .getByRole("button", { name: "Try again" })
+      .click();
     await expect(chart.locator(".price-chart-sparse-note")).toHaveText(
       /^1 price observed( · the line starts on the second day| so far)$/,
     );
@@ -4036,9 +4046,12 @@ for (const scenario of [
       await expect(page.locator(".page-stat")).toHaveText(
         "Prices refresh when you reconnect",
       );
-      await expect(page.locator(".page-heading-visual")).toBeHidden();
+      // The chart keeps its frame offline (no collapse), with offline copy.
+      await expect(page.locator(".page-heading-visual")).toContainText(
+        "Price history returns when you reconnect.",
+      );
       await expect(
-        page.getByRole("button", { name: "Check prices now" }),
+        page.getByRole("button", { name: /^(Check prices now|Try again)/ }),
       ).toHaveCount(0);
       const watch = cards.filter({
         has: page.getByRole("heading", { name: "Helldivers 2", exact: true }),
@@ -4048,8 +4061,13 @@ for (const scenario of [
         "$25.00",
       );
       await expect(watch.locator(".watch-steam-comparison")).toBeEmpty();
-      await expect(watch).not.toContainText(/try checking|Couldn’t check/i);
-      await expect(page.locator(".summary-line")).toHaveCount(0);
+      await expect(watch).not.toContainText(
+        /try checking|Couldn’t check|Stores didn’t respond/i,
+      );
+      await expect(watch.locator(".watch-source")).toHaveText("Offline");
+      await expect(page.locator(".summary-line")).toHaveText(
+        "You’re offline. Your targets are saved.",
+      );
       await page.evaluate(() => {
         Object.defineProperty(navigator, "onLine", {
           configurable: true,
@@ -4078,9 +4096,10 @@ for (const scenario of [
         await expect(chart).toHaveClass(/price-chart-unavailable/);
         await expect(chart.locator(".price-chart-axis")).toHaveCount(1);
         await expect(chart.locator(".price-chart-periods")).toHaveCount(0);
+        // One retry per page: the summary row owns it, not the chart.
         await expect(
           chart.getByRole("button", { name: "Try again" }),
-        ).toBeVisible();
+        ).toHaveCount(0);
       }
       if (outage) {
         await expect(page.locator(".summary-line")).toHaveText(
@@ -4098,15 +4117,24 @@ for (const scenario of [
             has: page.getByRole("heading", { name: "Hades", exact: true }),
           });
       await expect(unchecked.getByText("History unavailable")).toHaveCount(0);
-      // The track slot stays mounted (so nothing moves) and says what's
-      // missing instead of leaving a blank; the source line offers a retry.
-      await expect(unchecked.locator(".watch-track-slot")).toHaveText(
-        "The price track returns when stores respond.",
-      );
+      // The track slot stays mounted (so nothing moves). When no game could
+      // be checked the page says so once; a single failed game gets its own
+      // note and retry.
       await expect(unchecked.locator(".watch-buy-placeholder")).toHaveCount(0);
-      await expect(unchecked.locator(".watch-source")).toContainText(
-        "Stores didn’t respond",
-      );
+      if (outage) {
+        await expect(unchecked.locator(".watch-track-slot")).toBeEmpty();
+        await expect(unchecked.locator(".watch-source")).toBeEmpty();
+        await expect(
+          page.getByRole("button", { name: /^Try again/ }),
+        ).toHaveCount(1);
+      } else {
+        await expect(unchecked.locator(".watch-track-slot")).toHaveText(
+          "The price track returns when stores respond.",
+        );
+        await expect(unchecked.locator(".watch-source")).toContainText(
+          "Stores didn’t respond",
+        );
+      }
       await expect(unchecked.locator('[data-field="target"]')).toBeVisible();
       const own = unchecked.getByRole("button", { name: "I own this" });
       await expect(own).toHaveClass(/\bcol-span-full\b/);
@@ -4967,6 +4995,51 @@ test("Deals shows Steam specials during a store outage and keeps the selected st
   );
   await note.getByRole("button", { name: "Try again" }).click();
   await retry;
+});
+
+test("Deals says when it will next ask paused stores instead of offering a retry", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const pausedUntil = Date.now() + 25 * 60_000;
+  const offers = deals.slice(0, 3).map((deal, index) => ({
+    ...deal,
+    id: `steam-sale-${index}`,
+    source: "steam" as const,
+    storeId: "1",
+    url: `https://store.steampowered.com/app/${deal.steamAppId}/`,
+    cheapestPrice: 9.99,
+    normalPrice: 19.99,
+    savingsPercent: 50,
+  }));
+  await mockDealResults(page, offers, {}, true, {
+    coverage: "steam",
+    pausedUntil,
+  });
+  await page.goto("/deals");
+  const time = new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(pausedUntil);
+  const note = page.getByRole("note");
+  await expect(note).toContainText(
+    `Other stores are rate-limiting us. Showing Steam's current sales. Next check about ${time}.`,
+  );
+  await expect(page.getByRole("button", { name: /^Try again/ })).toHaveCount(0);
+  // The masthead says what the page is now, instead of an empty radar slot.
+  await expect(page.locator(".deals-fallback-status")).toContainText(
+    "Steam sales",
+  );
+  await expect(page.locator(".deals-fallback-status")).toContainText(
+    `Other stores · next check about ${time}`,
+  );
+  // Art sits on the ledger's left edge.
+  const ledger = await page.locator(".deal-edition-list").first().boundingBox();
+  const art = await page
+    .locator(".deal-row[data-steam-sale] .deal-row-art")
+    .first()
+    .boundingBox();
+  expect(Math.abs((art?.x ?? 0) - (ledger?.x ?? 0) - 8)).toBeLessThanOrEqual(2);
 });
 
 test("wishlist moves stay coherent while saves are slow or fail", async ({
@@ -6214,6 +6287,39 @@ test("Deals reports partial wishlist coverage and retries only the failed check"
   expect((await strip.boundingBox())?.height).toBe(before?.height);
 });
 
+test("while other stores are paused, Wishlist gives the next check time instead of a retry", async ({
+  page,
+}) => {
+  const retryAt = Date.now() + 25 * 60_000;
+  priceFixtureOverrides.set(page, (id) => {
+    const prices = fixturePrices(id);
+    return {
+      ...prices,
+      source: "steam",
+      currentPrice: 39.99,
+      steamPrice: 39.99,
+      historicalLow: null,
+      historicalLowSource: null,
+      otherStoresRetryAt: new Date(retryAt).toISOString(),
+      deals: prices.deals.slice(0, 1).map((deal) => ({
+        ...deal,
+        price: 39.99,
+        url: `https://store.steampowered.com/app/${id}/`,
+      })),
+    };
+  });
+  await page.goto("/wishlist");
+  const summary = page.locator(".summary-row");
+  const time = new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(retryAt);
+  await expect(summary).toContainText(
+    `Other stores couldn’t be checked · next check about ${time}`,
+  );
+  await expect(page.getByRole("button", { name: /^Try again/ })).toHaveCount(0);
+});
+
 test("Steam-only wishlist checks qualify misses and keep confirmed target hits", async ({
   page,
 }) => {
@@ -6263,12 +6369,18 @@ test("Steam-only wishlist checks qualify misses and keep confirmed target hits",
 
   await page.getByTestId("nav-wishlist").click();
   const summary = page.locator(".summary-row");
+  // Said once each: the verdict in the masthead, the coverage in the summary,
+  // and the cards keep only "at Steam" and their badge.
   await expect(page.locator(".page-stat")).toHaveText(
-    "Neither target was met at Steam. Other stores couldn’t be checked.",
+    "Neither target was met at Steam",
   );
-  await expect(summary).toContainText(
-    "Only Steam answered for 2 of 2 games; none is at your target there.",
+  await expect(summary).toContainText("Other stores couldn’t be checked");
+  await expect(page.locator(".watch-card .watch-source").first()).toHaveText(
+    /^at Steam$/,
   );
+  await expect(
+    page.locator(".watch-card").getByRole("button", { name: /^Try again/ }),
+  ).toHaveCount(0);
   await expect(page.locator(`.watch-card ${unknown}`)).toHaveText([
     "Above target on Steam",
     "Above target on Steam",
@@ -6291,14 +6403,19 @@ test("Steam-only wishlist checks qualify misses and keep confirmed target hits",
   await expect(strip.getByRole("button", { name: "Try again" })).toBeVisible();
 
   await page.getByTestId("nav-wishlist").click();
-  const beforeCardRetry = checks.get(helldivers);
   hadesFullCheck = true;
-  await page.getByRole("button", { name: "Try again for Hades" }).click();
+  await summary.getByRole("button", { name: "Try again" }).click();
   await expect(summary).toContainText(
     "No target hits among 1 of 2 games checked.",
   );
   await expect(summary).toContainText("Only Steam answered for 1 of 2 games");
-  expect(checks.get(helldivers)).toBe(beforeCardRetry);
+  // Now only one game is Steam-only, so its card says so with its own retry.
+  const beforeCardRetry = checks.get(hades);
+  await page
+    .getByRole("button", { name: "Try again for Helldivers 2" })
+    .click();
+  await expect.poll(() => checks.get(helldivers)).toBeGreaterThan(0);
+  expect(checks.get(hades)).toBe(beforeCardRetry);
 
   await page.getByTestId("nav-deals").click();
   await expect(strip).toContainText(

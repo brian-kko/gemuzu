@@ -448,16 +448,20 @@ async function fetchSteamDeals(
       }),
     ];
   });
-  return offers.sort(dealFallbackSort(options?.sort)).slice(0, pageSize);
+  // Steam's featured order isn't a "best deals" order: deepest discount first.
+  return offers
+    .sort(dealFallbackSort(options?.sort, "discount"))
+    .slice(0, pageSize);
 }
 
 function dealFallbackSort(
   sort: NonNullable<z.infer<typeof SearchDealsInputSchema>>["sort"],
+  bestDeals?: "discount",
 ) {
   type Offer = z.infer<typeof DealItemSchema>;
   if (sort === "price")
     return (a: Offer, b: Offer) => a.cheapestPrice - b.cheapestPrice;
-  if (sort === "savings")
+  if (sort === "savings" || (bestDeals && (sort ?? "deals") === "deals"))
     return (a: Offer, b: Offer) => b.savingsPercent - a.savingsPercent;
   if (sort === "title")
     return (a: Offer, b: Offer) => a.title.localeCompare(b.title);
