@@ -1131,8 +1131,13 @@ export default function DealsPage() {
               // keeps its rows when the page falls back to Steam.
               <p className="store-picker-static">
                 Stores
-                <span className="picker-value">Steam only</span>
-                <span className="sr-only"> until other stores respond</span>
+                {/* As wide as "Stores · All": a longer label wrapped the
+                    toolbar onto another row at 768px. */}
+                <span className="picker-value">Steam</span>
+                <span className="sr-only">
+                  {" "}
+                  only, until other stores respond
+                </span>
               </p>
             ) : (
               <details
