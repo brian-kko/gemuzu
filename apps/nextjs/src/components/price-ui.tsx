@@ -213,6 +213,35 @@ export const priceExpiryOptions = {
 } as const;
 
 /**
+ * The same re-check rule for queries whose data carries several upstream read
+ * times (Deals offers and Steam quotes): ask again 30 s before the oldest
+ * read expires, back off a minute after a failure, and don't loop when the
+ * re-check itself returned nothing newer.
+ */
+export function readsExpiryOptions<T>(reads: (data: T) => number[]) {
+  const expiresIn = (data: T | undefined, now: number) => {
+    const times = data ? reads(data).filter(Number.isFinite) : [];
+    return times.length
+      ? Math.min(...times) + PRICE_CACHE_TTL_MS - now
+      : Number.POSITIVE_INFINITY;
+  };
+  return {
+    refetchInterval: (query: {
+      state: { data?: T; dataUpdatedAt: number; errorUpdatedAt: number };
+    }) => {
+      const { data, dataUpdatedAt, errorUpdatedAt } = query.state;
+      if (errorUpdatedAt > dataUpdatedAt) return 60_000;
+      const now = Date.now();
+      const left = expiresIn(data, now);
+      if (!Number.isFinite(left)) return false as const;
+      if (left > PRICE_RECHECK_LEAD_MS) return left - PRICE_RECHECK_LEAD_MS;
+      const windowStart = now + left - PRICE_RECHECK_LEAD_MS;
+      return dataUpdatedAt < windowStart ? 1_000 : 60_000;
+    },
+  };
+}
+
+/**
  * Re-render price consumers at the moment a shown claim expires, rather than
  * at the next 30 s tick.
  */

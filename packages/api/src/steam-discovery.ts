@@ -659,7 +659,9 @@ function cachedPrices(appId: number) {
     nextPriceSweepAt = now + PRICE_CACHE_TTL_MS;
   }
   const prices = priceCache.get(appId);
-  if (prices && now - prices.base.checkedAt < PRICE_CACHE_TTL_MS) return prices;
+  // Reuse only while the quote has life left, so a client re-checking shortly
+  // before expiry gets a new read (as with PRICE_REUSE_MS for CheapShark).
+  if (prices && now - prices.base.checkedAt < PRICE_REUSE_MS) return prices;
 }
 
 function cachePrices(appId: number, prices: SteamAppPrices) {

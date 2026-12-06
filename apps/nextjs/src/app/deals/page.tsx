@@ -14,6 +14,7 @@ import {
 } from "@acme/validators";
 
 import type { ComparedDeal, DealPlacement } from "~/components/deal-cards";
+import type { Deal } from "~/components/deal-comparison";
 import { AddGameButton } from "~/components/add-game";
 import { useBacklog } from "~/components/backlog-provider";
 import {
@@ -41,6 +42,7 @@ import {
   hasFreshPrices,
   ONLY_STEAM,
   priceRefetchOptions,
+  readsExpiryOptions,
   steamDelta,
   targetGap,
   usePriceConnection,
@@ -110,6 +112,22 @@ function writeFilters(value: Filters) {
 }
 
 /** Wishlist games with a fresh price, best buys first. */
+/** Deals re-check 30 s before their oldest live offer or quote read expires. */
+const dealsExpiryOptions = readsExpiryOptions(
+  (data: { offers: Deal[]; coverage?: string }) =>
+    data.coverage === "saved"
+      ? []
+      : data.offers.flatMap((offer) =>
+          [offer.checkedAt, offer.steamQuote?.checkedAt].filter(
+            (at): at is number => at != null,
+          ),
+        ),
+);
+const steamQuotesExpiryOptions = readsExpiryOptions(
+  (data: Record<string, SteamQuote | undefined>) =>
+    Object.values(data).flatMap((quote) => (quote ? [quote.checkedAt] : [])),
+);
+
 const STILL_QUEUED = "Steam edition check is still queued";
 
 function WishlistOnSale() {
@@ -349,6 +367,7 @@ export default function DealsPage() {
       trpc.backlog.searchDeals.queryOptions(dealInput(page), {
         enabled: ready,
         ...priceRefetchOptions,
+        ...dealsExpiryOptions,
       }),
     ),
   });
@@ -550,6 +569,7 @@ export default function DealsPage() {
         retry: false,
         staleTime: steamQuoteMaxAge,
         ...priceRefetchOptions,
+        ...steamQuotesExpiryOptions,
       }),
     ),
   });

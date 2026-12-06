@@ -6362,6 +6362,34 @@ for (const [label, store, steam] of [
     await expect(page.locator(".deal-saving, .deal-ribbon")).toHaveCount(0);
   });
 
+test("an idle Deals page re-checks offers 30 seconds before they expire", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const now = Date.now();
+  await page.clock.install({ time: new Date(now) });
+  const offers = deals.slice(2, 3).map((deal) => ({
+    ...deal,
+    cheapestPrice: 4.99,
+    checkedAt: now,
+    steamQuote: steamQuote(99.99, now),
+  }));
+  await mockDealResults(page, offers, {});
+  let searches = 0;
+  page.on("request", (request) => {
+    if (request.url().includes("backlog.searchDeals")) searches += 1;
+  });
+  await page.goto("/deals");
+  await expect(
+    page.getByTestId("deal-card").locator(".deal-saving"),
+  ).toContainText("save $95.00");
+  const before = searches;
+  await page.clock.fastForward(4 * 60_000);
+  expect(searches).toBe(before);
+  await page.clock.fastForward(31_000);
+  await expect.poll(() => searches).toBeGreaterThan(before);
+});
+
 test("Deals withdraws a saving the moment its read expires, not at the next tick", async ({
   page,
 }) => {
