@@ -267,9 +267,9 @@ export function PriceRadar({
         </ul>
       </div>
       <figcaption className="price-radar-caption">
-        {/* One figure per line: a run-on string wrapped mid-phrase in the
-            narrow caption column ("… · 2 of 11 / compared"). */}
-        <span className="price-radar-coverage">
+        {/* The eyebrow above the heading shows these two figures; here they
+            stay for screen readers so the radar describes itself. */}
+        <span className="price-radar-coverage sr-only">
           <span className="price-radar-stat">{beatSteam} beat Steam</span>
           <span className="sr-only">{" · "}</span>
           <span className="price-radar-stat">{comparisonCoverage}</span>

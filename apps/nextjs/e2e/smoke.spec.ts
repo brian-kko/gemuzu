@@ -2181,7 +2181,18 @@ for (const width of [390, 840, 1024]) {
       editionTitles[1] ?? "",
       editionTitles[0] ?? "",
     ]);
-    for (const title of editionTitles) {
+    // No Steam app and no store art: the store's initials, not a glyph.
+    const tile = rows
+      .filter({
+        has: page.getByRole("heading", {
+          name: editionTitles[0],
+          exact: true,
+        }),
+      })
+      .locator(".deal-store-tile");
+    await expect(tile).toHaveText("EGS");
+    await expect(tile).toHaveCSS("width", "64px");
+    for (const title of editionTitles.slice(1)) {
       const row = rows.filter({
         has: page.getByRole("heading", { name: title, exact: true }),
       });
@@ -2860,7 +2871,9 @@ test("Game Hub consolidates an outage and retries details, prices and news", asy
   await expect(retry).toHaveCount(1);
   await expect(page.locator("main > aside.offline-panel")).toHaveCount(0);
   await expect(
-    page.getByText("Waiting for Steam", { exact: true }),
+    page.getByText("Patch notes and events load when Steam responds.", {
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Steam store page", exact: true }),

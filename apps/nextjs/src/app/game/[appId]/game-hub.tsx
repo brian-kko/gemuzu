@@ -19,6 +19,7 @@ import { BackLink } from "~/components/back-link";
 import { BacklogEditor } from "~/components/backlog-editor";
 import { featuredGames, useBacklog } from "~/components/backlog-provider";
 import { canLaunch } from "~/components/collection";
+import { EmptyArt } from "~/components/empty-art";
 import {
   gameLogo,
   headerArt,
@@ -699,7 +700,14 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
               {riot ? "Loading Riot news…" : "Loading Steam news…"}
             </p>
           ) : combinedOutage && !feed?.available ? (
-            <p className="text-muted-foreground text-sm">Waiting for Steam</p>
+            // An illustration and a plain sentence, not a lone line over an
+            // empty column.
+            <div className="news-outage">
+              <EmptyArt name="updates" />
+              <p className="text-muted-foreground text-sm">
+                Patch notes and events load when Steam responds.
+              </p>
+            </div>
           ) : (
             <BacklogFeed
               key={steamAppId}
