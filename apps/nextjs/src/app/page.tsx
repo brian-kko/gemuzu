@@ -437,10 +437,10 @@ function HomeSummary({
   const alertNote = prices.partial.length
     ? steamOnly
       ? // Paused after a rate limit isn't "didn't respond"; the time is in
-        // the Price watch footer.
-        paused
-        ? "at Steam · other stores paused"
-        : "Steam only · other stores didn't respond"
+        // the Price watch footer. "0 at Steam" already names Steam.
+        `${prices.alerts.length ? "at Steam · " : ""}${
+          paused ? "other stores paused" : "other stores didn't respond"
+        }`
       : `${plural(prices.partial.length, "game")} checked on Steam only`
     : prices.unchecked.length
       ? `${plural(prices.unchecked.length, "game")} couldn’t be checked`

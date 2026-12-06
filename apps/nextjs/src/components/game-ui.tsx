@@ -498,7 +498,9 @@ export function TrackActions({
         <div className="flex w-full flex-wrap items-center gap-2">
           {existing ? (
             <Link className="collection-chip" href="/wishlist">
-              <span aria-hidden="true">♥</span> On your wishlist
+              <span aria-hidden="true">♥</span>{" "}
+              <span className="chip-label-full">On your wishlist</span>
+              <span className="chip-label-short">Wishlisted</span>
             </Link>
           ) : (
             <button

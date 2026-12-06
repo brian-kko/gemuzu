@@ -30,6 +30,8 @@ import {
   UpsertBacklogItemSchema,
 } from "@acme/validators";
 
+import { mockDeals } from "../ux/deal-fixtures";
+
 type Backup = z.infer<typeof BacklogExportSchema>;
 const backup: Backup = {
   version: 1,
@@ -3954,10 +3956,12 @@ test("wishlist shows skeleton cards in title order and fills them in place", asy
     expect(pending).toBeDefined();
     if (!pending) continue;
     expect(loaded.height).toBeLessThanOrEqual(440);
-    for (const dimension of ["x", "height"] as const)
-      expect(
-        Math.abs(loaded[dimension] - pending[dimension]),
-      ).toBeLessThanOrEqual(1);
+    expect(Math.abs(loaded.x - pending.x)).toBeLessThanOrEqual(1);
+    // Phone cards size to their content: a card never grows when it fills
+    // in, and may lose only the comparison line a Steam-only listing hides
+    // (20px + gap), rather than keep it as a blank tail.
+    expect(loaded.height).toBeLessThanOrEqual(pending.height + 1);
+    expect(pending.height - loaded.height).toBeLessThanOrEqual(24);
   }
   await page.getByLabel("Sort wishlist").selectOption("alerts");
   await expect(titles).toHaveText(["Helldivers 2", "Hades"]);
@@ -6355,6 +6359,52 @@ test("a failed price history offers Retry history and keeps the current price", 
   );
 });
 
+for (const width of [768, 840, 1024])
+  test(`a wishlisted deck card keeps its price in line at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 1200 });
+    await mockDeals(page, "compared");
+    await page.goto("/deals");
+    const deck = page.locator(".deal-grid .deal-card");
+    await expect(deck).toHaveCount(3);
+    // Hades is on the sample wishlist.
+    await expect(deck.locator(".collection-chip")).toHaveCount(1);
+    const tops = await deck
+      .locator(".deal-price")
+      .evaluateAll((prices) =>
+        prices.map((price) => price.getBoundingClientRect().top),
+      );
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(2);
+  });
+
+test("while other stores are paused, Home's alert tile says so once", async ({
+  page,
+}) => {
+  const retryAt = Date.now() + 25 * 60_000;
+  priceFixtureOverrides.set(page, (id) => {
+    const prices = fixturePrices(id);
+    return {
+      ...prices,
+      source: "steam",
+      currentPrice: 39.99,
+      steamPrice: 39.99,
+      historicalLow: null,
+      historicalLowSource: null,
+      otherStoresRetryAt: new Date(retryAt).toISOString(),
+      deals: prices.deals.slice(0, 1).map((deal) => ({
+        ...deal,
+        price: 39.99,
+        url: `https://store.steampowered.com/app/${id}/`,
+      })),
+    };
+  });
+  await page.goto("/");
+  const tile = page.locator(".metric-card").filter({ hasText: "Price alerts" });
+  await expect(tile.locator("dd").first()).toHaveText("0 at Steam");
+  await expect(tile.locator(".metric-note")).toHaveText("other stores paused");
+});
+
 test("while other stores are paused, game detail gives the next check time instead of a retry", async ({
   page,
 }) => {
@@ -6462,9 +6512,14 @@ test("Steam-only wishlist checks qualify misses and keep confirmed target hits",
     "Above target on Steam",
     "Above target on Steam",
   ]);
-  await expect(
-    page.locator(".metric-card").filter({ hasText: "Price alerts" }),
-  ).toContainText("Steam only · other stores didn't respond");
+  // The value names Steam; the caption only adds the other stores' status.
+  const alertTile = page
+    .locator(".metric-card")
+    .filter({ hasText: "Price alerts" });
+  await expect(alertTile.locator("dd").first()).toHaveText("0 at Steam");
+  await expect(alertTile.locator(".metric-note")).toHaveText(
+    "other stores didn't respond",
+  );
   await expect(page.locator(".page-description")).toContainText(
     "When stores respond, Gemuzu checks prices from",
   );

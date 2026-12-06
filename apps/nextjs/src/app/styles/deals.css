@@ -1487,4 +1487,28 @@
       text-decoration: none;
     }
   }
+
+  /* Deck cards: the wishlist chip is an equal peer of "I own this", so a
+     wishlisted card keeps the same two action rows (and its price stays in
+     line with its neighbours). */
+  .deal-grid .collection-chip {
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: center;
+    white-space: nowrap;
+  }
+
+  .deal-grid .track-actions :is(.action, .collection-chip) {
+    flex: 1 1 0;
+  }
+
+  @media (width < 1024px) {
+    .deal-grid .collection-chip .chip-label-full {
+      display: none;
+    }
+
+    .deal-grid .collection-chip .chip-label-short {
+      display: inline;
+    }
+  }
 }
