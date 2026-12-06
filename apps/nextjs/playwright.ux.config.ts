@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "@playwright/test";
 
 /**
@@ -6,7 +7,27 @@ import { defineConfig } from "@playwright/test";
  * production build so the service worker, performance and offline behaviour
  * are real. Output: ux/report/. See ux/RUBRIC.md.
  */
-const port = Number(process.env.UX_PORT ?? 3100);
+const port = Number(process.env.UX_PORT ?? 3101);
+/**
+ * Upstream APIs are replayed from recordings by default (ux/upstream/), so
+ * repeated audits don't hit CheapShark or Steam. `ux:record` fills the
+ * recordings; UX_UPSTREAM=live opts out. See ux/upstream/README.md.
+ */
+const upstream = process.env.UX_UPSTREAM ?? "replay";
+const transport = fileURLToPath(
+  new URL("./ux/upstream/transport.mjs", import.meta.url),
+);
+const serverEnv = [
+  `UX_UPSTREAM=${upstream}`,
+  `UX_UPSTREAM_SCENARIO=${process.env.UX_UPSTREAM_SCENARIO ?? "healthy"}`,
+  upstream === "live" ? "" : `NODE_OPTIONS=--import=${transport}`,
+  // Price checks write history snapshots; point them at a scratch database.
+  process.env.UX_POSTGRES_URL
+    ? `POSTGRES_URL=${process.env.UX_POSTGRES_URL}`
+    : "",
+]
+  .filter(Boolean)
+  .join(" ");
 
 export default defineConfig({
   testDir: "./ux",
@@ -20,9 +41,11 @@ export default defineConfig({
     launchOptions: { args: ["--disable-gpu"] },
   },
   webServer: {
-    command: `pnpm with-env next build && pnpm with-env next start -p ${port}`,
+    // Its own server, never one already running: only this one carries the
+    // upstream transport.
+    command: `pnpm with-env next build && ${serverEnv} pnpm with-env next start -p ${port}`,
     url: `http://localhost:${port}`,
-    reuseExistingServer: true,
+    reuseExistingServer: false,
     timeout: 6 * 60 * 1000,
   },
 });

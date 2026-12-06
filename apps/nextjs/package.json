@@ -13,7 +13,9 @@
     "with-env": "dotenv -e ../../.env --",
     "test": "e2e",
     "test:e2e": "playwright test",
-    "ux:audit": "playwright test -c playwright.ux.config.ts"
+    "ux:audit": "playwright test -c playwright.ux.config.ts",
+    "ux:record": "UX_UPSTREAM=record playwright test -c playwright.ux.config.ts",
+    "ux:audit:live": "UX_UPSTREAM=live playwright test -c playwright.ux.config.ts"
   },
   "dependencies": {
     "@acme/api": "workspace:*",

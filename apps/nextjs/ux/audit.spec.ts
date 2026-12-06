@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
@@ -1199,11 +1199,44 @@ test("keyboard focus and motion", async ({ browser }) => {
   }
 });
 
+/** What the audit server's upstream transport did (ux/upstream/transport.mjs). */
+interface UpstreamStats {
+  mode: string;
+  scenario: string;
+  recordedFrom: string | null;
+  recordedTo: string | null;
+  replayed: number;
+  recorded: number;
+  outbound: number;
+  misses: string[];
+  refused: string[];
+}
+
+function readUpstream(): UpstreamStats | undefined {
+  const file = path.join(outDir, "upstream.json");
+  if (!existsSync(file)) return undefined;
+  return JSON.parse(readFileSync(file, "utf8")) as UpstreamStats;
+}
+
+function upstreamLine(upstream: UpstreamStats | undefined) {
+  if (!upstream)
+    return "Upstream: **live** (no transport; prices are real-time).";
+  const day = (at: string | null) => at?.replace("T", " ").slice(0, 16) ?? "?";
+  const span =
+    upstream.recordedFrom === upstream.recordedTo
+      ? day(upstream.recordedFrom)
+      : `${day(upstream.recordedFrom)} – ${day(upstream.recordedTo)}`;
+  return upstream.mode === "replay"
+    ? `Upstream: **replayed** (${upstream.scenario}, recorded ${span} UTC) · ${upstream.replayed} responses replayed, ${upstream.misses.length} missing, ${upstream.outbound} live.`
+    : `Upstream: **recording** (${upstream.scenario}) · ${upstream.recorded} new, ${upstream.replayed} replayed, ${upstream.refused.length} refused (429/5xx).`;
+}
+
 test.afterAll(() => {
+  const upstream = readUpstream();
   writeFileSync(
     path.join(outDir, "report.json"),
     JSON.stringify(
-      { generatedAt: new Date().toISOString(), pages, checks },
+      { generatedAt: new Date().toISOString(), upstream, pages, checks },
       null,
       2,
     ),
@@ -1260,11 +1293,18 @@ test.afterAll(() => {
     "interaction checks failing": checks
       .filter((check) => !check.pass)
       .map((check) => check.name),
+    "upstream responses missing from the recording": upstream?.misses ?? [],
+    "live upstream requests during replay":
+      upstream?.mode === "replay" && upstream.outbound > 0
+        ? [`${upstream.outbound} requests`]
+        : [],
   };
   const lines = [
     "# Gemuzu UX audit",
     "",
     `Generated ${new Date().toISOString()} · ${pages.length} page captures · ${checks.length} interaction checks. Score against \`ux/RUBRIC.md\`.`,
+    "",
+    upstreamLine(upstream),
     "",
     "## Automated gates",
     "",
@@ -1322,4 +1362,10 @@ test.afterAll(() => {
   ];
   writeFileSync(path.join(outDir, "report.md"), `${lines.join("\n")}\n`);
   expect(pages.length).toBeGreaterThan(0);
+  // A replayed audit must not silently fall back to live or missing data.
+  expect(
+    upstream?.misses ?? [],
+    "upstream responses missing from the recording",
+  ).toEqual([]);
+  if (upstream?.mode === "replay") expect(upstream.outbound).toBe(0);
 });
