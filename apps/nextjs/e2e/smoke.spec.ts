@@ -4981,7 +4981,7 @@ test("Deals shows Steam specials during a store outage and keeps the selected st
   await expect(page).toHaveURL(/stores=25/);
   await expect(page.locator(".store-picker")).toHaveCount(0);
   await expect(page.locator(".deals-stat-coverage")).toHaveText(
-    "Steam sales · other stores unreachable",
+    "Other stores unreachable",
   );
   await expect(page.locator(".deal-ledger-header")).toHaveText("Steam price");
   await expect(
@@ -5041,6 +5041,13 @@ test("Deals says when it will next ask paused stores instead of offering a retry
   await expect(page.locator(".deals-fallback-status")).toContainText(
     `Other stores · next check about ${time}`,
   );
+  // Said once at this width: the status block has it, the banner doesn't.
+  await expect(note.locator(".deals-banner-next")).toBeHidden();
+  // The deepest cuts fill the masthead and link to their rows.
+  const cuts = page.locator(".deals-fallback-cuts a");
+  // Up to three; this fixture has two offers with a Steam app.
+  await expect(cuts).toHaveCount(2);
+  await expect(cuts.first()).toHaveAttribute("href", /^#offer-/);
   // Art sits on the ledger's left edge.
   const ledger = await page.locator(".deal-edition-list").first().boundingBox();
   const art = await page

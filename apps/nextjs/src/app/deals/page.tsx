@@ -22,6 +22,7 @@ import {
   DealCards,
   formatDealDate,
   groupDeals,
+  offerAnchor,
   placeDeals,
   rankDeals,
 } from "~/components/deal-cards";
@@ -903,6 +904,12 @@ export default function DealsPage() {
   const checkedAt = upstreamTimes.length
     ? Math.min(...upstreamTimes)
     : undefined;
+  const deepestCuts = steamFallback
+    ? [...groups]
+        .filter(({ deal }) => deal.savingsPercent >= 1 && deal.steamAppId)
+        .sort((a, b) => b.deal.savingsPercent - a.deal.savingsPercent)
+        .slice(0, 3)
+    : [];
   return (
     <main className="page-shell deals-page">
       <PageHeading
@@ -910,12 +917,10 @@ export default function DealsPage() {
         stat={
           steamFallback && !offline ? (
             <span className="deals-stat-coverage">
+              {/* The status block names the list; this says what's missing. */}
               {steamPricesSaved
-                ? "Saved Steam prices"
-                : filters.query
-                  ? "Steam prices"
-                  : "Steam sales"}{" "}
-              · other stores unreachable
+                ? "Saved Steam prices · other stores unreachable"
+                : "Other stores unreachable"}
             </span>
           ) : groups.length &&
             !offline &&
@@ -961,6 +966,24 @@ export default function DealsPage() {
                   ? nextCheckLabel(dealsPausedUntil)
                   : "not responding"}
               </p>
+              {!filters.query && deepestCuts.length > 0 && (
+                // The deepest cuts, as a visual anchor in the radar's space.
+                <ul
+                  className="deals-fallback-cuts"
+                  aria-label="Deepest Steam cuts"
+                >
+                  {deepestCuts.map(({ deal }) => (
+                    <li key={deal.id}>
+                      <a href={`#${offerAnchor(deal)}`}>
+                        <GameArt appId={deal.steamAppId} title={deal.title} />
+                        <span className="deals-fallback-cut">
+                          −{Math.round(deal.savingsPercent)}%
+                        </span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           ) : reserveRadar ? (
             <div className="deals-radar-space" aria-hidden="true" />
@@ -1305,7 +1328,10 @@ export default function DealsPage() {
                 : "Live store prices didn't load."}{" "}
             {dealsPausedUntil ? (
               // A retry can't reach them before then; say when we'll ask.
-              <span>{nextCheckSentence(dealsPausedUntil)}</span>
+              // At ≥900px the status block above already says it.
+              <span className="deals-banner-next">
+                {nextCheckSentence(dealsPausedUntil)}
+              </span>
             ) : (
               <button
                 type="button"

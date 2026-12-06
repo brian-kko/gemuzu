@@ -186,7 +186,8 @@ export function biggestSaving(groups: ComparedDeal[]) {
 const storeArt = (deal: Deal) =>
   deal.thumb.includes("/default_box_art") ? undefined : deal.thumb;
 
-const offerAnchor = (deal: Deal) => `offer-${encodeURIComponent(deal.id)}`;
+export const offerAnchor = (deal: Deal) =>
+  `offer-${encodeURIComponent(deal.id)}`;
 
 const dealDate = new Intl.DateTimeFormat("en-US", {
   month: "short",

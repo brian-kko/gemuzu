@@ -122,10 +122,62 @@
     text-transform: uppercase;
   }
 
+  /* Deepest cuts: three capsules with their discount, linking to the row. */
+  .deals-fallback-cuts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    max-width: 518px;
+    margin-top: 14px;
+  }
+
+  .deals-fallback-cuts::before {
+    content: "Deepest Steam cuts";
+    grid-column: 1 / -1;
+    margin-bottom: -6px;
+    font-family: var(--font-sans);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .deals-fallback-cuts a {
+    position: relative;
+    display: block;
+    aspect-ratio: 120 / 45;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+  }
+
+  .deals-fallback-cuts .game-art {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .deals-fallback-cut {
+    position: absolute;
+    right: 4px;
+    bottom: 4px;
+    padding: 0 4px;
+    border-radius: 3px;
+    background: var(--signal);
+    color: var(--background);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+  }
+
   @media (width >= 900px) {
     .deals-fallback-status {
       display: block;
       padding-top: 6px;
+    }
+
+    /* The status block says when we'll next ask; the banner doesn't repeat it. */
+    .deals-page:has(.deals-fallback-status) .deals-banner-next {
+      display: none;
     }
   }
 
