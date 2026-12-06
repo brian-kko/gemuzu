@@ -429,7 +429,10 @@ async function auditPage(
       ].find((value) => value && value.length > 0);
       return (name ?? "").trim().replace(/\s+/g, " ");
     };
-    const price = document.querySelector(".watch-current-price, .deal-price");
+    // A shown price, not a "Price unavailable" message in the price slot.
+    const price = [
+      ...document.querySelectorAll(".watch-current-price, .deal-price"),
+    ].find((element) => /\$\d|Free/.test(element.textContent));
     const heading = document.querySelector(".page-heading h1");
     const backLink = [...document.querySelectorAll("a.back-link")].find(
       visible,
@@ -980,16 +983,19 @@ test("layout: Wishlist chart loading and annotations at each review width", asyn
 // The compared ledger and the saved catalog from fixed data, so every review
 // sees the happy path even when CheapShark is rate-limiting us.
 test("states: compared Deals and the saved catalog", async ({ browser }) => {
-  for (const [viewport, width] of [
-    ["phone", undefined],
-    ["split", undefined],
-    ["laptop", undefined],
-    ["desktop", 1280],
-    ["desktop", undefined],
+  for (const [viewport, width, theme] of [
+    ["phone", undefined, "dark"],
+    ["tablet", undefined, "dark"],
+    ["split", undefined, "dark"],
+    ["laptop", undefined, "dark"],
+    ["desktop", 1280, "dark"],
+    ["desktop", undefined, "dark"],
+    ["desktop", undefined, "light"],
+    ["phone", undefined, "light"],
   ] as const) {
     for (const mode of ["compared", "saved"] as const) {
-      if (mode === "saved" && width) continue;
-      const { context, page, log } = await newPage(browser, viewport, "dark");
+      if (mode === "saved" && (width || theme === "light")) continue;
+      const { context, page, log } = await newPage(browser, viewport, theme);
       if (width) await page.setViewportSize({ width, height: 900 });
       await mockDeals(page, mode);
       await page.goto("/deals");
@@ -997,10 +1003,10 @@ test("states: compared Deals and the saved catalog", async ({ browser }) => {
       await auditPage(
         page,
         log,
-        `${viewport}${width ? `-${width}` : ""}-dark-state-deals-${mode}`,
+        `${viewport}${width ? `-${width}` : ""}-${theme}-state-deals-${mode}`,
         "/deals",
         viewport,
-        "dark",
+        theme,
       );
       await context.close();
     }

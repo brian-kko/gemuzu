@@ -613,7 +613,7 @@ export async function fetchDealsWithStatus(
   return {
     coverage: "saved" as const,
     live: false,
-    offers: fallbackDeals.sort(dealFallbackSort(options?.sort)),
+    offers: fallbackDeals.sort(dealFallbackSort(options?.sort, "discount")),
   };
 }
 

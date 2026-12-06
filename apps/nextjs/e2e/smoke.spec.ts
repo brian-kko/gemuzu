@@ -4055,8 +4055,18 @@ for (const scenario of [
       );
       // The chart keeps its frame offline (no collapse), with offline copy.
       await expect(page.locator(".page-heading-visual")).toContainText(
-        "Price history returns when you reconnect.",
+        "Your target · Helldivers 2",
       );
+      // Offline is said by the eyebrow, summary and cards, not the chart too.
+      await expect(page.locator(".page-heading-visual")).not.toContainText(
+        "reconnect",
+      );
+      // The missing-price message is one compact line.
+      const missing = await cards
+        .first()
+        .locator(".watch-current-price")
+        .boundingBox();
+      expect(missing?.height ?? 0).toBeLessThanOrEqual(22);
       await expect(
         page.getByRole("button", { name: /^(Check prices now|Try again)/ }),
       ).toHaveCount(0);
@@ -4939,7 +4949,11 @@ test("saved offers during a store outage are labelled and never promise savings"
   );
   await expect(page.locator(".deal-ledger-header")).toHaveText("Saved offer");
   await expect(page.locator(".deals-fallback-status")).toContainText(
-    "Saved offersSaved Oct 29",
+    "Saved offers",
+  );
+  // The saved date leads the page at every width.
+  await expect(page.locator(".deals-stat-coverage")).toHaveText(
+    "Saved Oct 29 · stores not responding",
   );
   await expect(page.getByText("2026-10-29", { exact: false })).toHaveCount(0);
   const card = page.getByTestId("deal-card").first();

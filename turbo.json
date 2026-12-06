@@ -52,6 +52,7 @@
     "AUTH_REDIRECT_PROXY_URL",
     "AUTH_SECRET",
     "CHEAPSHARK_CONTACT",
+    "NEXT_DIST_DIR",
     "PORT"
   ],
   "globalPassThroughEnv": [

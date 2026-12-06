@@ -429,9 +429,18 @@ function HomeSummary({
   const total = homeSpend(owned);
   const unplayedSpend = homeSpend(unplayed);
   const steamOnly = prices.partial.length > 0 && !prices.checked.length;
+  const paused =
+    otherStoresPausedUntil(
+      prices.partial.map((row) => row.prices),
+      prices.now,
+    ) != null;
   const alertNote = prices.partial.length
     ? steamOnly
-      ? "Steam only · other stores didn't respond"
+      ? // Paused after a rate limit isn't "didn't respond"; the time is in
+        // the Price watch footer.
+        paused
+        ? "at Steam · other stores paused"
+        : "Steam only · other stores didn't respond"
       : `${plural(prices.partial.length, "game")} checked on Steam only`
     : prices.unchecked.length
       ? `${plural(prices.unchecked.length, "game")} couldn’t be checked`
@@ -461,7 +470,13 @@ function HomeSummary({
           ) : (
             <dd>
               <Link href="/wishlist">
-                {prices.pending ? "…" : prices.alerts.length}
+                {prices.pending
+                  ? "…"
+                  : !prices.alerts.length && steamOnly
+                    ? // A lone 0 from a Steam-only check reads as "no deals
+                      // anywhere".
+                      "0 at Steam"
+                    : prices.alerts.length}
               </Link>
             </dd>
           )}

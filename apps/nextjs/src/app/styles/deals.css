@@ -132,7 +132,7 @@
   }
 
   .deals-fallback-cuts::before {
-    content: "Deepest Steam cuts";
+    content: attr(data-caption);
     grid-column: 1 / -1;
     margin-bottom: -6px;
     font-family: var(--font-sans);
@@ -314,7 +314,7 @@
     column-gap: 6px;
   }
 
-  .deal-results .steam-line {
+  .deal-results :is(.steam-line, .deal-saved-detail) {
     display: block;
     min-width: 0;
     color: var(--muted-foreground);
@@ -859,7 +859,13 @@
 
     .deal-results
       .deal-ledger
-      :is(.deal-row-price, .price-link, .steam-line, .deal-steam-quote) {
+      :is(
+        .deal-row-price,
+        .price-link,
+        .steam-line,
+        .deal-saved-detail,
+        .deal-steam-quote
+      ) {
       display: inline;
       height: auto;
       font: inherit;
@@ -1278,8 +1284,10 @@
       line-height: 16px;
     }
 
+    /* Art on the ledger's left edge (no dead gutter), titles still aligned
+       with the compared rows' titles. */
     .deal-row[data-uncompared] .deal-row-art {
-      justify-self: end;
+      justify-self: start;
     }
 
     .deal-results .deal-row[data-uncompared] .deal-title {
@@ -1454,11 +1462,22 @@
     .deal-results .deal-row[data-steam-sale] .deal-buy {
       white-space: nowrap;
     }
+
+    /* As wide as the compared rows' Track. */
+    .deal-results .deal-row[data-steam-sale] .track-toggle-button {
+      min-width: 96px;
+    }
   }
 
   /* Phones: Buy is a real button filling the row beside Track, aligned with
      the price above, not a text link floating in its cell. */
   @media (width < 768px) {
+    /* "Steam" before the struck-through price read like the Steam baseline;
+       the button already says "Buy at Steam". */
+    .deal-results .deal-row[data-steam-sale] .deal-price-store {
+      display: none;
+    }
+
     .deal-results .deal-row:is([data-steam-sale], [data-uncompared]) .deal-buy {
       justify-content: center;
       justify-self: stretch;

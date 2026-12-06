@@ -7,6 +7,11 @@ await jiti.import("./src/env");
 
 /** @type {import("next").NextConfig} */
 const config = {
+  /**
+   * The UX audit builds into its own folder (NEXT_DIST_DIR=.next-ux), so a
+   * running `next start` on .next never has its files replaced mid-session.
+   */
+  distDir: process.env.NEXT_DIST_DIR ?? ".next",
   /** Enables hot reloading for local packages without a build step */
   transpilePackages: [
     "@acme/api",

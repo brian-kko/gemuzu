@@ -936,7 +936,9 @@ export function PriceChart({
     ? "Loading price history…"
     : outage
       ? offline
-        ? "Price history returns when you reconnect."
+        ? // The eyebrow and summary already say it; the caption names the
+          // target the frame shows.
+          undefined
         : "Price history returns when store prices load."
       : historyError
         ? "Price history unavailable"

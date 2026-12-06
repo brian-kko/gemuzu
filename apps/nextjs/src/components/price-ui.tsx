@@ -629,12 +629,16 @@ export function otherStoresPausedUntil(
 }
 
 /** "next check about 1:05 PM": a time, never a promise that they'll answer. */
+/** "1:05 PM" that never wraps between the time and AM/PM. */
+const unbrokenTime = (at: number) =>
+  clockTime.format(at).replace(/\s/g, "\u00a0");
+
 export const nextCheckLabel = (at: number) =>
-  `next check about ${clockTime.format(at)}`;
+  `next check about ${unbrokenTime(at)}`;
 
 /** The same as a sentence: "Next check about 1:05 PM." */
 export const nextCheckSentence = (at: number) =>
-  `Next check about ${clockTime.format(at)}.`;
+  `Next check about ${unbrokenTime(at)}.`;
 
 /** Label for a game's historical low, honest about where it came from. */
 export function lowLabel(prices: Prices | null | undefined) {
@@ -710,15 +714,18 @@ export function PriceTrack({
           />
         ))}
       </div>
-      <figcaption className="price-track-legend">
-        {marks.map((mark) => (
-          <span key={mark.key} data-mark={mark.key}>
-            <span className="price-track-key" aria-hidden="true" />
-            {mark.label}
-            <span className="sr-only"> {price(mark.value)}</span>
-          </span>
-        ))}
-      </figcaption>
+      {/* A lone target tick needs no key: the card names the target above. */}
+      {marks.length > 1 && (
+        <figcaption className="price-track-legend">
+          {marks.map((mark) => (
+            <span key={mark.key} data-mark={mark.key}>
+              <span className="price-track-key" aria-hidden="true" />
+              {mark.label}
+              <span className="sr-only"> {price(mark.value)}</span>
+            </span>
+          ))}
+        </figcaption>
+      )}
     </figure>
   );
 }
