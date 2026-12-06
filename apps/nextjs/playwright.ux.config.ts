@@ -43,7 +43,8 @@ export default defineConfig({
   webServer: {
     // Its own server, never one already running: only this one carries the
     // upstream transport.
-    command: `pnpm with-env next build && ${serverEnv} pnpm with-env next start -p ${port}`,
+    // Its own build folder, so a dev's running server on .next is untouched.
+    command: `NEXT_DIST_DIR=.next-ux pnpm with-env next build && NEXT_DIST_DIR=.next-ux ${serverEnv} pnpm with-env next start -p ${port}`,
     url: `http://localhost:${port}`,
     reuseExistingServer: false,
     timeout: 6 * 60 * 1000,
