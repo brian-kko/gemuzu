@@ -903,23 +903,147 @@ async function fetchPriceFallback(
   };
 }
 
-async function fetchCheapSharkPriceData(steamAppId: number) {
-  const matches = z
-    .array(z.object({ gameID: z.string() }))
-    .safeParse(
-      await fetchJson(
-        `https://www.cheapshark.com/api/1.0/games?steamAppID=${steamAppId}`,
-      ),
+const hour = 60 * 60 * 1000;
+/** Steam AppID → CheapShark gameID (null: CheapShark has no such game). */
+const cheapSharkIds = new Map<
+  number,
+  { gameID: string | null; expiresAt: number }
+>();
+const identityMatchesSchema = z.array(z.object({ gameID: z.string() }));
+/** Cold identity lookups in flight at once; the rest wait their turn. */
+const MAX_IDENTITY_LOOKUPS = 4;
+let identityLookups = 0;
+const identityQueue: (() => void)[] = [];
+
+async function withIdentitySlot<T>(task: () => Promise<T>) {
+  if (identityLookups >= MAX_IDENTITY_LOOKUPS)
+    await new Promise<void>((resolve) => identityQueue.push(resolve));
+  identityLookups += 1;
+  try {
+    return await task();
+  } finally {
+    identityLookups -= 1;
+    identityQueue.shift()?.();
+  }
+}
+
+/**
+ * The CheapShark game for a Steam app. A match is kept for a day and "no
+ * such game" for an hour; a failed lookup (network, status, rate limit,
+ * invalid JSON) isn't remembered, so it doesn't read as "no match".
+ */
+async function cheapSharkGameId(steamAppId: number) {
+  const known = cheapSharkIds.get(steamAppId);
+  if (known && known.expiresAt > Date.now()) return known.gameID;
+  return withIdentitySlot(async () => {
+    const again = cheapSharkIds.get(steamAppId);
+    if (again && again.expiresAt > Date.now()) return again.gameID;
+    const read = await readJson(
+      `https://www.cheapshark.com/api/1.0/games?steamAppID=${steamAppId}`,
+      4000,
+      0,
     );
-  const match = matches.success ? matches.data[0] : null;
-  const read = match
-    ? await readJson(
-        `https://www.cheapshark.com/api/1.0/games?id=${encodeURIComponent(match.gameID)}`,
+    const matches = identityMatchesSchema.safeParse(read?.value);
+    if (!read || !matches.success) return null;
+    const gameID = matches.data[0]?.gameID ?? null;
+    cheapSharkIds.set(steamAppId, {
+      gameID,
+      expiresAt: read.checkedAt + (gameID ? 24 * hour : hour),
+    });
+    return gameID;
+  });
+}
+
+const gameUrl = (gameID: string) =>
+  `https://www.cheapshark.com/api/1.0/games?id=${encodeURIComponent(gameID)}`;
+/** CheapShark's multiple-game lookup takes at most 25 ids. */
+const MAX_BATCH_IDS = 25;
+const batchWaiters = new Map<string, ((read: JsonRead | null) => void)[]>();
+let batchScheduled = false;
+
+/**
+ * One game's prices. Misses requested in the same event-loop turn go out
+ * together as `games?ids=…` (up to 25), and each member is cached under its
+ * own `games?id=` key with the batch's read time, so reuse and freshness work
+ * exactly as for a single lookup.
+ */
+function readGamePrices(gameID: string): Promise<JsonRead | null> {
+  const url = gameUrl(gameID);
+  const cached = jsonCache.get(url);
+  const now = Date.now();
+  if (
+    cached &&
+    cached.expiresAt > now &&
+    now - cached.checkedAt < PRICE_REUSE_MS
+  )
+    return Promise.resolve(cached);
+  return new Promise((resolve) => {
+    const waiting = batchWaiters.get(gameID);
+    if (waiting) waiting.push(resolve);
+    else batchWaiters.set(gameID, [resolve]);
+    if (batchScheduled) return;
+    batchScheduled = true;
+    // setImmediate, not setTimeout: it isn't faked by tests' timers and it
+    // still collects every lookup started in this turn.
+    setImmediate(() => {
+      batchScheduled = false;
+      const pending = [...batchWaiters];
+      batchWaiters.clear();
+      for (let index = 0; index < pending.length; index += MAX_BATCH_IDS)
+        void flushGamePrices(pending.slice(index, index + MAX_BATCH_IDS));
+    });
+  });
+}
+
+async function flushGamePrices(
+  batch: [string, ((read: JsonRead | null) => void)[]][],
+) {
+  const settle = (gameID: string, read: JsonRead | null) => {
+    for (const resolve of batch.find(([id]) => id === gameID)?.[1] ?? [])
+      resolve(read);
+  };
+  const [first] = batch;
+  if (batch.length === 1 && first) {
+    settle(
+      first[0],
+      await readJson(
+        gameUrl(first[0]),
         4000,
         PRICE_CACHE_TTL_MS,
         PRICE_REUSE_MS,
-      )
-    : null;
+      ),
+    );
+    return;
+  }
+  const ids = batch.map(([gameID]) => gameID);
+  const read = await readJson(
+    `https://www.cheapshark.com/api/1.0/games?ids=${ids.map(encodeURIComponent).join(",")}`,
+    4000,
+    0,
+  );
+  const members =
+    read?.value && typeof read.value === "object"
+      ? (read.value as Record<string, unknown>)
+      : undefined;
+  for (const gameID of ids) {
+    const value = members?.[gameID];
+    if (!read || value == null) {
+      settle(gameID, null);
+      continue;
+    }
+    const member = {
+      value,
+      checkedAt: read.checkedAt,
+      expiresAt: read.checkedAt + PRICE_CACHE_TTL_MS,
+    };
+    jsonCache.set(gameUrl(gameID), member);
+    settle(gameID, member);
+  }
+}
+
+async function fetchCheapSharkPriceData(steamAppId: number) {
+  const gameID = await cheapSharkGameId(steamAppId);
+  const read = gameID ? await readGamePrices(gameID) : null;
   const parsed = gamePricesSchema.safeParse(read?.value);
   return parsed.success && read
     ? { ...parsed.data, checkedAt: read.checkedAt }
