@@ -3956,10 +3956,12 @@ test("wishlist shows skeleton cards in title order and fills them in place", asy
     expect(pending).toBeDefined();
     if (!pending) continue;
     expect(loaded.height).toBeLessThanOrEqual(440);
-    for (const dimension of ["x", "height"] as const)
-      expect(
-        Math.abs(loaded[dimension] - pending[dimension]),
-      ).toBeLessThanOrEqual(1);
+    expect(Math.abs(loaded.x - pending.x)).toBeLessThanOrEqual(1);
+    // Phone cards size to their content: a card never grows when it fills
+    // in, and may lose only the comparison line a Steam-only listing hides
+    // (20px + gap), rather than keep it as a blank tail.
+    expect(loaded.height).toBeLessThanOrEqual(pending.height + 1);
+    expect(pending.height - loaded.height).toBeLessThanOrEqual(24);
   }
   await page.getByLabel("Sort wishlist").selectOption("alerts");
   await expect(titles).toHaveText(["Helldivers 2", "Hades"]);
