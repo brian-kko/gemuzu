@@ -235,7 +235,9 @@ function SteamQuoteLine({
     return (
       <span className="deal-steam-error">
         {comparison.kind === "lookup-failed"
-          ? "Steam check unavailable"
+          ? deal.steamLookupStalled
+            ? "Still checking Steam"
+            : "Steam check unavailable"
           : "Steam price unavailable"}
         {retrySteam && (
           <>

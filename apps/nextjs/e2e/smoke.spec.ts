@@ -1998,7 +1998,7 @@ test("Deals gives up a pending edition with backoff and retries that title", asy
   await page.clock.fastForward(1500);
   await expect.poll(() => requests.length).toBe(2);
   await page.clock.fastForward(4000);
-  await expect(row).toContainText("Steam check unavailable · Retry");
+  await expect(row).toContainText("Still checking Steam · Retry");
   expect(requests).toHaveLength(3);
   await expect(
     row.getByRole("link", { name: "Buy Featured Game 3 at GOG (opens store)" }),

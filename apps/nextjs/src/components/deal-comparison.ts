@@ -10,6 +10,8 @@ import {
 
 export type Deal = RouterOutputs["backlog"]["searchDeals"]["offers"][number] & {
   lastCheckedAt?: string | number;
+  /** Steam still had the lookup queued after the client's follow-ups. */
+  steamLookupStalled?: boolean;
 };
 
 export const steamQuoteMaxAge = PRICE_CACHE_TTL_MS;

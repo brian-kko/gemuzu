@@ -110,6 +110,8 @@ function writeFilters(value: Filters) {
 }
 
 /** Wishlist games with a fresh price, best buys first. */
+const STILL_QUEUED = "Steam edition check is still queued";
+
 function WishlistOnSale() {
   const { items } = useBacklog();
   const {
@@ -481,11 +483,10 @@ export default function DealsPage() {
           { title },
           { signal },
         );
-        if (
-          result.steamLookupStatus === "pending" ||
-          result.steamLookupStatus === "failed"
-        )
-          throw new Error("Steam edition check is unfinished");
+        if (result.steamLookupStatus === "pending")
+          throw new Error(STILL_QUEUED);
+        if (result.steamLookupStatus === "failed")
+          throw new Error("Steam edition check failed");
         return result;
       },
       enabled: status === "pending" && connection.online,
@@ -509,7 +510,11 @@ export default function DealsPage() {
         ...(check.isFetching
           ? { steamLookupStatus: "pending" as const }
           : check.isError
-            ? { steamLookupStatus: "failed" as const }
+            ? {
+                steamLookupStatus: "failed" as const,
+                // Still queued at Steam is not a failure: say so.
+                steamLookupStalled: check.error.message === STILL_QUEUED,
+              }
             : check.data),
       };
     }),
