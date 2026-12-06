@@ -1659,7 +1659,7 @@ test("Deals shows stale editions without savings and buys the cheaper Steam pack
     current.getByRole("link", { name: /^\$35\.00 at GOG/ }),
   ).toHaveAttribute("href", offers[1]?.url ?? "");
   const wishlistAction = current.getByRole("button", {
-    name: "+ Wishlist base game Current Game",
+    name: "Wishlist base game Current Game",
     exact: true,
   });
   await expect(wishlistAction).toHaveText("+ Wishlist base game");

@@ -506,7 +506,7 @@ export function TrackActions({
               disabled={pending || isLoading}
               aria-label={
                 wishlistBaseTitle
-                  ? `+ Wishlist base game ${wishlistBaseTitle}`
+                  ? `Wishlist base game ${wishlistBaseTitle}`
                   : undefined
               }
               onClick={() => void track(false)}

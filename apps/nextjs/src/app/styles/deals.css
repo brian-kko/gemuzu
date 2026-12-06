@@ -552,6 +552,11 @@
     padding: 16px 24px;
   }
 
+  /* Ledger titles: balance (the h3 default) breaks early at 1024px. */
+  .deal-row .deal-title {
+    text-wrap: pretty;
+  }
+
   .deal-featured .deal-title {
     font-family: var(--font-display);
     font-size: 38px;

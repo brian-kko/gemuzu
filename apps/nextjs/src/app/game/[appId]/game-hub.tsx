@@ -35,6 +35,7 @@ import {
   lastChecked,
   LegacyWatchNotice,
   lowLabel,
+  lowQualifier,
   nextPriceExpiry,
   priceCheckedAt,
   priceExpiryOptions,
@@ -585,7 +586,7 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
                         prices.historicalLow != null
                           ? [
                               `${lowLabel(prices)} ${price(prices.historicalLow)}`,
-                              lowDate,
+                              lowQualifier(prices) ?? lowDate,
                             ]
                               .filter(Boolean)
                               .join(" · ")

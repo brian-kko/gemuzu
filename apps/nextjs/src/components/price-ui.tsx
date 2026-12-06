@@ -575,8 +575,23 @@ export function targetGap(
 /** Label for a game's historical low, honest about where it came from. */
 export function lowLabel(prices: Prices | null | undefined) {
   return prices?.historicalLowSource === "catalog"
-    ? `Lowest recorded (saved ${prices.historicalLowAsOf ?? "data"})`
+    ? "Lowest recorded"
     : "Lowest ever";
+}
+
+const savedDay = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+
+/** "saved Oct 29" for a low from saved catalog data; after the price. */
+export function lowQualifier(prices: Prices | null | undefined) {
+  if (prices?.historicalLowSource !== "catalog") return undefined;
+  const at = prices.historicalLowAsOf
+    ? Date.parse(prices.historicalLowAsOf)
+    : Number.NaN;
+  return Number.isNaN(at) ? "saved" : `saved ${savedDay.format(at)}`;
 }
 
 /**
