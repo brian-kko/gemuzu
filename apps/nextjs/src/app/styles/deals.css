@@ -1217,11 +1217,14 @@
       vertical-align: top;
     }
 
+    /* Three lines: an edition suffix ("… – Deluxe Edition") is the offer's
+       identity and fell on a clipped third line in the 768px and paired
+       title tracks. */
     .deal-row[data-uncompared] .deal-row-title-text {
       display: -webkit-box;
       overflow: hidden;
       -webkit-box-orient: vertical;
-      -webkit-line-clamp: 2;
+      -webkit-line-clamp: 3;
       text-wrap: pretty;
     }
 

@@ -6118,7 +6118,7 @@ test("Deals merges a cheaper title-only alias into its single confirmed package"
   await expect(row.locator(".deal-saving")).toHaveText("save $49.99");
 });
 
-for (const width of [768, 840, 1024, 1279]) {
+for (const width of [768, 840, 1024, 1279, 1280, 1440]) {
   test(`Deals keeps long edition names and Steam statuses readable at ${width}px`, async ({
     page,
   }) => {
@@ -6162,15 +6162,17 @@ for (const width of [768, 840, 1024, 1279]) {
       const heading = rows.getByRole("heading", { name: title, exact: true });
       await expect(heading).toHaveAttribute("title", title);
       const titleText = heading.locator(".deal-row-title-text");
-      await expect(titleText).toHaveCSS("-webkit-line-clamp", "2");
+      await expect(titleText).toHaveCSS("-webkit-line-clamp", "3");
       await expect(titleText).toHaveCSS("text-wrap-style", "pretty");
-      if (width >= 840)
-        expect(
-          await titleText.evaluate(
-            (element) => element.scrollHeight <= element.clientHeight + 1,
-          ),
-        ).toBe(true);
+      // The whole title fits, edition suffix included, at every width.
+      expect(
+        await titleText.evaluate(
+          (element) => element.scrollHeight <= element.clientHeight + 1,
+        ),
+      ).toBe(true);
     }
+    // The compared-row checks below cover the narrower ledger only.
+    if (width >= 1280) return;
     const warhammer = rows.filter({ hasText: titles[0] });
     const comparedHeading = warhammer.getByRole("heading");
     await expect(comparedHeading).toHaveCSS("-webkit-line-clamp", "3");
