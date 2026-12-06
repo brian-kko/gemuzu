@@ -3739,15 +3739,16 @@ for (const width of [390, 840, 1024, 1440]) {
       "Price history returns when store prices load.",
     );
     await expect(chart.locator(".price-chart-axis")).toBeVisible();
+    // No price scale: the saved target is drawn across the frame's middle,
+    // labelled, and the caption names whose target it is.
     await expect(
-      chart.locator(".price-chart-plot .price-chart-target"),
-    ).toHaveCount(0);
-    await expect(chart.locator(".price-chart-target-note")).toHaveText(
-      "Your target $25.00 · Helldivers 2",
-    );
-    await expect(chart.locator(".price-chart-target-note path")).toHaveCSS(
-      "stroke-dasharray",
-      "4px, 3px",
+      chart.locator(".price-chart-plot .price-chart-target-only text"),
+    ).toHaveText("$25.00 target");
+    await expect(
+      chart.locator(".price-chart-plot .price-chart-target-only path"),
+    ).toHaveAttribute("d", /\bH\s/);
+    await expect(chart.locator(".price-chart-target-game")).toHaveText(
+      "Your target · Helldivers 2",
     );
     await expect(chart.locator(".price-chart-periods")).toHaveCount(0);
     await expect(skeletons).toHaveCount(0);
@@ -4070,7 +4071,9 @@ for (const scenario of [
       await expect(watch).not.toContainText(
         /try checking|Couldn’t check|Stores didn’t respond/i,
       );
-      await expect(watch.locator(".watch-source")).toHaveText("Offline");
+      await expect(watch.locator(".watch-current-price")).toHaveText(
+        "Offline · price unavailable",
+      );
       await expect(page.locator(".summary-line")).toHaveText(
         "You’re offline. Your targets are saved.",
       );
@@ -4127,16 +4130,19 @@ for (const scenario of [
       // be checked the page says so once; a single failed game gets its own
       // note and retry.
       await expect(unchecked.locator(".watch-buy-placeholder")).toHaveCount(0);
+      // No price: a target-only track fills the reserved slot.
+      await expect(
+        unchecked.locator('.watch-track-slot [data-mark="target"]').first(),
+      ).toBeAttached();
+      await expect(
+        unchecked.locator('.watch-track-slot [data-mark="now"]'),
+      ).toHaveCount(0);
       if (outage) {
-        await expect(unchecked.locator(".watch-track-slot")).toBeEmpty();
         await expect(unchecked.locator(".watch-source")).toBeEmpty();
         await expect(
           page.getByRole("button", { name: /^Try again/ }),
         ).toHaveCount(1);
       } else {
-        await expect(unchecked.locator(".watch-track-slot")).toHaveText(
-          "The price track returns when stores respond.",
-        );
         await expect(unchecked.locator(".watch-source")).toContainText(
           "Stores didn’t respond",
         );
@@ -4981,7 +4987,7 @@ test("Deals shows Steam specials during a store outage and keeps the selected st
   await expect(page).toHaveURL(/stores=25/);
   await expect(page.locator(".store-picker")).toHaveCount(0);
   await expect(page.locator(".deals-stat-coverage")).toHaveText(
-    "Steam sales · other stores unreachable",
+    "Other stores unreachable",
   );
   await expect(page.locator(".deal-ledger-header")).toHaveText("Steam price");
   await expect(
@@ -5041,6 +5047,13 @@ test("Deals says when it will next ask paused stores instead of offering a retry
   await expect(page.locator(".deals-fallback-status")).toContainText(
     `Other stores · next check about ${time}`,
   );
+  // Said once at this width: the status block has it, the banner doesn't.
+  await expect(note.locator(".deals-banner-next")).toBeHidden();
+  // The deepest cuts fill the masthead and link to their rows.
+  const cuts = page.locator(".deals-fallback-cuts a");
+  // Up to three; this fixture has two offers with a Steam app.
+  await expect(cuts).toHaveCount(2);
+  await expect(cuts.first()).toHaveAttribute("href", /^#offer-/);
   // Art sits on the ledger's left edge.
   const ledger = await page.locator(".deal-edition-list").first().boundingBox();
   const art = await page
@@ -6326,6 +6339,40 @@ test("a failed price history offers Retry history and keeps the current price", 
       (text) => !/Price history unavailable|getPriceHistory/.test(text),
     ),
   );
+});
+
+test("while other stores are paused, game detail gives the next check time instead of a retry", async ({
+  page,
+}) => {
+  const retryAt = Date.now() + 25 * 60_000;
+  priceFixtureOverrides.set(page, (id) => {
+    const prices = fixturePrices(id);
+    return {
+      ...prices,
+      source: "steam",
+      currentPrice: 39.99,
+      steamPrice: 39.99,
+      historicalLow: null,
+      historicalLowSource: null,
+      otherStoresRetryAt: new Date(retryAt).toISOString(),
+      deals: prices.deals.slice(0, 1).map((deal) => ({
+        ...deal,
+        price: 39.99,
+        url: `https://store.steampowered.com/app/${id}/`,
+      })),
+    };
+  });
+  await page.goto("/game/553850");
+  const time = new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(retryAt);
+  await expect(page.locator(".price-source-note")).toHaveText(
+    `Other stores are rate-limiting us. Next check about ${time}.`,
+  );
+  await expect(
+    page.locator("main").getByRole("button", { name: "Try again" }),
+  ).toHaveCount(0);
 });
 
 test("while other stores are paused, Wishlist gives the next check time instead of a retry", async ({

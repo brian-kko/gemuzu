@@ -960,9 +960,11 @@ test("layout: Wishlist chart loading and annotations at each review width", asyn
             .locator(".checked-at")
             .getByRole("button", { name: "Try again" }),
         ).toBeVisible();
-        await expect(
-          chart.locator(".price-chart-periods, .price-chart-target path"),
-        ).toHaveCount(0);
+        // No periods; the saved target is drawn across the frame, labelled.
+        await expect(chart.locator(".price-chart-periods")).toHaveCount(0);
+        await expect(chart.locator(".price-chart-target-only text")).toHaveText(
+          /^\$[\d.]+ target$/,
+        );
         await expect(chart).toHaveAttribute("aria-busy", "false");
         await expect(skeletons).toHaveCount(0);
         heights.push(await mastheadHeight());

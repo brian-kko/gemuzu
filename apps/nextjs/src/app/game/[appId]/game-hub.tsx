@@ -36,7 +36,9 @@ import {
   LegacyWatchNotice,
   lowLabel,
   lowQualifier,
+  nextCheckSentence,
   nextPriceExpiry,
+  otherStoresPausedUntil,
   priceCheckedAt,
   priceExpiryOptions,
   priceLabel,
@@ -383,6 +385,7 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
   // One freshness reading per render for the headline, ledger and age label.
   // The shared price clock is advanced at each expiry (usePriceDeadline).
   const reads = priceFreshness(prices, connection.now);
+  const pausedUntil = otherStoresPausedUntil([prices], connection.now);
   usePriceDeadline(nextPriceExpiry([prices], connection.now));
   const offer = bestOffer(prices);
   const lowDate =
@@ -621,20 +624,26 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
                   )}
                 </p>
               )}
-              {state === "steam-only" && (
-                <p className="price-source-note">
-                  Other stores couldn’t be checked right now; this is Steam’s
-                  price. ·{" "}
-                  <button
-                    type="button"
-                    className="text-link pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center pointer-coarse:py-0"
-                    disabled={priceCheck.isFetching}
-                    onClick={() => void priceCheck.refetch()}
-                  >
-                    Try again
-                  </button>
-                </p>
-              )}
+              {state === "steam-only" &&
+                (pausedUntil ? (
+                  // A retry can't reach paused stores; say when we'll ask.
+                  <p className="price-source-note">
+                    Other stores are rate-limiting us.{" "}
+                    {nextCheckSentence(pausedUntil)}
+                  </p>
+                ) : (
+                  <p className="price-source-note">
+                    Other stores couldn’t be checked right now. ·{" "}
+                    <button
+                      type="button"
+                      className="text-link inline-retry"
+                      disabled={priceCheck.isFetching}
+                      onClick={() => void priceCheck.refetch()}
+                    >
+                      Try again
+                    </button>
+                  </p>
+                ))}
               {item && !item.isOwned && (
                 <LegacyWatchNotice item={item} prices={prices} />
               )}

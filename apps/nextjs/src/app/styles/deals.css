@@ -122,10 +122,62 @@
     text-transform: uppercase;
   }
 
+  /* Deepest cuts: three capsules with their discount, linking to the row. */
+  .deals-fallback-cuts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    max-width: 518px;
+    margin-top: 14px;
+  }
+
+  .deals-fallback-cuts::before {
+    content: "Deepest Steam cuts";
+    grid-column: 1 / -1;
+    margin-bottom: -6px;
+    font-family: var(--font-sans);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .deals-fallback-cuts a {
+    position: relative;
+    display: block;
+    aspect-ratio: 120 / 45;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+  }
+
+  .deals-fallback-cuts .game-art {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .deals-fallback-cut {
+    position: absolute;
+    right: 4px;
+    bottom: 4px;
+    padding: 0 4px;
+    border-radius: 3px;
+    background: var(--signal);
+    color: var(--background);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+  }
+
   @media (width >= 900px) {
     .deals-fallback-status {
       display: block;
       padding-top: 6px;
+    }
+
+    /* The status block says when we'll next ask; the banner doesn't repeat it. */
+    .deals-page:has(.deals-fallback-status) .deals-banner-next {
+      display: none;
     }
   }
 
@@ -796,9 +848,9 @@
       grid-row: 2;
       align-self: center;
       /* Two lines (price · Steam, then the saving); a third grows the row.
-         Three reserved lines left ~20px of blank above Buy. 38px, not 36:
-         the saving line's box is a pixel taller than a mono line. */
-      min-height: 38px;
+         Three reserved lines left ~20px of blank above Buy. 40px fits the
+         16px price line plus the saving line. */
+      min-height: 40px;
       color: var(--muted-foreground);
       font-family: var(--font-mono);
       font-size: 12px;
@@ -818,9 +870,26 @@
       color: var(--foreground);
     }
 
+    /* The offer price leads the row: larger than the Steam amount it beats,
+       with the store name quiet beside it. */
     .deal-results .deal-price {
       font: inherit;
+      color: var(--foreground);
+      font-size: 16px;
       font-weight: 600;
+      line-height: 20px;
+    }
+
+    .deal-results .deal-ledger .deal-price-store {
+      margin-inline-start: 4px;
+      color: var(--muted-foreground);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 400;
+    }
+
+    .deal-results .deal-row :is(.deal-steam-amount, .deal-saving) {
+      font-size: 12px;
     }
 
     .deal-results .deal-sale-meta {
@@ -885,6 +954,15 @@
 
     .deal-results .deal-buy-short {
       display: inline;
+    }
+
+    /* The billboard's one button has the width for the full label. */
+    .deal-results .deal-featured .deal-buy-full {
+      display: inline;
+    }
+
+    .deal-results .deal-featured .deal-buy-short {
+      display: none;
     }
 
     .deal-card .track-toggle {

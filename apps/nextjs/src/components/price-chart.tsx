@@ -704,6 +704,23 @@ function ChartPlot({
             </>
           )}
         </g>
+        {/* No prices to scale against (outage, offline): the saved target
+            is the one fact we have, so draw it across the frame's middle. */}
+        {targetCents !== undefined && targetY === undefined && onRetry && (
+          <g className="price-chart-target price-chart-target-only">
+            <path
+              d={`M ${plot.left} ${(plot.top + plot.bottom) / 2} H ${plot.right}`}
+              aria-hidden="true"
+            />
+            <text
+              x={plot.right}
+              y={(plot.top + plot.bottom) / 2 - 5}
+              textAnchor="end"
+            >
+              {`${price(targetCents / 100)} target`}
+            </text>
+          </g>
+        )}
         {targetCents !== undefined && targetY !== undefined && (
           <g className="price-chart-target">
             <path
@@ -813,9 +830,10 @@ function ChartPlot({
       </svg>
       <div className="price-chart-caption">
         {onRetry && targetText && (
-          <TargetNote
-            text={`${targetText}${gameTitle ? ` · ${gameTitle}` : ""}`}
-          />
+          // The line is drawn above; the caption names whose target it is.
+          <p className="price-chart-target-game">
+            {gameTitle ? `Your target · ${gameTitle}` : "Your target"}
+          </p>
         )}
         <div className={onRetry ? "price-chart-outage" : undefined}>
           <span role="status">{status ?? currentCaption}</span>

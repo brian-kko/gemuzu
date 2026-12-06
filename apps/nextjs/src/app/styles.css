@@ -1066,6 +1066,17 @@
     -webkit-line-clamp: 3;
     overflow: hidden;
   }
+  /* A 44px coarse-pointer target inside a sentence that doesn't grow the
+     line box (the inline-flex min-height version pushed lines 36px apart). */
+  @media (pointer: coarse) {
+    .inline-retry {
+      display: inline-block;
+      min-width: 44px;
+      padding-block: 12px;
+      margin-block: -12px;
+      text-align: center;
+    }
+  }
   .hero-actions {
     min-height: 44px;
     /* Shrink to the row when the buttons fit side by side; when they wrap,

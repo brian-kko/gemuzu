@@ -474,12 +474,6 @@
     }
   }
 
-  .watch-card .watch-track-note {
-    color: var(--muted-foreground);
-    font-size: 12px;
-    line-height: 18px;
-  }
-
   .watch-card .watch-price-missing {
     color: var(--muted-foreground);
     font-family: var(--font-sans, inherit);

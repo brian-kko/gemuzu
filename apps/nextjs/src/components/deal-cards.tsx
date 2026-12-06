@@ -186,7 +186,8 @@ export function biggestSaving(groups: ComparedDeal[]) {
 const storeArt = (deal: Deal) =>
   deal.thumb.includes("/default_box_art") ? undefined : deal.thumb;
 
-const offerAnchor = (deal: Deal) => `offer-${encodeURIComponent(deal.id)}`;
+export const offerAnchor = (deal: Deal) =>
+  `offer-${encodeURIComponent(deal.id)}`;
 
 const dealDate = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -699,7 +700,7 @@ function DealActions({ group }: { group: VisibleDeal }) {
         aria-label={`${saved ? `Check price for ${deal.title}` : winner.cents === 0 ? `Get ${deal.title} free` : `Buy ${deal.title}`} at ${store} (opens store)`}
       >
         <span className="deal-buy-short">
-          {!saved && winner.cents === 0 ? "Free" : action}
+          {!saved && winner.cents === 0 ? "Get free" : action}
         </span>
         <span className="deal-buy-full">
           <span className="deal-buy-verb">{action} at </span>
