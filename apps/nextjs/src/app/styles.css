@@ -619,6 +619,25 @@
   .dash-grid {
     @apply grid items-start gap-10 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-12;
   }
+  /* Wide screens: Play next takes the right column; Price watch and What
+     changed stack on the left, so neither column leaves a gap. */
+  @media (width >= 64rem) {
+    .dash-grid {
+      grid-template-areas:
+        "price play"
+        "changed play";
+      grid-template-rows: auto 1fr;
+    }
+    .dash-price {
+      grid-area: price;
+    }
+    .dash-play {
+      grid-area: play;
+    }
+    .dash-changed {
+      grid-area: changed;
+    }
+  }
   /* Grid items default to their content's width; the cover shelf scrolls instead. */
   .dash-grid > * {
     min-width: 0;
@@ -1049,6 +1068,14 @@
   }
   .hero-actions {
     min-height: 44px;
+    /* Shrink to the row when the buttons fit side by side; when they wrap,
+       each stretches to the same width instead of stacking ragged. */
+    max-width: 100%;
+    width: fit-content;
+  }
+  .hero-actions > .action {
+    flex: 1 1 auto;
+    justify-content: center;
   }
   .hero-eyebrow {
     font-family: var(--font-display);
@@ -1981,9 +2008,13 @@
   .nav-link[aria-current="page"] {
     color: var(--signal);
   }
+  /* A corner badge on the 18px icon: clear of its stroke, above its centre. */
   .nav-count {
-    @apply absolute top-1.5 min-w-4 px-1 text-[12px];
-    left: calc(50% + 10px);
+    @apply absolute min-w-4 px-1 py-0 text-[11px];
+    top: 4px;
+    left: calc(50% + 12px);
+    height: 16px;
+    line-height: 16px;
   }
   .nav-controls .action.secondary {
     @apply px-3;
@@ -2297,15 +2328,33 @@
     padding-block: 13px;
     margin-block: -13px;
   }
-  /* Phone Deals rows keep titles inline, so the hit area is the text box plus
-     padding; 13px leaves a 15px title at 43px. Padding doesn't move the text. */
   @media (width < 768px) {
+    .deal-results .deal-title:has(> a) {
+      display: block;
+      overflow: visible;
+    }
+
     .deal-results .deal-title > a {
-      padding-block: 14px;
-      /* Short titles ("Bzzzt") still get a 44px-wide target; the negative
-         margin keeps the text where it was. */
-      padding-inline: 4px;
-      margin-inline: -4px;
+      display: inline-flex;
+      align-items: center;
+      min-width: 44px;
+      min-height: 44px;
+      max-width: 100%;
+      padding-block: 0;
+      margin-block: 0;
+      vertical-align: top;
+    }
+
+    .deal-results .deal-title > a .deal-row-title-text {
+      display: -webkit-box;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      text-wrap: pretty;
+    }
+
+    .deal-results .deal-featured .deal-title > a .deal-row-title-text {
+      -webkit-line-clamp: 3;
     }
   }
   /* The min-height above only applies to a box, not inline text. */

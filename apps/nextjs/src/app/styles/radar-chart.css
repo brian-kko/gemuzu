@@ -114,6 +114,11 @@
     font-weight: 600;
   }
 
+  .price-radar-stat {
+    display: block;
+    white-space: nowrap;
+  }
+
   .price-radar .price-radar-plot {
     width: 220px;
     height: 220px;

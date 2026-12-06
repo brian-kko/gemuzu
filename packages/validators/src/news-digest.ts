@@ -65,9 +65,12 @@ export function stripNewsIntro(text: string): string {
 
 function shortExcerpt(sentence: string): string | null {
   if (sentence.length <= 140) return sentence;
-  // Leave long words intact and keep the lead an exact source excerpt.
-  const boundary = sentence.slice(0, 141).lastIndexOf(" ");
-  return boundary > 0 ? sentence.slice(0, boundary) : null;
+  // Leave long words intact and keep the lead an exact source excerpt; the
+  // ellipsis says it was cut, so it never reads as a finished sentence.
+  const boundary = sentence.slice(0, 140).lastIndexOf(" ");
+  return boundary > 0
+    ? `${sentence.slice(0, boundary).replace(/[\s,;:–—-]+$/, "")}…`
+    : null;
 }
 
 function isCompletedChange(sentence: string): boolean {

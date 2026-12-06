@@ -1,24 +1,30 @@
 @layer components {
-  .price-chart:has(.price-chart-plot) .price-chart-header {
+  .price-chart .price-chart-header {
     min-height: calc(var(--price-chart-period-height) + 1lh);
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  /* The verdict gets its own full-width line under the picker and periods,
+     so it never shares width with the period buttons (which only exist in
+     some states) and the header keeps one height from loading to drawn. */
+  .price-chart .price-chart-header > .price-chart-game {
+    display: contents;
+  }
+
+  .price-chart .price-chart-header .price-chart-game-gap {
+    flex-basis: 100%;
+    order: 1;
   }
 
   .price-chart-low-note {
     min-height: 1lh;
   }
 
-  .price-chart-skeleton-picker,
   .price-chart-skeleton-periods > span,
   .price-chart-skeleton-low {
     background: var(--muted);
     border-radius: 4px;
-  }
-
-  .price-chart-skeleton-picker {
-    width: min(50%, 8rem);
-    height: var(--price-chart-period-height);
-    border: 1px solid var(--border);
-    border-radius: 6px;
   }
 
   .price-chart-skeleton-periods > span + span {
@@ -31,19 +37,81 @@
     height: 0.55lh;
   }
 
-  /* Outage: same frame as loading, without the placeholder bars. */
-  .price-chart-unavailable
-    :is(
-      .price-chart-skeleton-picker,
-      .price-chart-skeleton-periods > span,
-      .price-chart-skeleton-low
-    ) {
-    visibility: hidden;
+  .price-chart .price-chart-caption {
+    min-height: 3lh;
+  }
+
+  .price-chart-legend,
+  .price-chart-outage,
+  .price-chart-gap-note {
+    display: flex;
+    align-items: center;
+  }
+
+  .price-chart-legend {
+    flex-wrap: wrap;
+    column-gap: 12px;
+  }
+
+  .price-chart-outage {
+    gap: 4px;
+  }
+
+  .price-chart-retry {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    min-height: 24px;
+    color: var(--foreground);
+    cursor: pointer;
+    font-weight: 500;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    white-space: nowrap;
+  }
+
+  .price-chart-retry:focus-visible {
+    outline: 2px solid var(--signal);
+    outline-offset: 2px;
+  }
+
+  .price-chart-gap-note {
+    gap: 6px;
+  }
+
+  .price-chart-gap-note > span {
+    width: 16px;
+    height: 8px;
+    background: repeating-linear-gradient(
+      45deg,
+      transparent 0 2px,
+      color-mix(in srgb, var(--muted-foreground) 45%, transparent) 2px 3.5px
+    );
+  }
+
+  .price-chart-target-note svg {
+    flex: none;
   }
 
   .price-chart-target-note path {
     stroke: currentColor;
     stroke-dasharray: 4 3;
+  }
+
+  .price-chart-sparse-note {
+    fill: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+
+  .price-chart-arrow {
+    stroke: var(--background);
+    stroke-width: 1.5px;
+    stroke-linejoin: round;
+  }
+
+  .price-chart .price-chart-today:not(:focus) .price-chart-focus {
+    opacity: 0;
   }
 
   .price-chart-game {
@@ -70,10 +138,21 @@
     color: var(--muted-foreground);
   }
 
+  @media (768px <= width < 1024px) {
+    .wishlist-page .page-heading-visual:has(.price-chart) {
+      width: 280px;
+    }
+  }
+
   @media (pointer: coarse) {
-    .price-chart-game-select {
+    .price-chart-game-select,
+    .price-chart .price-chart-retry {
       min-width: 44px;
       min-height: 44px;
+    }
+
+    .price-chart .price-chart-caption {
+      min-height: calc(1lh + 44px);
     }
   }
 
@@ -389,6 +468,12 @@
     .wishlist-page .summary-row .checked-at {
       flex-basis: 100%;
     }
+  }
+
+  .watch-card .watch-track-note {
+    color: var(--muted-foreground);
+    font-size: 12px;
+    line-height: 18px;
   }
 
   .watch-card .watch-price-missing {

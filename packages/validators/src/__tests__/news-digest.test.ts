@@ -79,10 +79,11 @@ describe("digestNews", () => {
     const prefix = "Fixed a crash when joining a squad ";
     const text = `${prefix}${"during combat ".repeat(15)}on distant planets.`;
     const { line } = digestNews(text, "Hotfix");
-    const expected = text.slice(0, text.lastIndexOf(" ", 140));
+    // Cut at the last space before 140, marked with an ellipsis.
+    const expected = `${text.slice(0, text.lastIndexOf(" ", 139))}…`;
     expect(line).toBe(expected);
     expect(line?.length).toBeLessThanOrEqual(140);
-    expect(line && text.startsWith(line)).toBe(true);
+    expect(line && text.startsWith(line.slice(0, -1))).toBe(true);
   });
 
   it("preserves short sentences and punctuation verbatim", () => {
@@ -256,9 +257,9 @@ describe("stripNewsIntro", () => {
   it("bounds fallback excerpts to 140 characters at a word boundary", () => {
     const text = `The operation begins tomorrow ${"with reinforcements ".repeat(12)}.`;
     const excerpt = stripNewsIntro(text);
-    expect(excerpt).toBe(text.slice(0, text.lastIndexOf(" ", 140)));
+    expect(excerpt).toBe(`${text.slice(0, text.lastIndexOf(" ", 139))}…`);
     expect(excerpt.length).toBeLessThanOrEqual(140);
-    expect(text.startsWith(excerpt)).toBe(true);
+    expect(text.startsWith(excerpt.slice(0, -1))).toBe(true);
     expect(stripNewsIntro("x".repeat(141))).toBe("");
   });
 

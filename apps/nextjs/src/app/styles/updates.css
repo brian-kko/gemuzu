@@ -150,6 +150,34 @@
     visibility: hidden;
   }
 
+  /* Below 1200px the count is a corner badge outside the chip's width, so
+     chips need no reserved slot (which left blank space and wrapped the last
+     game alone at 840px) and nothing reflows when counts arrive. */
+  @media (max-width: 1199px) {
+    .updates-page .updates-filter .chip-scroller {
+      padding-top: 8px;
+      row-gap: 14px;
+    }
+
+    .updates-page .updates-filter .filter-pill {
+      position: relative;
+    }
+
+    .updates-page .updates-filter .pill-count {
+      position: absolute;
+      top: -9px;
+      right: -7px;
+      width: auto;
+      min-width: 20px;
+      min-height: 20px;
+      padding: 0 5px;
+      border-radius: 10px;
+      background: var(--background);
+      font-size: 11px;
+      line-height: 18px;
+    }
+  }
+
   @media (min-width: 840px) and (max-width: 1199px) {
     .updates-page .news-entry.has-art {
       grid-template-columns: 96px minmax(0, 1fr);

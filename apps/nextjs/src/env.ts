@@ -19,6 +19,8 @@ export const env = createEnv({
     POSTGRES_URL: z.url(),
     /** Enables the premium-preview AI patch summaries. Server-only. */
     ANTHROPIC_API_KEY: z.string().min(1).optional(),
+    /** Contact in the User-Agent sent to CheapShark. Server-only. */
+    CHEAPSHARK_CONTACT: z.string().min(3).optional(),
   },
 
   /**

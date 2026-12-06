@@ -10,6 +10,8 @@ import {
 
 export type Deal = RouterOutputs["backlog"]["searchDeals"]["offers"][number] & {
   lastCheckedAt?: string | number;
+  /** Steam still had the lookup queued after the client's follow-ups. */
+  steamLookupStalled?: boolean;
 };
 
 export const steamQuoteMaxAge = PRICE_CACHE_TTL_MS;
@@ -101,12 +103,12 @@ export function dealComparison(
   };
   const storeCheck = deal.checkedAt == null || deal.checkedAt < quote.checkedAt;
   const checkedAt = storeCheck ? deal.checkedAt : quote.checkedAt;
-  // Too old, or too far ahead of this device's clock to trust.
-  if (
-    checkedAt == null ||
-    now - checkedAt >= steamQuoteMaxAge ||
-    checkedAt - now > CLOCK_SKEW_TOLERANCE_MS
-  )
+  // Either read too old, or too far ahead of this device's clock to trust.
+  const untrusted = (read: number | null | undefined) =>
+    read == null ||
+    now - read >= steamQuoteMaxAge ||
+    read - now > CLOCK_SKEW_TOLERANCE_MS;
+  if (untrusted(deal.checkedAt) || untrusted(quote.checkedAt))
     return { ...baseline, kind: "stale", checkedAt, storeCheck, winner: offer };
 
   const comparison = compareToSteam(deal.cheapestPrice, quote.price);

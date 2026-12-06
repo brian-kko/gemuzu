@@ -1,6 +1,10 @@
 import { z } from "zod/v4";
 
-import type { GameSearchResult, SteamQuote } from "@acme/validators";
+import type {
+  GameSearchResult,
+  SearchDealsInputSchema,
+  SteamQuote,
+} from "@acme/validators";
 import {
   classifyAndCleanSteamNews,
   cleanSteamText,
@@ -12,7 +16,6 @@ import {
   parsePatchNotes,
   parseSteamStoreSearch,
   PRICE_CACHE_TTL_MS,
-  SearchDealsInputSchema,
   searchRiotGames,
   storeNames,
   stripNewsIntro,
@@ -22,6 +25,12 @@ import {
 import { catalogVerifiedAt, curatedGames } from "./curated-games";
 import { recordPriceSnapshots } from "./price-history";
 import { fetchRiotFeed, riotMetadata } from "./riot-discovery";
+import {
+  admitCheapShark,
+  isCheapShark,
+  settleCheapShark,
+  upstreamUserAgent,
+} from "./upstream-breaker";
 
 interface JsonRead {
   value: unknown;
@@ -63,17 +72,26 @@ async function readJson(
   const pending = pendingJson.get(url);
   if (pending) return pending;
 
+  // While CheapShark is rate limiting us, don't ask again: callers fall back
+  // to Steam. After the cool-down, one request probes (upstream-breaker.ts).
+  const admitted = isCheapShark(url) ? admitCheapShark() : undefined;
+  if (admitted === false) return null;
+
   const request = (async () => {
     const controller = new AbortController();
     // A cold first connection (DNS + TLS) can take over 3s on some hosts,
     // e.g. WSL; later requests reuse it and take ~150ms.
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    let status = 0;
+    let retryAfter: string | null = null;
     try {
       const response = await fetch(url, {
         cache: "no-store",
         signal: controller.signal,
-        headers: { "User-Agent": "GemuzuApp/1.0" },
+        headers: { "User-Agent": upstreamUserAgent() },
       });
+      status = response.status;
+      retryAfter = response.headers.get("Retry-After");
       if (!response.ok) return null;
       const value: unknown = await response.json();
       const checkedAt = Date.now();
@@ -81,10 +99,13 @@ async function readJson(
       if (ttlMs > 0) jsonCache.set(url, read);
       return read;
     } catch {
-      // Do not cache failures, so the next call can recover immediately.
+      // Do not cache failures, so the next call can recover immediately
+      // (rate limits are the exception: see the breaker above).
+      if (status >= 200 && status < 300) status = 0;
       return null;
     } finally {
       clearTimeout(timeout);
+      if (admitted) settleCheapShark(admitted, status, retryAfter);
     }
   })();
   pendingJson.set(url, request);
@@ -336,10 +357,113 @@ export async function fetchDeals(
   return (await fetchDealsWithStatus(query, options)).offers;
 }
 
-/**
- * Deals plus whether live stores answered. `live: false` means these are saved
- * catalog offers (or nothing) because the provider was unreachable.
- */
+const steamDealIdentity = z.object({
+  id: z.number().int().positive(),
+  name: z.string().trim().min(1),
+  header_image: z.string().optional(),
+  large_capsule_image: z.string().optional(),
+  tiny_image: z.string().optional(),
+});
+const steamPriceCents = z.number().int().nonnegative();
+const steamSpecialSchema = steamDealIdentity.extend({
+  discounted: z.boolean(),
+  discount_percent: z.number().nonnegative(),
+  original_price: steamPriceCents,
+  final_price: steamPriceCents,
+});
+const steamSearchOfferSchema = steamDealIdentity.extend({
+  price: z.object({
+    currency: z.literal("USD").optional(),
+    initial: steamPriceCents,
+    final: steamPriceCents,
+  }),
+});
+const steamOfferList = z.object({ items: z.array(z.unknown()) });
+const steamSpecialsList = z.object({ specials: steamOfferList });
+
+async function fetchSteamDeals(
+  title: string,
+  options: z.infer<typeof SearchDealsInputSchema>,
+  pageSize: number,
+) {
+  const url = title
+    ? `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(title)}&l=english&cc=US`
+    : "https://store.steampowered.com/api/featuredcategories?cc=us&l=en";
+  const read = await readJson(url, 4000, PRICE_CACHE_TTL_MS, PRICE_REUSE_MS);
+  if (!read) return null;
+  const response = title
+    ? steamOfferList.safeParse(read.value)
+    : steamSpecialsList.safeParse(read.value);
+  if (!response.success) {
+    if (jsonCache.get(url) === read) jsonCache.delete(url);
+    return null;
+  }
+  const rows =
+    "specials" in response.data
+      ? response.data.specials.items
+      : response.data.items;
+  // Check coverage even when the selected store or page excludes Steam.
+  if (
+    (options?.page ?? 0) > 0 ||
+    (options?.storeIds?.length && !options.storeIds.includes("1"))
+  )
+    return [];
+
+  const offers = rows.flatMap((row) => {
+    const item = title
+      ? steamSearchOfferSchema.safeParse(row)
+      : steamSpecialSchema.safeParse(row);
+    if (!item.success) return [];
+    const game = item.data;
+    const current = "price" in game ? game.price.final : game.final_price;
+    const normal = "price" in game ? game.price.initial : game.original_price;
+    if (
+      (options?.maxPrice !== undefined &&
+        current > Math.round(options.maxPrice * 100)) ||
+      (options?.onSale &&
+        (current >= normal || ("discounted" in game && !game.discounted)))
+    )
+      return [];
+    return [
+      DealItemSchema.parse({
+        id: `steam-${game.id}`,
+        title: game.name,
+        cheapestPrice: current / 100,
+        normalPrice: normal / 100,
+        savingsPercent:
+          "discount_percent" in game
+            ? game.discount_percent
+            : savings(current, normal),
+        steamAppId: game.id,
+        thumb:
+          [game.header_image, game.large_capsule_image, game.tiny_image].find(
+            Boolean,
+          ) ?? storeHeader(game.id),
+        source: "steam",
+        storeId: "1",
+        storeName: "Steam",
+        steamRedeemable: true,
+        url: storeUrl(game.id),
+        checkedAt: read.checkedAt,
+      }),
+    ];
+  });
+  return offers.sort(dealFallbackSort(options?.sort)).slice(0, pageSize);
+}
+
+function dealFallbackSort(
+  sort: NonNullable<z.infer<typeof SearchDealsInputSchema>>["sort"],
+) {
+  type Offer = z.infer<typeof DealItemSchema>;
+  if (sort === "price")
+    return (a: Offer, b: Offer) => a.cheapestPrice - b.cheapestPrice;
+  if (sort === "savings")
+    return (a: Offer, b: Offer) => b.savingsPercent - a.savingsPercent;
+  if (sort === "title")
+    return (a: Offer, b: Offer) => a.title.localeCompare(b.title);
+  return () => 0;
+}
+
 export async function fetchDealsWithStatus(
   query?: string,
   options?: z.infer<typeof SearchDealsInputSchema>,
@@ -371,13 +495,13 @@ export async function fetchDealsWithStatus(
     params.set("sortBy", sorts[options?.sort ?? "deals"]);
     // CheapShark's native Savings/Recent order is already highest/newest first.
     // desc=1 reverses that order, rather than universally meaning descending.
-    url = `https://www.cheapshark.com/api/1.0/deals?${params}`;
+    url = `https://www.cheapshark.com/api/1.0/deals?${params.toString()}`;
   }
   const read = await readJson(url);
   const response = read?.value;
-  const rows = Array.isArray(response) ? (response as unknown[]) : [];
-  const deals = (
-    await Promise.all(
+  if (Array.isArray(response)) {
+    const rows: unknown[] = response;
+    const deals = await Promise.all(
       rows.map(async (row) => {
         const parsed = dealSchema.safeParse(row);
         if (!parsed.success) return null;
@@ -432,16 +556,28 @@ export async function fetchDealsWithStatus(
         });
         return item.success ? item.data : null;
       }),
-    )
-  ).filter((item) => item !== null);
-  const live = Array.isArray(response);
-  if (deals.length) return { offers: deals, live: true };
-  if (live && rows.length === 0) return { offers: [], live };
+    );
+    return {
+      offers: deals.filter((item) => item !== null),
+      coverage: "stores" as const,
+      live: true,
+    };
+  }
+  // A provider can return an error object with a 200. Let retries reach it.
+  if (read && jsonCache.get(url) === read) jsonCache.delete(url);
+  const steam = await fetchSteamDeals(
+    title,
+    options,
+    options?.pageSize ?? (configured ? 60 : 12),
+  );
+  if (steam) return { offers: steam, coverage: "steam" as const, live: true };
+
   // Preserve search semantics during an outage; do not show unrelated titles.
   const catalog = curatedGames.filter((item) =>
     item.title.toLowerCase().includes(title.toLowerCase()),
   );
-  if ((options?.page ?? 0) > 0) return { offers: [], live: false };
+  if ((options?.page ?? 0) > 0)
+    return { offers: [], coverage: "saved" as const, live: false };
   const fallbackDeals = catalog
     .filter(
       (item) =>
@@ -469,16 +605,9 @@ export async function fetchDealsWithStatus(
       }),
     );
   return {
+    coverage: "saved" as const,
     live: false,
-    offers: fallbackDeals.sort((a, b) =>
-      options?.sort === "price"
-        ? a.cheapestPrice - b.cheapestPrice
-        : options?.sort === "savings"
-          ? b.savingsPercent - a.savingsPercent
-          : options?.sort === "title"
-            ? a.title.localeCompare(b.title)
-            : 0,
-    ),
+    offers: fallbackDeals.sort(dealFallbackSort(options?.sort)),
   };
 }
 
@@ -530,7 +659,9 @@ function cachedPrices(appId: number) {
     nextPriceSweepAt = now + PRICE_CACHE_TTL_MS;
   }
   const prices = priceCache.get(appId);
-  if (prices && now - prices.base.checkedAt < PRICE_CACHE_TTL_MS) return prices;
+  // Reuse only while the quote has life left, so a client re-checking shortly
+  // before expiry gets a new read (as with PRICE_REUSE_MS for CheapShark).
+  if (prices && now - prices.base.checkedAt < PRICE_REUSE_MS) return prices;
 }
 
 function cachePrices(appId: number, prices: SteamAppPrices) {
@@ -774,23 +905,147 @@ async function fetchPriceFallback(
   };
 }
 
-async function fetchCheapSharkPriceData(steamAppId: number) {
-  const matches = z
-    .array(z.object({ gameID: z.string() }))
-    .safeParse(
-      await fetchJson(
-        `https://www.cheapshark.com/api/1.0/games?steamAppID=${steamAppId}`,
-      ),
+const hour = 60 * 60 * 1000;
+/** Steam AppID → CheapShark gameID (null: CheapShark has no such game). */
+const cheapSharkIds = new Map<
+  number,
+  { gameID: string | null; expiresAt: number }
+>();
+const identityMatchesSchema = z.array(z.object({ gameID: z.string() }));
+/** Cold identity lookups in flight at once; the rest wait their turn. */
+const MAX_IDENTITY_LOOKUPS = 4;
+let identityLookups = 0;
+const identityQueue: (() => void)[] = [];
+
+async function withIdentitySlot<T>(task: () => Promise<T>) {
+  if (identityLookups >= MAX_IDENTITY_LOOKUPS)
+    await new Promise<void>((resolve) => identityQueue.push(resolve));
+  identityLookups += 1;
+  try {
+    return await task();
+  } finally {
+    identityLookups -= 1;
+    identityQueue.shift()?.();
+  }
+}
+
+/**
+ * The CheapShark game for a Steam app. A match is kept for a day and "no
+ * such game" for an hour; a failed lookup (network, status, rate limit,
+ * invalid JSON) isn't remembered, so it doesn't read as "no match".
+ */
+async function cheapSharkGameId(steamAppId: number) {
+  const known = cheapSharkIds.get(steamAppId);
+  if (known && known.expiresAt > Date.now()) return known.gameID;
+  return withIdentitySlot(async () => {
+    const again = cheapSharkIds.get(steamAppId);
+    if (again && again.expiresAt > Date.now()) return again.gameID;
+    const read = await readJson(
+      `https://www.cheapshark.com/api/1.0/games?steamAppID=${steamAppId}`,
+      4000,
+      0,
     );
-  const match = matches.success ? matches.data[0] : null;
-  const read = match
-    ? await readJson(
-        `https://www.cheapshark.com/api/1.0/games?id=${encodeURIComponent(match.gameID)}`,
+    const matches = identityMatchesSchema.safeParse(read?.value);
+    if (!read || !matches.success) return null;
+    const gameID = matches.data[0]?.gameID ?? null;
+    cheapSharkIds.set(steamAppId, {
+      gameID,
+      expiresAt: read.checkedAt + (gameID ? 24 * hour : hour),
+    });
+    return gameID;
+  });
+}
+
+const gameUrl = (gameID: string) =>
+  `https://www.cheapshark.com/api/1.0/games?id=${encodeURIComponent(gameID)}`;
+/** CheapShark's multiple-game lookup takes at most 25 ids. */
+const MAX_BATCH_IDS = 25;
+const batchWaiters = new Map<string, ((read: JsonRead | null) => void)[]>();
+let batchScheduled = false;
+
+/**
+ * One game's prices. Misses requested in the same event-loop turn go out
+ * together as `games?ids=…` (up to 25), and each member is cached under its
+ * own `games?id=` key with the batch's read time, so reuse and freshness work
+ * exactly as for a single lookup.
+ */
+function readGamePrices(gameID: string): Promise<JsonRead | null> {
+  const url = gameUrl(gameID);
+  const cached = jsonCache.get(url);
+  const now = Date.now();
+  if (
+    cached &&
+    cached.expiresAt > now &&
+    now - cached.checkedAt < PRICE_REUSE_MS
+  )
+    return Promise.resolve(cached);
+  return new Promise((resolve) => {
+    const waiting = batchWaiters.get(gameID);
+    if (waiting) waiting.push(resolve);
+    else batchWaiters.set(gameID, [resolve]);
+    if (batchScheduled) return;
+    batchScheduled = true;
+    // setImmediate, not setTimeout: it isn't faked by tests' timers and it
+    // still collects every lookup started in this turn.
+    setImmediate(() => {
+      batchScheduled = false;
+      const pending = [...batchWaiters];
+      batchWaiters.clear();
+      for (let index = 0; index < pending.length; index += MAX_BATCH_IDS)
+        void flushGamePrices(pending.slice(index, index + MAX_BATCH_IDS));
+    });
+  });
+}
+
+async function flushGamePrices(
+  batch: [string, ((read: JsonRead | null) => void)[]][],
+) {
+  const settle = (gameID: string, read: JsonRead | null) => {
+    for (const resolve of batch.find(([id]) => id === gameID)?.[1] ?? [])
+      resolve(read);
+  };
+  const [first] = batch;
+  if (batch.length === 1 && first) {
+    settle(
+      first[0],
+      await readJson(
+        gameUrl(first[0]),
         4000,
         PRICE_CACHE_TTL_MS,
         PRICE_REUSE_MS,
-      )
-    : null;
+      ),
+    );
+    return;
+  }
+  const ids = batch.map(([gameID]) => gameID);
+  const read = await readJson(
+    `https://www.cheapshark.com/api/1.0/games?ids=${ids.map(encodeURIComponent).join(",")}`,
+    4000,
+    0,
+  );
+  const members =
+    read?.value && typeof read.value === "object"
+      ? (read.value as Record<string, unknown>)
+      : undefined;
+  for (const gameID of ids) {
+    const value = members?.[gameID];
+    if (!read || value == null) {
+      settle(gameID, null);
+      continue;
+    }
+    const member = {
+      value,
+      checkedAt: read.checkedAt,
+      expiresAt: read.checkedAt + PRICE_CACHE_TTL_MS,
+    };
+    jsonCache.set(gameUrl(gameID), member);
+    settle(gameID, member);
+  }
+}
+
+async function fetchCheapSharkPriceData(steamAppId: number) {
+  const gameID = await cheapSharkGameId(steamAppId);
+  const read = gameID ? await readGamePrices(gameID) : null;
   const parsed = gamePricesSchema.safeParse(read?.value);
   return parsed.success && read
     ? { ...parsed.data, checkedAt: read.checkedAt }

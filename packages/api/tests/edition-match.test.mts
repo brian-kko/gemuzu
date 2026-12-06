@@ -197,7 +197,8 @@ test("base quotes retain the Steam read time across batches and edition reads", 
     checkedAt: start,
   });
 
-  vi.setSystemTime(start + 4 * minute);
+  // Within PRICE_REUSE_MS (TTL − 90 s) the read is reused.
+  vi.setSystemTime(start + 3 * minute);
   const direct = {
     ...offer,
     id: "base-deal",

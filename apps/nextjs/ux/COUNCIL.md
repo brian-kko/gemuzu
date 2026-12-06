@@ -93,6 +93,7 @@ KEEP (what must not regress)
 | 12    | 9.0 (9.31 capped) | 9.0 (9.2 capped) | astra: honesty (game-price route expiry), layout (gap vs target label), states (unfinished edition lookup) |
 | 13    | — (Opus B stand-in: 9.0, 9.28 capped) | 9.3 (9.26, no cap) | Codex out of usage: two Opus reviewers. B caps on states (aged price shown as outage); A: first round with no gate fail since round 9 |
 | 14    | 9.0 (9.35 capped) | 9.0 (9.34 capped) | Both cap on layout (target label on the gap band); astra also honesty (game-detail ledger saving after Steam expiry) and states (aged reads counted as checked) |
+| 15    | 9.0 (9.28 capped) | 9.0 (9.18 capped) | astra: honesty (game detail saving from an expired Steam read; Deals checked only the older timestamp), layout, states, touch (short phone titles < 44 px). Opus: layout (Deals buy links truncate store names), states (Steam-only checks give "no hit" verdicts) |
 
 ## Status and open items
 
@@ -560,3 +561,103 @@ Audit: all gates (111 captures, 89 interaction checks); e2e 152 + 3 load
 flakes that pass alone; validators 269; api 17; lint 10 known.
 Known issues and future scope: `docs/known-issues.md`.
 
+**Round 15 reviews (2026-12-06).** Opus 9.0 (9.18 weighted; layout and states
+gates): `ux/reviews/opus-r15.md`. astra 9.0 (9.28 weighted; honesty, layout,
+states and touch gates): `ux/reviews/astra-r15.md`, re-run after a Codex usage
+limit against the 06:41 live audit (the first round-15 audit ran while
+CheapShark was down). PR #9
+merged to main (`cad3763`); CI fixes in PR #10 (`7f5a0e8`).
+
+Round-16 list (Opus 1–5, astra A1–A6 merged in):
+1. Deals buy links truncate the store name ("Get it free at Epic Ga…",
+   "Check price at Epic Games St…") at 768–1440 (layout gate): the round-15
+   one-line fix clips. Show the full store name: shorter verb ("Buy ↗" with
+   the store on the seller line, as compared rows do) or allow two lines
+   with a fixed row height; test with the longest real store names.
+2. Steam-only verdicts (states gate), owner decision 2026-12-06: when other
+   stores fail, Steam stays the default price source, but
+   - positive verdicts stand ("Target met at Steam" is true and buyable);
+   - negative verdicts must not claim full coverage: "Steam is above your
+     target · other stores couldn't be checked · Try again" on Home,
+     Wishlist and the Deals strip; Steam-only rows do not count as fully
+     checked for "Nothing has hit your targets yet".
+3. Deals outage falls back to Steam, owner decision 2026-12-06: when
+   CheapShark is unreachable, show Steam's current specials (live) instead of
+   the month-old saved catalog, labelled "Other stores are unreachable.
+   Showing Steam's current sales."; hide the radar and the "You save vs
+   Steam" column (nothing is compared); the saved catalog stays the last
+   resort when Steam is also down. Also fixes Opus 4 (catalog ledger kept the
+   live columns; ISO date in the banner).
+4. Wishlist chart header in outage/sparse states: no empty bordered box or
+   unlabelled dashed line; no jump when sparse history lands (phone CLS
+   0.066, desktop 43 px, phone 109 px).
+5. Chart labels: "No data" belongs on its band, not the target line; today's
+   arrowhead must read as the line's end, not an icon.
+6. Done by the integrator before dispatch (astra 1–2, honesty gate):
+   - Deals applies the 5-minute TTL and 2-minute forward tolerance to the
+     store read and the Steam read separately (it checked only the older);
+     e2e for each read alone stamped 10 min ahead.
+   - `usePriceDeadline` advances the shared price clock at once when a
+     claim is already past its expiry on real time while the clock lags
+     (game detail showed −$95.00 from a 5:05-old Steam read); e2e for a
+     response that arrives with its Steam read already expired.
+7. Wishlist masthead, summary and Deals strip share one coverage count
+   (astra 3): no "0 of 2 at your price" at zero fresh checks; Steam-only
+   misses say "Neither target was met at Steam. Other stores couldn't be
+   checked." with Try again (with item 2).
+8. Free offers and editions (astra 4): keep **Free** in the price column,
+   "Get at Epic Games Store ↗", edition suffix gets a second line; add the
+   long free-store label to the geometry fixture (with item 1).
+9. Short phone titles (astra 5): a real 44 × 44 px minimum hit box on
+   coarse pointers, clamping on an inner text element; verify taps near both
+   edges of a `FEZ` link at 390 px.
+10. Chart loading vs outage (astra 6): "Loading price history…" while
+    pending; after failure keep the axis and saved target, hide the empty
+    control outline, keep Try again (with item 4).
+
+**Round 16 integration (2026-12-06).** Three Codex workers (`r16-deals`,
+`r16-verdicts`, `r16-chart`) covered items 1–5 and 7–10; item 6 landed
+before dispatch (`af7a53d`). Integrator fixes on top:
+- The branch was cut from a stale local `main`; PR #10's two test fixes were
+  carried over.
+- Paired uncompared rows (≥ 1280) wrapped "Buy at Green Man Gaming": they
+  now drop the verb ("Green Man Gaming ↗"; the accessible name keeps it)
+  and give the price a fixed 56 px track so prices align.
+- The worker turned an aged live offer (kept after a failed re-check) into
+  a "Saved Dec 6" catalog tag; it keeps "Last checked N min ago" again. The
+  dated tag is for the saved catalog only.
+- The sparse chart note collided with today's mark at 768/840 (chart gate):
+  it now tries the two-line, three-line and short ("1 price observed so
+  far") layouts in three bands (centre, above and below the target) and
+  falls back to the caption.
+- Live Steam fallback (CheapShark rate-limited the audit with 429s) showed
+  Deals CLS 0.335/0.414 at 768/840: the subtitle vanished and the store
+  filter note wrapped onto a new row. The subtitle stays, and the note is
+  "Stores: Steam only" (sr-only "until other stores respond"); CLS is now
+  0.028/0/0.035 at 768/840/1440. Steam-sale rows get their own layout
+  (normal titles, price · was-price · discount on one line under "Steam
+  price").
+- FEZ edge-tap test: the link sat under the fixed phone tab bar; the test
+  now centres it and stubs the game page.
+
+**Round 16 continued (2026-12-06, owner away until ~11:00).** CheapShark
+rate-limited us (429) after three live audits; consulted astra
+(scratchpad `ratelimit/astra.md`) and shipped its plan: a CheapShark breaker
+with a single probe (`6cccc27`), `CHEAPSHARK_CONTACT` in the User-Agent,
+cached identities and batched `games?ids=` lookups (`40ba5ee`), and audit
+replay (`7d5084b`, `ux/upstream/README.md`). Codex was out of usage until
+09:56, so the integrator did these and the outstanding findings:
+- Home: What changed stacks under Price watch at ≥1024 (no gap beside Play
+  next); news leads cut at 140 characters end with "…".
+- Wishlist: the chart verdict gets its own line (768 px CLS 0.107 → 0.002);
+  outage cards say "Stores didn't respond · Try again" and why the track is
+  missing; the summary names a single unchecked game.
+- Deals: Steam-fallback layout and CLS; full store names; "Still checking
+  Steam · Retry" for a stalled lookup; re-check 30 s before the oldest
+  offer/quote expires (Steam quotes reused only within PRICE_REUSE_MS);
+  radar caption one figure per line; billboard action column fits its
+  button; phone rows reserve two ledger lines; titles wrap pretty.
+- Game detail: "Lowest recorded $17.99 · saved Oct 29"; wrapped hero buttons
+  share one width. Updates: corner count badges below 1200 px (no reserved
+  blank, no reflow). Phone tab-bar badges clear their icons. App icons in
+  the current palette. "Wishlist base game" accessible name without "+".

@@ -119,10 +119,10 @@ export function hasFreshPrices(
 
 export function priceState(
   prices: Prices | null | undefined,
-  { pending = false, fresh = true } = {},
+  { pending = false, fresh = true, now = Date.now() } = {},
 ): PriceState {
   if (prices?.currentPrice == null) return pending ? "checking" : "unavailable";
-  const reads = priceFreshness(prices, Date.now());
+  const reads = priceFreshness(prices, now);
   if (
     !fresh ||
     !reads.live ||
@@ -139,8 +139,9 @@ export function priceState(
 export function alertFor(
   item: BacklogItem,
   prices: Prices | null | undefined,
+  now = Date.now(),
 ): AlertState {
-  if (prices?.currentPrice == null || !priceFreshness(prices, Date.now()).live)
+  if (prices?.currentPrice == null || !priceFreshness(prices, now).live)
     return null;
   if (needsBaseGameTargetConfirmation(item.title, prices.title)) return "WAIT";
   const result = evaluateDealAlert({
@@ -212,18 +213,52 @@ export const priceExpiryOptions = {
 } as const;
 
 /**
+ * The same re-check rule for queries whose data carries several upstream read
+ * times (Deals offers and Steam quotes): ask again 30 s before the oldest
+ * read expires, back off a minute after a failure, and don't loop when the
+ * re-check itself returned nothing newer.
+ */
+export function readsExpiryOptions<T>(reads: (data: T) => number[]) {
+  const expiresIn = (data: T | undefined, now: number) => {
+    const times = data ? reads(data).filter(Number.isFinite) : [];
+    return times.length
+      ? Math.min(...times) + PRICE_CACHE_TTL_MS - now
+      : Number.POSITIVE_INFINITY;
+  };
+  return {
+    refetchInterval: (query: {
+      state: { data?: T; dataUpdatedAt: number; errorUpdatedAt: number };
+    }) => {
+      const { data, dataUpdatedAt, errorUpdatedAt } = query.state;
+      if (errorUpdatedAt > dataUpdatedAt) return 60_000;
+      const now = Date.now();
+      const left = expiresIn(data, now);
+      if (!Number.isFinite(left)) return false as const;
+      if (left > PRICE_RECHECK_LEAD_MS) return left - PRICE_RECHECK_LEAD_MS;
+      const windowStart = now + left - PRICE_RECHECK_LEAD_MS;
+      return dataUpdatedAt < windowStart ? 1_000 : 60_000;
+    },
+  };
+}
+
+/**
  * Re-render price consumers at the moment a shown claim expires, rather than
  * at the next 30 s tick.
  */
 export function usePriceDeadline(expiresAt: number | null | undefined) {
   useEffect(() => {
     if (expiresAt == null || !Number.isFinite(expiresAt)) return;
-    const delay = expiresAt - Date.now();
-    if (delay <= 0) return;
-    const timer = window.setTimeout(() => {
-      priceTime = Date.now();
-      for (const listener of priceClockListeners) listener();
-    }, delay + 20);
+    // A claim can already be past its expiry on real time while the shared
+    // clock still lags (it ticks every 30 s): advance it at once.
+    const delay = Math.max(0, expiresAt - Date.now());
+    if (delay === 0 && priceTime >= expiresAt) return;
+    const timer = window.setTimeout(
+      () => {
+        priceTime = Date.now();
+        for (const listener of priceClockListeners) listener();
+      },
+      delay && delay + 20,
+    );
     return () => window.clearTimeout(timer);
   }, [expiresAt]);
 }
@@ -251,6 +286,11 @@ export function useGamePriceOptions() {
       // instead of quietly falling back to "last checked".
       ...priceExpiryOptions,
       ...priceRefetchOptions,
+      refetchInterval: (query) =>
+        // A Steam fallback is a successful read with stores still to retry.
+        query.state.data?.prices?.source === "steam"
+          ? 60_000
+          : priceExpiryOptions.refetchInterval(query),
     });
     return {
       ...options,
@@ -290,9 +330,12 @@ export function useWishlistPrices(items: BacklogItem[]) {
     const state = priceState(prices, {
       pending: connection.online && query?.fetchStatus === "fetching",
       fresh: query !== undefined && hasFreshPrices(query, connection),
+      now: connection.now,
     });
+    const coverage: "full" | "steam-only" =
+      state === "steam-only" ? "steam-only" : "full";
     const verified = state === "live" || state === "steam-only";
-    const alert = verified ? alertFor(item, prices) : null;
+    const alert = verified ? alertFor(item, prices, connection.now) : null;
     // A price that has only aged out is being re-checked, not missing.
     const failed =
       state === "unavailable" ||
@@ -300,28 +343,42 @@ export function useWishlistPrices(items: BacklogItem[]) {
         (query?.isError === true ||
           prices?.source === "catalog" ||
           !connection.online));
-    const free =
-      verified &&
-      prices?.currentPrice === 0 &&
-      !needsBaseGameTargetConfirmation(item.title, prices.title);
+    const targetConfirmed = !needsBaseGameTargetConfirmation(
+      item.title,
+      prices?.title,
+    );
+    const free = verified && prices?.currentPrice === 0 && targetConfirmed;
     return {
       item,
       prices,
       state,
+      coverage,
       alert,
       free,
+      hasTarget: item.targetPrice !== undefined && targetConfirmed,
       buyNow: free || alert === "ALL_TIME_LOW" || alert === "TARGET_MET",
       checkedAt: priceCheckedAt(prices),
       failed,
+      retrying: query?.isFetching === true,
+      retry: () =>
+        query?.refetch({ cancelRefetch: false }) ?? Promise.resolve(),
       /** A current price from a live check: the only kind a verdict can use. */
       fresh: verified,
     };
   });
   usePriceDeadline(
-    nextPriceExpiry(rows.map((row) => (row.fresh ? row.prices : null))),
+    nextPriceExpiry(
+      rows.map((row) => row.prices),
+      connection.now,
+    ),
   );
+  const partial = rows.filter(
+    (row) => row.fresh && row.coverage === "steam-only",
+  );
+  const unchecked = rows.filter((row) => row.failed);
   return {
     rows,
+    now: connection.now,
     pending: rows.some((row) => row.state === "checking"),
     offline:
       !connection.online ||
@@ -338,10 +395,13 @@ export function useWishlistPrices(items: BacklogItem[]) {
       ),
     ),
     refresh: () => Promise.all(queries.map((query) => query.refetch())),
+    retryIncomplete: () =>
+      Promise.all([...unchecked, ...partial].map((row) => row.retry())),
     alerts: rows.filter((row) => row.buyNow),
-    unchecked: rows.filter((row) => row.failed),
-    /** Rows with a current, live-checked price. */
-    checked: rows.filter((row) => row.fresh),
+    unchecked,
+    partial,
+    /** Only store-wide checks can count toward a negative verdict. */
+    checked: rows.filter((row) => row.fresh && row.coverage === "full"),
   };
 }
 
@@ -400,10 +460,12 @@ export function LegacyWatchNotice({
 export function AlertBadge({
   state,
   alert,
+  hasTarget,
   children,
 }: {
   state: PriceState;
   alert: AlertState;
+  hasTarget: boolean;
   children?: string;
 }) {
   const label =
@@ -415,12 +477,19 @@ export function AlertBadge({
           ? "Lowest ever"
           : alert === "TARGET_MET"
             ? "Target met"
-            : "Waiting for a drop";
+            : state === "steam-only"
+              ? hasTarget
+                ? "Above target on Steam"
+                : "Steam price"
+              : "Waiting for a drop";
   return (
     <span
       className="watch-state"
       data-alert-state={
-        state === "checking" || state === "unavailable" || state === "cached"
+        state === "checking" ||
+        state === "unavailable" ||
+        state === "cached" ||
+        (state === "steam-only" && alert !== "TARGET_MET")
           ? "UNKNOWN"
           : (alert ?? "WAIT")
       }
@@ -487,10 +556,10 @@ export const ONLY_STEAM = "Only Steam listed a price";
 export function steamDelta(
   prices: Prices | null | undefined,
   state: PriceState,
+  now = Date.now(),
 ) {
   if (prices?.currentPrice == null || prices.steamPrice == null) return null;
-  if (state !== "live" || !priceFreshness(prices, Date.now()).comparison)
-    return null;
+  if (state !== "live" || !priceFreshness(prices, now).comparison) return null;
   const comparison = compareToSteam(prices.currentPrice, prices.steamPrice);
   if (!comparison) return null;
   // One seller is not a comparison: say what was found, as Wishlist does.
@@ -535,8 +604,23 @@ export function targetGap(
 /** Label for a game's historical low, honest about where it came from. */
 export function lowLabel(prices: Prices | null | undefined) {
   return prices?.historicalLowSource === "catalog"
-    ? `Lowest recorded (saved ${prices.historicalLowAsOf ?? "data"})`
+    ? "Lowest recorded"
     : "Lowest ever";
+}
+
+const savedDay = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+
+/** "saved Oct 29" for a low from saved catalog data; after the price. */
+export function lowQualifier(prices: Prices | null | undefined) {
+  if (prices?.historicalLowSource !== "catalog") return undefined;
+  const at = prices.historicalLowAsOf
+    ? Date.parse(prices.historicalLowAsOf)
+    : Number.NaN;
+  return Number.isNaN(at) ? "saved" : `saved ${savedDay.format(at)}`;
 }
 
 /**

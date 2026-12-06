@@ -7,11 +7,14 @@ import {
   fetchGamePrices,
   fetchSteamFeed,
 } from "../../../packages/api/src/steam-discovery";
+import { resetCheapSharkBreaker } from "../../../packages/api/src/upstream-breaker";
 
 // Expire module-local response caches between tests without production reset APIs.
 const realNow = Date.now;
 let timeOffset = 0;
 test.beforeEach(() => {
+  // A 429 in one test would otherwise pause CheapShark for the next.
+  resetCheapSharkBreaker();
   timeOffset += 10 * 60 * 1000;
   Date.now = () => realNow() + timeOffset;
 });
@@ -286,12 +289,26 @@ test("rate limits, invalid JSON and network failures use Steam then verified cat
   const original = globalThis.fetch;
   let steamOnline = true;
   globalThis.fetch = (input, init) => {
-    expect(new Headers(init?.headers).get("User-Agent")).toBe("GemuzuApp/1.0");
+    expect(new Headers(init?.headers).get("User-Agent")).toMatch(
+      /^GemuzuApp\/1\.0 \(.+\)$/,
+    );
     expect(init?.signal).toBeInstanceOf(AbortSignal);
     const url = new URL(
       input instanceof Request ? input.url : input.toString(),
     );
     if (url.hostname === "store.steampowered.com" && steamOnline) {
+      if (url.pathname === "/api/storesearch/")
+        return Promise.resolve(
+          Response.json({
+            items: [
+              {
+                id: 1091500,
+                name: "Cyberpunk 2077",
+                price: { initial: 5999, final: 2999 },
+              },
+            ],
+          }),
+        );
       expect(url.searchParams.get("cc")).toBe("us");
       expect(url.searchParams.get("l")).toBe("en");
       expect(url.searchParams.get("filters")).toBe("price_overview,basic");
@@ -315,9 +332,11 @@ test("rate limits, invalid JSON and network failures use Steam then verified cat
       historicalLow: 17.99,
       source: "steam",
     });
-    expect(await fetchDeals("cyberpunk")).toMatchObject([
-      { cheapestPrice: 17.99, source: "catalog" },
-    ]);
+    expect(await fetchDealsWithStatus("cyberpunk")).toMatchObject({
+      coverage: "steam",
+      live: true,
+      offers: [{ cheapestPrice: 29.99, source: "steam" }],
+    });
     steamOnline = false;
     timeOffset += 5 * 60 * 1000 + 1;
     expect(await fetchGamePrices(1091500)).toMatchObject({
@@ -423,20 +442,48 @@ test("external fetches abort at 4 seconds and return the catalog", async () => {
   }
 });
 
-test("catalog fallback makes no Steam requests", async () => {
+test("Deals use Steam specials before falling back to the saved catalog", async () => {
   const original = globalThis.fetch;
   const requests: string[] = [];
+  let steamOnline = true;
   globalThis.fetch = (input) => {
-    requests.push(input instanceof Request ? input.url : input.toString());
+    const url = input instanceof Request ? input.url : input.toString();
+    requests.push(url);
+    if (steamOnline && url.includes("/api/featuredcategories"))
+      return Promise.resolve(
+        Response.json({
+          specials: {
+            items: [
+              {
+                id: 423,
+                name: "Steam special",
+                discounted: true,
+                discount_percent: 75,
+                original_price: 2000,
+                final_price: 500,
+              },
+            ],
+          },
+        }),
+      );
     return Promise.resolve(new Response("Rate limited", { status: 429 }));
   };
   try {
-    const deals = await fetchDeals();
-    expect(deals).toHaveLength(12);
-    expect(deals.every((item) => item.source === "catalog")).toBe(true);
+    expect(await fetchDealsWithStatus()).toMatchObject({
+      coverage: "steam",
+      live: true,
+      offers: [{ title: "Steam special", cheapestPrice: 5, source: "steam" }],
+    });
     expect(requests).toEqual([
       "https://www.cheapshark.com/api/1.0/deals?storeID=1&upperPrice=50&pageSize=12",
+      "https://store.steampowered.com/api/featuredcategories?cc=us&l=en",
     ]);
+    steamOnline = false;
+    timeOffset += 5 * 60 * 1000 + 1;
+    const saved = await fetchDealsWithStatus();
+    expect(saved).toMatchObject({ coverage: "saved", live: false });
+    expect(saved.offers).toHaveLength(12);
+    expect(saved.offers.every((item) => item.source === "catalog")).toBe(true);
   } finally {
     globalThis.fetch = original;
   }
@@ -575,7 +622,7 @@ test("combined filters request the chosen stores, Steam activation and page upst
   }
 });
 
-test("catalog fallbacks honor store and price filters without extra requests", async () => {
+test("catalog fallbacks honor store and price filters after checking Steam", async () => {
   const original = globalThis.fetch;
   let calls = 0;
   globalThis.fetch = () => {
@@ -599,7 +646,7 @@ test("catalog fallbacks honor store and price filters without extra requests", a
         steamRedeemable: false,
       },
     ]);
-    expect(calls).toBe(1);
+    expect(calls).toBe(2);
     expect(
       await fetchDeals("", { query: "", storeIds: ["25"], steamOnly: true }),
     ).toEqual([]);
@@ -625,16 +672,19 @@ test("a successful empty filtered search does not substitute unrelated catalog o
   }
 });
 
-test("malformed deal batches identify saved catalog offers as offline", async () => {
+test("malformed deal responses identify saved catalog offers as offline", async () => {
   const original = globalThis.fetch;
-  globalThis.fetch = () => Promise.resolve(Response.json([{ invalid: true }]));
+  globalThis.fetch = () => Promise.resolve(Response.json({ invalid: true }));
   try {
     const result = await fetchDealsWithStatus("Cyberpunk", {
       query: "Cyberpunk",
       pageSize: 12,
     });
-    expect(result.live).toBe(false);
-    expect(result.offers).toMatchObject([{ source: "catalog" }]);
+    expect(result).toMatchObject({
+      live: false,
+      coverage: "saved",
+      offers: [{ source: "catalog" }],
+    });
   } finally {
     globalThis.fetch = original;
   }
@@ -679,10 +729,7 @@ test("missing prices cannot replace selected-store offers with another store", a
       storeIds: ["7"],
       maxPrice: 20,
     });
-    expect(result.live).toBe(false);
-    expect(result.offers).toMatchObject([
-      { source: "catalog", storeId: "7", cheapestPrice: 17.99 },
-    ]);
+    expect(result).toEqual({ coverage: "stores", live: true, offers: [] });
   } finally {
     globalThis.fetch = original;
   }

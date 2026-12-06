@@ -100,8 +100,8 @@ export const backlogRouter = {
             steamLookupStatus: SteamLookupStatusSchema.optional(),
           }),
         ),
-        /** False when stores were unreachable; offers are then saved ones. */
         live: z.boolean(),
+        coverage: z.enum(["stores", "steam", "saved"]),
         snapshotAt: z.string().nullable(),
       }),
     )
@@ -109,9 +109,10 @@ export const backlogRouter = {
       const result = await fetchDealsWithStatus(input?.query, input);
       return {
         ...result,
-        offers: result.live
-          ? await addSteamEditionMatches(result.offers, 1500)
-          : result.offers,
+        offers:
+          result.coverage === "stores"
+            ? await addSteamEditionMatches(result.offers, 1500)
+            : result.offers,
         snapshotAt: result.live ? null : catalogVerifiedAt,
       };
     }),
