@@ -796,9 +796,9 @@
       grid-row: 2;
       align-self: center;
       /* Two lines (price · Steam, then the saving); a third grows the row.
-         Three reserved lines left ~20px of blank above Buy. 38px, not 36:
-         the saving line's box is a pixel taller than a mono line. */
-      min-height: 38px;
+         Three reserved lines left ~20px of blank above Buy. 40px fits the
+         16px price line plus the saving line. */
+      min-height: 40px;
       color: var(--muted-foreground);
       font-family: var(--font-mono);
       font-size: 12px;
@@ -818,9 +818,26 @@
       color: var(--foreground);
     }
 
+    /* The offer price leads the row: larger than the Steam amount it beats,
+       with the store name quiet beside it. */
     .deal-results .deal-price {
       font: inherit;
+      color: var(--foreground);
+      font-size: 16px;
       font-weight: 600;
+      line-height: 20px;
+    }
+
+    .deal-results .deal-ledger .deal-price-store {
+      margin-inline-start: 4px;
+      color: var(--muted-foreground);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 400;
+    }
+
+    .deal-results .deal-row :is(.deal-steam-amount, .deal-saving) {
+      font-size: 12px;
     }
 
     .deal-results .deal-sale-meta {
@@ -885,6 +902,15 @@
 
     .deal-results .deal-buy-short {
       display: inline;
+    }
+
+    /* The billboard's one button has the width for the full label. */
+    .deal-results .deal-featured .deal-buy-full {
+      display: inline;
+    }
+
+    .deal-results .deal-featured .deal-buy-short {
+      display: none;
     }
 
     .deal-card .track-toggle {

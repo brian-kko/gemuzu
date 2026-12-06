@@ -699,7 +699,7 @@ function DealActions({ group }: { group: VisibleDeal }) {
         aria-label={`${saved ? `Check price for ${deal.title}` : winner.cents === 0 ? `Get ${deal.title} free` : `Buy ${deal.title}`} at ${store} (opens store)`}
       >
         <span className="deal-buy-short">
-          {!saved && winner.cents === 0 ? "Free" : action}
+          {!saved && winner.cents === 0 ? "Get free" : action}
         </span>
         <span className="deal-buy-full">
           <span className="deal-buy-verb">{action} at </span>
