@@ -1,6 +1,20 @@
 @layer components {
   .price-chart .price-chart-header {
     min-height: calc(var(--price-chart-period-height) + 1lh);
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  /* The verdict gets its own full-width line under the picker and periods,
+     so it never shares width with the period buttons (which only exist in
+     some states) and the header keeps one height from loading to drawn. */
+  .price-chart .price-chart-header > .price-chart-game {
+    display: contents;
+  }
+
+  .price-chart .price-chart-header .price-chart-game-gap {
+    flex-basis: 100%;
+    order: 1;
   }
 
   .price-chart-low-note {
