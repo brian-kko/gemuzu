@@ -212,6 +212,7 @@ async function mockDealResults(
   followUps: {
     edition?: (title: string) => Promise<SteamEditionLookup>;
     wishlist?: (appId: number) => ReturnType<typeof fixturePrices> | null;
+    coverage?: "steam";
   } = {},
 ) {
   const t = initTRPC.create({ transformer: SuperJSON });
@@ -222,8 +223,15 @@ async function mockDealResults(
         .query(({ input }) => {
           const size = input?.pageSize ?? 60;
           const start = (input?.page ?? 0) * size;
+          const coverage = followUps.coverage ?? (live ? "stores" : "saved");
+          const visible =
+            coverage === "steam" &&
+            (start > 0 ||
+              (input?.storeIds?.length && !input.storeIds.includes("1")))
+              ? []
+              : offers.slice(start, start + size);
           return {
-            offers: offers.slice(start, start + size).map((offer) => ({
+            offers: visible.map((offer) => ({
               ...offer,
               checkedAt: live ? (offer.checkedAt ?? Date.now()) : undefined,
               steamQuote:
@@ -235,6 +243,7 @@ async function mockDealResults(
                   : undefined),
             })),
             live,
+            coverage,
             snapshotAt: live ? null : "2026-10-29",
           };
         }),
@@ -506,10 +515,11 @@ test.beforeEach(async ({ page }) => {
       searchDeals: t.procedure
         .input(SearchDealsInputSchema)
         .query(({ input }) =>
-          // "saved" simulates a store outage answered from the saved catalog.
+          // "saved" simulates both providers failing.
           input?.query === "saved"
             ? {
                 live: false,
+                coverage: "saved" as const,
                 snapshotAt: "2026-10-29",
                 offers: searchFixtureDeals({ ...input, query: "" })
                   .slice(1, 3)
@@ -517,6 +527,7 @@ test.beforeEach(async ({ page }) => {
               }
             : {
                 live: true,
+                coverage: "stores" as const,
                 snapshotAt: null,
                 offers: searchFixtureDeals(input).map((offer) => ({
                   ...offer,
@@ -1099,6 +1110,13 @@ test("deals stack filters, show stores, sort offers, and save a wishlist", async
   await page.goto("/deals");
   // Owned games are hidden by default; the sample library owns Cyberpunk 2077.
   await expect(page.getByTestId("deal-card")).toHaveCount(11);
+  const count = page.locator(".result-count");
+  await expect(count).toContainText("1 you own is hidden · Show");
+  await count.getByRole("button", { name: "Show", exact: true }).click();
+  await expect(page.getByTestId("deal-card")).toHaveCount(12);
+  await expect(page).toHaveURL(/owned=show/);
+  await page.goto("/deals");
+  await expect(page.getByTestId("deal-card")).toHaveCount(11);
   const featured = page.locator(".deal-featured");
   await expect(featured.getByRole("heading")).toHaveText("Featured Game 2");
   await expect(featured.locator(".deal-featured-eyebrow")).toHaveText(
@@ -1224,6 +1242,42 @@ test.describe("phone Deals presets", () => {
     expect(rightEdge - (end.x + end.width)).toBeCloseTo(16, 0);
     await last.tap();
     await expect(last).toHaveAttribute("aria-pressed", "true");
+  });
+});
+
+test.describe("phone Deals title targets", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("opens FEZ from both edges of its title link", async ({ page }) => {
+    const offers = deals.slice(1, 2).map((deal) => ({
+      ...deal,
+      title: "FEZ",
+      storeId: "7",
+      steamQuote: { status: "no-price" as const, checkedAt: Date.now() },
+    }));
+    await mockDealResults(page, offers, {});
+    // Only the tap target is under test; stub the game page it opens.
+    await page.route(/\/game\/1001(\?.*)?$/, (route) =>
+      route.fulfill({ contentType: "text/html", body: "<main>FEZ</main>" }),
+    );
+    for (const edge of ["left", "right"] as const) {
+      await page.goto("/deals");
+      const title = page.getByRole("link", { name: "FEZ", exact: true });
+      await expect(title).toHaveCSS("display", "inline-flex");
+      // Centre it: the phone tab bar is fixed over the bottom of the page.
+      await title.evaluate((element) =>
+        element.scrollIntoView({ block: "center" }),
+      );
+      const target = await title.boundingBox();
+      if (!target) throw new Error("FEZ title target is missing");
+      expect(target.width).toBeGreaterThanOrEqual(44);
+      expect(target.height).toBeGreaterThanOrEqual(44);
+      await page.touchscreen.tap(
+        target.x + (edge === "left" ? 2 : target.width - 2),
+        target.y + target.height / 2,
+      );
+      await expect(page).toHaveURL(/\/game\/1001$/);
+    }
   });
 });
 
@@ -1438,93 +1492,118 @@ for (const width of [768, 840, 1024, 1280, 1440]) {
     const hasTouch = width === 768 || width === 1280;
     test.use({ viewport: { width, height: 900 }, hasTouch });
 
-    test("keeps Buy on one line with room for Find or Track", async ({
-      page,
-    }) => {
-      // The review's default mix puts four of the 12 compared offers above the ledger.
-      const offers = Array.from({ length: 24 }, (_, index) => ({
-        id: `ledger-${index}`,
-        title: `Deluxe Edition fixture ${index}`,
-        steamAppId: index < 18 ? 3000 + index : null,
-        storeId: "21",
-        cheapestPrice: 5,
-        normalPrice: 20,
-        savingsPercent: 75,
-        steamRedeemable: false,
-        url: `https://example.com/ledger-${index}`,
-        thumb: "",
-        steamQuote:
-          index < 12
-            ? steamQuote(20)
-            : index < 18
-              ? { status: "no-price" as const, checkedAt: Date.now() }
-              : undefined,
-      }));
-      await mockDealResults(page, offers, {});
-      await page.goto("/deals");
-      const ledger = page.locator(".deal-ledger-rows");
-      const divider = ledger.getByRole("heading", {
-        name: "No Steam comparison · 12 offers",
+    for (const coverage of ["stores", "saved"] as const) {
+      test(`keeps ${coverage} store names readable with room for Find or Track`, async ({
+        page,
+      }) => {
+        const saved = coverage === "saved";
+        const stores = ["3", "25", "23", "15"];
+        const storeLabels = [
+          "Green Man Gaming",
+          "Epic Games Store",
+          "GameBillet",
+          "Fanatical",
+        ];
+        // The review's default mix puts four of the 12 compared offers above the ledger.
+        const offers = Array.from({ length: 24 }, (_, index) => ({
+          id: `ledger-${index}`,
+          title:
+            index === 13 ? "MAFIA HOTEL" : `Deluxe Edition fixture ${index}`,
+          steamAppId: index < 18 ? 3000 + index : null,
+          storeId: stores[index % stores.length] ?? "3",
+          storeName: storeLabels[index % stores.length],
+          source: saved ? ("catalog" as const) : ("cheapshark" as const),
+          cheapestPrice: index === 13 ? 0 : 5,
+          normalPrice: 20,
+          savingsPercent: 75,
+          steamRedeemable: false,
+          url: `https://example.com/ledger-${index}`,
+          thumb: "",
+          steamQuote:
+            !saved && index < 12
+              ? steamQuote(20)
+              : !saved && index < 18
+                ? { status: "no-price" as const, checkedAt: Date.now() }
+                : undefined,
+        }));
+        await mockDealResults(page, offers, {}, !saved);
+        await page.goto("/deals");
+        const ledger = page.locator(".deal-ledger-rows");
+        const divider = ledger.getByRole("heading", {
+          name: "No Steam comparison · 12 offers",
+        });
+        if (!saved) {
+          await expect(divider).toBeVisible();
+          await expect(
+            ledger.locator(".deal-row:not([data-uncompared])"),
+          ).toHaveCount(8);
+          const free = page.locator("#offer-ledger-13");
+          await expect(free.locator(".deal-price")).toHaveText("Free");
+          await expect(free.locator(".deal-buy-full").first()).toHaveText(
+            "Get at Epic Games Store",
+          );
+        }
+        const rows = ledger.locator(".deal-row[data-uncompared]");
+        await expect(rows).toHaveCount(saved ? 24 : 12);
+        await page.evaluate(async () => {
+          await document.fonts.ready;
+        });
+        const bounds = await rows.evaluateAll((elements) =>
+          elements.map((row) => {
+            const buy = row.querySelector(".deal-buy");
+            const label = buy?.querySelector(".deal-buy-full");
+            const arrow = buy?.lastElementChild;
+            const next = row.querySelector(".deal-find, .track-toggle-button");
+            if (!buy || !label || !arrow || !next)
+              throw new Error("Uncompared row actions are missing");
+            const buyBox = buy.getBoundingClientRect();
+            const nextBox = next.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(label);
+            const labelBox = range.getBoundingClientRect();
+            const arrowBox = arrow.getBoundingClientRect();
+            return {
+              // Distinct line tops: one line may span several inline boxes.
+              lines: new Set(
+                [...range.getClientRects()]
+                  .filter((rect) => rect.width > 0)
+                  .map((rect) => Math.round(rect.top)),
+              ).size,
+              labelFits:
+                label.scrollWidth <= label.clientWidth &&
+                labelBox.right <= label.getBoundingClientRect().right + 1,
+              text: label.textContent.trim(),
+              arrowFits: arrowBox.right <= buyBox.right,
+              gap: nextBox.left - buyBox.right,
+              smallestTarget: Math.min(
+                buyBox.width,
+                buyBox.height,
+                nextBox.width,
+                nextBox.height,
+              ),
+            };
+          }),
+        );
+        for (const row of bounds) {
+          expect(row.lines).toBe(1);
+          expect(row.labelFits).toBe(true);
+          expect(row.arrowFits).toBe(true);
+          expect(row.gap).toBeGreaterThanOrEqual(8);
+          expect(row.text).not.toContain("…");
+          if (hasTouch) expect(row.smallestTarget).toBeGreaterThanOrEqual(44);
+        }
+        for (const store of storeLabels)
+          expect(bounds.some(({ text }) => text.endsWith(store))).toBe(true);
+        if (width === 1440 && !saved) {
+          const ledgerBox = await ledger.boundingBox();
+          const dividerBox = await divider.boundingBox();
+          if (!ledgerBox || !dividerBox)
+            throw new Error("Deals ledger is missing");
+          const tierHeight = ledgerBox.y + ledgerBox.height - dividerBox.y;
+          expect(tierHeight / ledgerBox.height).toBeLessThanOrEqual(0.4);
+        }
       });
-      await expect(divider).toBeVisible();
-      await expect(
-        ledger.locator(".deal-row:not([data-uncompared])"),
-      ).toHaveCount(8);
-      const rows = ledger.locator(".deal-row[data-uncompared]");
-      await expect(rows).toHaveCount(12);
-      await page.evaluate(async () => {
-        await document.fonts.ready;
-      });
-      const bounds = await rows.evaluateAll((elements) =>
-        elements.map((row) => {
-          const buy = row.querySelector(".deal-buy");
-          const label = buy?.querySelector(".deal-buy-full");
-          const arrow = buy?.lastElementChild;
-          const next = row.querySelector(".deal-find, .track-toggle-button");
-          if (!buy || !label || !arrow || !next)
-            throw new Error("Uncompared row actions are missing");
-          const buyBox = buy.getBoundingClientRect();
-          const nextBox = next.getBoundingClientRect();
-          const range = document.createRange();
-          range.selectNodeContents(label);
-          const labelBox = range.getBoundingClientRect();
-          const arrowBox = arrow.getBoundingClientRect();
-          return {
-            // Distinct line tops: one line may span several inline boxes.
-            lines: new Set(
-              [...range.getClientRects()]
-                .filter((rect) => rect.width > 0)
-                .map((rect) => Math.round(rect.top)),
-            ).size,
-            labelFits:
-              labelBox.right <= label.getBoundingClientRect().right + 1,
-            arrowFits: arrowBox.right <= buyBox.right,
-            gap: nextBox.left - buyBox.right,
-            smallestTarget: Math.min(
-              buyBox.width,
-              buyBox.height,
-              nextBox.width,
-              nextBox.height,
-            ),
-          };
-        }),
-      );
-      for (const row of bounds) {
-        expect(row.lines).toBe(1);
-        expect(row.labelFits).toBe(true);
-        expect(row.arrowFits).toBe(true);
-        expect(row.gap).toBeGreaterThanOrEqual(8);
-        if (hasTouch) expect(row.smallestTarget).toBeGreaterThanOrEqual(44);
-      }
-      if (width === 1440) {
-        const ledgerBox = await ledger.boundingBox();
-        const dividerBox = await divider.boundingBox();
-        if (!ledgerBox || !dividerBox)
-          throw new Error("Deals ledger is missing");
-        const tierHeight = ledgerBox.y + ledgerBox.height - dividerBox.y;
-        expect(tierHeight / ledgerBox.height).toBeLessThanOrEqual(0.4);
-      }
-    });
+    }
   });
 }
 
@@ -3037,6 +3116,7 @@ test("wishlist targets persist in guest mode and drive alerts", async ({
     watch.getByText("$5.01 under your target, worth buying"),
   ).toBeVisible();
   await expect(watch.locator(".watch-steam-comparison")).toBeEmpty();
+  await expect(watch.locator(".watch-steam-comparison")).toBeHidden();
   await expect(watch.locator(".watch-source")).toHaveText(
     "Only Steam listed a price",
   );
@@ -3089,7 +3169,7 @@ test("Wishlist draws observed steps, breaks gaps, and ends a drop with a down ar
     "d",
     /^M [\d.]+ [\d.]+ H [\d.]+ V [\d.]+ M [\d.]+ [\d.]+ H [\d.]+ V [\d.]+$/,
   );
-  // A one-day gap is too narrow for an inline label; the band's title names it.
+  // The band names the missing date even when there is room for its label.
   await expect(chart.locator(".price-chart-gap")).toHaveCount(1);
   await expect(chart.locator(".price-chart-gap title")).toHaveText(
     /^No data · \w+ \d+$/,
@@ -3107,9 +3187,7 @@ test("Wishlist draws observed steps, breaks gaps, and ends a drop with a down ar
   ).toBeVisible();
   const step = chart.getByRole("img", { name: /· \$24\.99 at GOG$/ });
   await step.focus();
-  await expect(chart.locator(".price-chart-caption")).toHaveText(
-    /· \$24\.99 at GOG$/,
-  );
+  await expect(chart.getByRole("status")).toHaveText(/· \$24\.99 at GOG$/);
   await expect(chart.locator(".price-chart-observations")).toHaveCount(0);
   for (const days of [90, 365]) {
     const period = chart.getByRole("button", { name: `${days} days` });
@@ -3181,9 +3259,9 @@ test("Wishlist features drawable history before the closest target and honors ga
   await expect(line).toBeVisible();
   await game.selectOption({ label: "Hades" });
   await expect(chart.getByText("$9.99 above your target")).toBeVisible();
-  await expect(
-    chart.getByRole("list", { name: "Recent price observations" }),
-  ).toBeVisible();
+  await expect(chart.locator(".price-chart-sparse-note")).toHaveText(
+    /^1 price observed( · the line starts on the second day| so far)$/,
+  );
   await expect(line).toHaveCount(0);
   await game.selectOption({ label: "Helldivers 2" });
   await expect(line).toBeVisible();
@@ -3265,7 +3343,17 @@ test("Wishlist separates gap, target and today's mark at every chart width", asy
             if (
               !bands.length ||
               !Number.isFinite(bottom) ||
-              bands.some((band) => band.y.baseVal.value < bottom)
+              bands.some((band) => {
+                const label = band.parentElement?.querySelector(
+                  ".price-chart-gap-label",
+                );
+                const box = label?.getBoundingClientRect();
+                return (
+                  band.y.baseVal.value < bottom ||
+                  (box &&
+                    box.top + box.height / 2 < band.getBoundingClientRect().top)
+                );
+              })
             )
               return false;
             const target = plot.querySelector(".price-chart-target text");
@@ -3322,13 +3410,21 @@ test("Wishlist separates gap, target and today's mark at every chart width", asy
       "data-direction",
       "up",
     );
-    if (width === 840 || width === 1024) {
+    if (width === 840) {
       await expect(chart.locator(".price-chart-target text")).toHaveCount(0);
       await expect(chart.locator(".price-chart-target-note")).toHaveText(
         "Your target $25.00",
       );
+    }
+    if (width === 1440) {
       await expect(chart.locator(".price-chart-gap-label")).toHaveText(
         "No data",
+      );
+      await expect(chart.locator(".price-chart-today-label")).toHaveText(
+        "Today $60.00",
+      );
+      await expect(chart.getByRole("status")).toHaveText(
+        /^at Steam · checked /,
       );
     }
   }
@@ -3385,45 +3481,24 @@ for (const target of [19.5, 19.99, 25]) {
   });
 }
 
-test("Wishlist lists two non-adjacent observations without drawing a line", async ({
+test("Wishlist plots non-adjacent observations without connecting them", async ({
   page,
 }) => {
   await seedWishlistWatch(page, 25);
+  await page.setViewportSize({ width: 840, height: 900 });
   wishlistHistoryFixtures.set(page, [
     { ago: 45, price: 34.99, storeId: "1" },
     { ago: 3, price: 32.99, storeId: "1" },
   ]);
   await page.goto("/wishlist");
   const chart = page.getByRole("group", { name: "Wishlist price history" });
-  const quarter = chart.getByRole("button", { name: "90 days" });
-  await expect(quarter).toHaveAttribute("aria-pressed", "true");
-  await expect(quarter).toBeEnabled();
-  await expect(chart.getByRole("button", { name: "365 days" })).toBeDisabled();
-  await chart.getByRole("button", { name: "30 days" }).press("Enter");
-  const observations = chart.getByRole("list", {
-    name: "Recent price observations",
-  });
-  await expect(observations.getByRole("listitem")).toHaveText([
-    /^\w+ \d+ \$32\.99 · Steam$/,
-    /^→ \w+ \d+ \$19\.99 · Steam$/,
-  ]);
-  await expect(chart.getByRole("status")).toHaveText(
-    /^Tracking since \w+ \d+$/,
-  );
+  await expect(chart.locator(".price-chart-step")).toHaveCount(3);
+  await expect(chart.locator(".price-chart-gap")).toHaveCount(2);
+  await expect(chart.locator(".price-chart-gap-note")).toHaveText("No data");
+  await expect(chart.locator(".price-chart-line")).toHaveCount(0);
   await expect(
-    chart.locator(".price-chart-line, .price-chart-arrow"),
+    chart.getByRole("group", { name: "Price history period" }),
   ).toHaveCount(0);
-  const emptyGap = await chart
-    .locator(".price-chart-empty")
-    .evaluate((element) => {
-      const lastLine = element.lastElementChild;
-      if (!lastLine) throw new Error("Missing sparse history status");
-      return (
-        element.getBoundingClientRect().bottom -
-        lastLine.getBoundingClientRect().bottom
-      );
-    });
-  expect(emptyGap).toBeLessThanOrEqual(1);
 });
 
 test("Wishlist can return to a drawable period by keyboard after a sparse selection and reload", async ({
@@ -3442,7 +3517,7 @@ test("Wishlist can return to a drawable period by keyboard after a sparse select
   await expect(quarter).toHaveAttribute("aria-pressed", "true");
   await expect(line).toBeVisible();
   await expect(
-    chart.locator(".price-chart-today .price-chart-mark"),
+    chart.locator(".price-chart-today .price-chart-arrow"),
   ).toBeVisible();
   await expect(chart.locator(".price-chart-arrow")).toHaveAttribute(
     "data-direction",
@@ -3457,7 +3532,11 @@ test("Wishlist can return to a drawable period by keyboard after a sparse select
     await month.press("Enter");
     if (reload) await page.reload();
     await expect(month).toHaveAttribute("aria-pressed", "true");
-    await expect(chart.getByRole("status")).toHaveText(/1 price observed$/);
+    // The long note where it clears today's mark and the target; the short
+    // one in narrow plots.
+    await expect(chart.locator(".price-chart-sparse-note")).toHaveText(
+      /^1 price observed( · the line starts on the second day| so far)$/,
+    );
     await expect(line).toHaveCount(0);
     await expect(quarter).toBeEnabled();
     await quarter.press("Space");
@@ -3530,7 +3609,7 @@ test("Wishlist enables only periods that add observations and persists a distinc
   await expect(month).toBeEnabled();
 });
 
-test("Wishlist counts same-day checks once and disables sparse periods", async ({
+test("Wishlist scales the target against a single same-day observation", async ({
   page,
 }) => {
   await seedWishlistWatch(page, 100, 10);
@@ -3541,30 +3620,151 @@ test("Wishlist counts same-day checks once and disables sparse periods", async (
     chart.getByRole("combobox", { name: "Game to chart" }),
   ).toHaveValue("1145360");
   await expect(chart).toContainText("$9.99 above your target");
-  await expect(chart.getByRole("status")).toHaveText(
-    /^Tracking since .+ · 1 price observed$/,
+  await expect(chart.locator(".price-chart-sparse-note")).toHaveText(
+    /^1 price observed( · the line starts on the second day| so far)$/,
   );
-  await expect(chart.locator(".price-chart-current")).toHaveText(
-    "$19.99 today · Steam",
-  );
-  await expect(chart.locator(".price-chart-current")).toHaveCount(1);
   await expect(
-    chart.locator(".price-chart-line, .price-chart-arrow, .price-chart-target"),
-  ).toHaveCount(0);
-  await expect(
-    chart.getByText("More history needed", { exact: true }),
+    chart.locator(".price-chart-axis").getByText("$19.99"),
   ).toBeVisible();
-  for (const days of [30, 90, 365]) {
-    await expect(
-      chart.getByRole("button", { name: `${days} days` }),
-    ).toHaveAttribute("aria-disabled", "true");
-  }
-  const month = chart.getByRole("button", { name: "30 days" });
-  const quarter = chart.getByRole("button", { name: "90 days" });
-  await quarter.press("Enter");
-  await expect(quarter).toHaveAttribute("aria-pressed", "false");
-  await expect(month).toHaveAttribute("aria-pressed", "true");
+  await expect(chart).toContainText("Your target $10.00");
+  const plot = chart.locator(".price-chart-plot");
+  const target = plot.locator(".price-chart-target path");
+  const arrow = plot.locator("polygon.price-chart-arrow");
+  await expect(arrow).toHaveAttribute("data-direction", "right");
+  await expect(arrow).toHaveAttribute("points", "4.5,0 -4.5,-4.5 -4.5,4.5");
+  await expect(arrow).toHaveCSS("stroke-width", "1.5px");
+  const mark = plot.locator(".price-chart-today");
+  await expect(mark).toHaveAccessibleName(
+    /\$19\.99 at Steam · Latest checked price$/,
+  );
+  await expect(
+    mark.locator(".price-chart-today-ring, .price-chart-mark"),
+  ).toHaveCount(0);
+  await mark.hover();
+  await expect(mark.locator(".price-chart-focus")).toHaveCSS("opacity", "0");
+  await mark.focus();
+  await expect(mark.locator(".price-chart-focus")).toHaveCSS("opacity", "1");
+  await expect
+    .poll(async () => {
+      const bottom = await plot.getAttribute("data-plot-bottom");
+      return (
+        (await target.getAttribute("d"))?.match(/^M \S+ (\S+) H /)?.[1] ===
+          bottom && (await arrow.getAttribute("transform"))?.endsWith(" 18)")
+      );
+    })
+    .toBe(true);
+  await expect(plot.locator(".price-chart-line")).toHaveCount(0);
+  await expect(
+    chart.getByRole("group", { name: "Price history period" }),
+  ).toHaveCount(0);
 });
+
+for (const width of [390, 840, 1024, 1440]) {
+  test(`Wishlist masthead holds its height across chart states at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await seedWishlistWatch(page, 25);
+    wishlistHistoryFixtures.set(page, []);
+    let storesAvailable = false;
+    let releasePrices = () => undefined as void;
+    const pricesHeld = new Promise<void>(
+      (resolve) => (releasePrices = resolve),
+    );
+    const t = initTRPC.create({ transformer: SuperJSON });
+    const router = t.router({
+      backlog: t.router({
+        getGamePrices: t.procedure
+          .input(z.unknown())
+          .query(() => ({ prices: null })),
+        getCollectionFeed: t.procedure
+          .input(z.unknown())
+          .query(() => ({ items: [], unavailable: [] })),
+      }),
+    });
+    await page.route("**/api/trpc/**getGamePrices**", async (route) => {
+      if (storesAvailable) return route.fallback();
+      await pricesHeld;
+      const request = route.request();
+      const response = await fetchRequestHandler({
+        endpoint: "/api/trpc",
+        router,
+        createContext: () => ({}),
+        req: new Request(request.url(), {
+          headers: await request.allHeaders(),
+        }),
+      });
+      await route.fulfill({
+        status: response.status,
+        headers: Object.fromEntries(response.headers),
+        body: await response.text(),
+      });
+    });
+    const chart = page.getByRole("group", { name: "Wishlist price history" });
+    const skeletons = chart.locator('[class*="price-chart-skeleton-"]');
+    const height = () =>
+      page.locator(".page-heading").evaluate(async (element) => {
+        await document.fonts.ready;
+        return element.getBoundingClientRect().height;
+      });
+    const heights: number[] = [];
+    try {
+      await page.goto("/wishlist", { waitUntil: "domcontentloaded" });
+      await expect(chart).toHaveAttribute("aria-busy", "true");
+      await expect(chart.getByRole("status")).toHaveText(
+        "Loading price history…",
+      );
+      await expect(
+        chart.locator(".price-chart-skeleton-periods"),
+      ).toBeVisible();
+      await expect(chart.locator(".price-chart-skeleton-low")).toBeVisible();
+      heights.push(await height());
+    } finally {
+      releasePrices();
+    }
+    await expect(chart).toHaveAttribute("aria-busy", "false");
+    await expect(chart.getByRole("status")).toHaveText(
+      "Price history returns when store prices load.",
+    );
+    await expect(chart.locator(".price-chart-axis")).toBeVisible();
+    await expect(
+      chart.locator(".price-chart-plot .price-chart-target"),
+    ).toHaveCount(0);
+    await expect(chart.locator(".price-chart-target-note")).toHaveText(
+      "Your target $25.00 · Helldivers 2",
+    );
+    await expect(chart.locator(".price-chart-target-note path")).toHaveCSS(
+      "stroke-dasharray",
+      "4px, 3px",
+    );
+    await expect(chart.locator(".price-chart-periods")).toHaveCount(0);
+    await expect(skeletons).toHaveCount(0);
+    heights.push(await height());
+
+    storesAvailable = true;
+    await chart.getByRole("button", { name: "Try again" }).click();
+    await expect(chart.locator(".price-chart-sparse-note")).toHaveText(
+      /^1 price observed( · the line starts on the second day| so far)$/,
+    );
+    await expect(chart).toHaveAttribute("aria-busy", "false");
+    await expect(skeletons).toHaveCount(0);
+    heights.push(await height());
+
+    wishlistHistoryFixtures.set(page, [
+      { ago: 13, price: 30, storeId: "1" },
+      { ago: 12, price: 30, storeId: "1" },
+    ]);
+    await page.reload();
+    await expect(chart.locator(".price-chart-line")).toHaveAttribute(
+      "d",
+      /\bH\s/,
+    );
+    await expect(chart).toHaveAttribute("aria-busy", "false");
+    await expect(skeletons).toHaveCount(0);
+    heights.push(await height());
+    expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(4);
+  });
+}
 
 test("Wishlist reports partial target coverage and retries only failed checks without shifting the summary", async ({
   page,
@@ -3859,7 +4059,9 @@ for (const scenario of [
       });
       // Checks that failed while offline offer "Try again" on reconnect.
       await expect(
-        page.getByRole("button", { name: /^(Check prices now|Try again)$/ }),
+        page
+          .locator(".checked-at")
+          .getByRole("button", { name: /^(Check prices now|Try again)$/ }),
       ).toBeVisible();
     } else if (outage || scenario === "partial") {
       await expect(
@@ -3873,19 +4075,21 @@ for (const scenario of [
         await expect(chart).toContainText(
           "Price history returns when store prices load.",
         );
-        // The outage keeps the loading frame (axis and saved target) so the
-        // page doesn't shift when the failure is known; no periods to pick.
         await expect(chart).toHaveClass(/price-chart-unavailable/);
         await expect(chart.locator(".price-chart-axis")).toHaveCount(1);
-        await expect(chart.getByRole("button")).toHaveCount(0);
-        await expect(page.getByText("More history needed")).toHaveCount(0);
+        await expect(chart.locator(".price-chart-periods")).toHaveCount(0);
+        await expect(
+          chart.getByRole("button", { name: "Try again" }),
+        ).toBeVisible();
       }
       if (outage) {
         await expect(page.locator(".summary-line")).toHaveText(
           "Couldn’t reach the stores just now. Your targets are saved.",
         );
         await expect(
-          page.getByRole("button", { name: "Try again" }),
+          page
+            .locator(".checked-at")
+            .getByRole("button", { name: "Try again" }),
         ).toBeVisible();
       }
       const unchecked = outage
@@ -3921,7 +4125,10 @@ for (const scenario of [
         await expect(chart.getByText(/\btoday ·/)).toHaveCount(0);
         const chartHeight = (await chart.boundingBox())?.height;
         recovered = true;
-        await page.getByRole("button", { name: "Try again" }).click();
+        await page
+          .locator(".checked-at")
+          .getByRole("button", { name: "Try again" })
+          .click();
         await expect(chart.locator(".price-chart-today")).toHaveAccessibleName(
           /\$19\.99 at Steam/,
         );
@@ -4677,27 +4884,86 @@ test("desktop deal cards show tracking actions without a Track toggle", async ({
 test("saved offers during a store outage are labelled and never promise savings", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1024, height: 900 });
   await page.goto("/deals?q=saved");
   await expect(
-    page.getByText(
-      "Live store prices couldn’t be reached, so these are offers saved on 2026-10-29.",
-      { exact: false },
-    ),
+    page
+      .getByRole("note")
+      .filter({ hasText: "Live store prices didn't load." }),
   ).toBeVisible();
+  await expect(page.locator(".source-notice")).toContainText(
+    "These offers were saved Oct 29; check the store for today's price.",
+  );
+  await expect(page.locator(".deal-ledger-header")).toHaveText("Saved offer");
+  await expect(page.getByText("Saved offers · Oct 29")).toBeVisible();
+  await expect(page.getByText("2026-10-29", { exact: false })).toHaveCount(0);
   const card = page.getByTestId("deal-card").first();
-  await expect(card.locator(".saved-price")).toHaveText("Saved price");
+  const tag = card.locator(".deal-row-price .deal-saved-tag");
+  await expect(tag.locator('[aria-hidden="true"]')).toHaveText("Saved Oct 29");
+  await expect(tag).toHaveCSS("text-transform", "uppercase");
+  await expect(tag.locator(".sr-only")).toHaveText("Saved price");
   await expect(page.locator(".deal-featured, .deal-ribbon")).toHaveCount(0);
-  await expect(card.locator(".price-link")).toContainText("Saved price $9.99");
+  await expect(card.locator(".deal-price")).toHaveText("$9.99");
   await expect(
     card.getByRole("link", { name: /^Check price .* at / }),
   ).toBeVisible();
   // Saved offers stay compact and never claim a live Steam comparison.
   await expect(card).toHaveClass("deal-row");
-  await expect(card.locator(".steam-line")).toHaveText("· Saved price");
+  await expect(card.locator(".steam-line")).toHaveCount(0);
   await expect(page.locator(".price-radar")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Load more deals" }),
   ).toHaveCount(0);
+});
+
+test("Deals shows Steam specials during a store outage and keeps the selected stores", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 900 });
+  const offers = deals.slice(1, 2).map((deal) => ({
+    ...deal,
+    title: "Steam special",
+    source: "steam" as const,
+    storeId: "1",
+    url: "https://store.steampowered.com/app/1001/",
+    cheapestPrice: 9.99,
+    normalPrice: 19.99,
+    savingsPercent: 50,
+  }));
+  await mockDealResults(page, offers, {}, true, { coverage: "steam" });
+  await page.goto("/deals?stores=25");
+  const note = page.getByRole("note").filter({
+    hasText: "Other stores are unreachable. Showing Steam's current sales.",
+  });
+  await expect(note).toBeVisible();
+  await expect(
+    page.getByText("Stores: Steam only until other stores respond"),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/stores=25/);
+  await expect(page.locator(".store-picker")).toHaveCount(0);
+  await expect(page.locator(".deals-stat-coverage")).toHaveText(
+    "Steam sales · other stores unreachable",
+  );
+  await expect(page.locator(".deal-ledger-header")).toHaveText("Steam price");
+  await expect(
+    page.locator(
+      ".price-radar, .deals-radar-space, .deal-saved-tag, .deal-steam-result",
+    ),
+  ).toHaveCount(0);
+  const row = page.getByTestId("deal-card");
+  await expect(row.locator(".deal-price")).toHaveText("$9.99");
+  await expect(row.locator(".deal-sale-meta s")).toContainText("$19.99");
+  await expect(row.locator(".discount-label")).toHaveText("−50%");
+  const buy = row.getByRole("link", {
+    name: "Buy Steam special at Steam (opens store)",
+  });
+  await expect(buy.locator(".deal-buy-full")).toHaveText("Buy at Steam");
+  await expect(buy).toHaveAttribute("href", offers[0]?.url ?? "");
+  const retry = page.waitForRequest((request) =>
+    request.url().includes("backlog.searchDeals"),
+  );
+  await note.getByRole("button", { name: "Try again" }).click();
+  await retry;
 });
 
 test("wishlist moves stay coherent while saves are slow or fail", async ({
@@ -5776,7 +6042,7 @@ for (const width of [768, 840, 1024, 1279]) {
     const titles = [
       "Warhammer Age of Sigmar: Realms of Ruin Ultimate Edition",
       "LEGO Star Wars: The Skywalker Saga Galactic Edition",
-      "SYNDUALITY: Echo of Ada Deluxe Edition",
+      "Suicide Squad: Kill the Justice League – Deluxe Edition",
     ] as const;
     const offers = deals.slice(2, 5).map((deal, index) => ({
       ...deal,
@@ -5811,10 +6077,15 @@ for (const width of [768, 840, 1024, 1279]) {
     for (const title of titles.slice(1)) {
       const heading = rows.getByRole("heading", { name: title, exact: true });
       await expect(heading).toHaveAttribute("title", title);
-      await expect(heading.locator(".deal-row-title-text")).toHaveCSS(
-        "white-space",
-        "nowrap",
-      );
+      const titleText = heading.locator(".deal-row-title-text");
+      await expect(titleText).toHaveCSS("-webkit-line-clamp", "2");
+      await expect(titleText).toHaveCSS("text-wrap-style", "pretty");
+      if (width >= 840)
+        expect(
+          await titleText.evaluate(
+            (element) => element.scrollHeight <= element.clientHeight + 1,
+          ),
+        ).toBe(true);
     }
     const warhammer = rows.filter({ hasText: titles[0] });
     const comparedHeading = warhammer.getByRole("heading");
@@ -5850,30 +6121,12 @@ for (const width of [768, 840, 1024, 1279]) {
         (element) => element.getBoundingClientRect().height,
       ),
     ).toBeLessThanOrEqual(76);
-    if (width < 1024) {
-      for (const [full, short] of [
-        ["No Steam match", "No match"],
-        ["Not sold on Steam", "Not sold"],
-      ]) {
-        const status = rows
-          .locator(".deal-steam-status")
-          .filter({ hasText: full });
-        await expect(status.locator(".deal-status-full")).toHaveText(
-          full ?? "",
-        );
-        await expect(status.locator(".deal-status-full")).toHaveCSS(
-          "width",
-          "1px",
-        );
-        await expect(status.locator(".deal-status-short")).toHaveText(
-          short ?? "",
-        );
-        await expect(status.locator(".deal-status-short")).toBeVisible();
-        await expect(status.locator(".deal-status-short")).toHaveCSS(
-          "white-space",
-          "nowrap",
-        );
-      }
+    for (const status of ["No Steam match", "Not sold on Steam"]) {
+      const line = rows
+        .locator(".deal-title-status .deal-steam-status")
+        .getByText(status, { exact: true });
+      await expect(line).toBeVisible();
+      await expect(line).toHaveCSS("font-size", "12px");
     }
   });
 }
@@ -5956,6 +6209,113 @@ test("Deals reports partial wishlist coverage and retries only the failed check"
   expect(checks.filter((id) => id === 1145360)).toHaveLength(hadesChecks);
   expect(checks.filter((id) => id === 553850)).toHaveLength(failedChecks + 1);
   expect((await strip.boundingBox())?.height).toBe(before?.height);
+});
+
+test("Steam-only wishlist checks qualify misses and keep confirmed target hits", async ({
+  page,
+}) => {
+  const helldivers = 553850;
+  const hades = 1145360;
+  const checks = new Map<number, number>();
+  let hadesFullCheck = false;
+  let helldiversPrice = 39.99;
+  priceFixtureOverrides.set(page, (id) => {
+    checks.set(id, (checks.get(id) ?? 0) + 1);
+    const prices = fixturePrices(id);
+    if (id === hades && hadesFullCheck) return prices;
+    // CheapShark failed, but Steam supplied a current, buyable price.
+    const steamPrice = id === helldivers ? helldiversPrice : 39.99;
+    return {
+      ...prices,
+      source: "steam",
+      currentPrice: steamPrice,
+      steamPrice,
+      historicalLow: null,
+      historicalLowSource: null,
+      deals: prices.deals.slice(0, 1).map((deal) => ({
+        ...deal,
+        price: steamPrice,
+        url: `https://store.steampowered.com/app/${id}/`,
+      })),
+    };
+  });
+
+  await page.goto("/");
+  await expect(page.locator(".page-stat")).toHaveText(
+    "Steam prices only right now",
+  );
+  await expect(page.getByText("No price alerts right now")).toHaveCount(0);
+  await expect(page.getByText("Waiting for a drop")).toHaveCount(0);
+  const unknown = '[data-alert-state="UNKNOWN"]';
+  await expect(page.locator(`.watch-row ${unknown}`)).toHaveText([
+    "Above target on Steam",
+    "Above target on Steam",
+  ]);
+  await expect(
+    page.locator(".metric-card").filter({ hasText: "Price alerts" }),
+  ).toContainText("Steam only · other stores didn't respond");
+  await expect(page.locator(".page-description")).toContainText(
+    "When stores respond, Gemuzu checks prices from",
+  );
+
+  await page.getByTestId("nav-wishlist").click();
+  const summary = page.locator(".summary-row");
+  await expect(page.locator(".page-stat")).toHaveText(
+    "Neither target was met at Steam. Other stores couldn’t be checked.",
+  );
+  await expect(summary).toContainText(
+    "Only Steam answered for 2 of 2 games; none is at your target there.",
+  );
+  await expect(page.locator(`.watch-card ${unknown}`)).toHaveText([
+    "Above target on Steam",
+    "Above target on Steam",
+  ]);
+  await expect(page.getByText("No live Steam comparison")).toHaveCount(0);
+  const beforeSummaryRetry = new Map(checks);
+  await summary.getByRole("button", { name: "Try again" }).click();
+  await expect
+    .poll(() => checks.get(helldivers))
+    .toBe((beforeSummaryRetry.get(helldivers) ?? 0) + 1);
+  await expect
+    .poll(() => checks.get(hades))
+    .toBe((beforeSummaryRetry.get(hades) ?? 0) + 1);
+
+  await page.getByTestId("nav-deals").click();
+  const strip = page.locator(".wishlist-strip");
+  await expect(strip).toContainText(
+    "Only Steam could be checked; other stores didn't respond.",
+  );
+  await expect(strip.getByRole("button", { name: "Try again" })).toBeVisible();
+
+  await page.getByTestId("nav-wishlist").click();
+  const beforeCardRetry = checks.get(helldivers);
+  hadesFullCheck = true;
+  await page.getByRole("button", { name: "Try again for Hades" }).click();
+  await expect(summary).toContainText(
+    "No target hits among 1 of 2 games checked.",
+  );
+  await expect(summary).toContainText("Only Steam answered for 1 of 2 games");
+  expect(checks.get(helldivers)).toBe(beforeCardRetry);
+
+  await page.getByTestId("nav-deals").click();
+  await expect(strip).toContainText(
+    "No target hits among 1 of 2 games checked.",
+  );
+  const beforeStripRetry = checks.get(hades);
+  helldiversPrice = 9.99;
+  await strip.getByRole("button", { name: "Try again" }).click();
+  await expect(strip).toContainText("Target met at Steam");
+  await expect(
+    strip.getByRole("link", { name: /\$9\.99 at Steam/ }),
+  ).toBeVisible();
+  expect(checks.get(hades)).toBe(beforeStripRetry);
+
+  await page.getByTestId("nav-home").click();
+  const hit = '[data-alert-state="TARGET_MET"]';
+  await expect(page.locator(`.watch-row ${hit}`)).toHaveText("Target met");
+  await page.getByTestId("nav-wishlist").click();
+  await expect(page.locator(".page-stat")).toHaveText("Target met at Steam");
+  await expect(page.locator(`.watch-card ${hit}`)).toHaveText("Target met");
 });
 
 test("Deals rejects reads stamped far ahead of the device clock", async ({
@@ -6075,13 +6435,16 @@ test("Wishlist with only aged prices gives no verdict and backs off after a fail
   );
   await expect(summary).not.toHaveText("Nothing has hit your targets yet.");
   await expect(summary).toHaveText("No current prices to compare yet.");
+  await expect(page.locator(".page-stat")).toHaveText("");
 
   // A failing re-check is retried a minute later, not every second.
   failing = true;
+  const beforeClick = checks;
   await page.getByRole("button", { name: "Check prices now" }).click();
-  await expect.poll(() => checks).toBeGreaterThan(0);
+  // Both wishlist games re-check; wait for both failures before counting.
+  await expect.poll(() => checks).toBeGreaterThanOrEqual(beforeClick + 2);
   await expect(
-    page.getByRole("button", { name: /Try again|Check prices now/ }),
+    page.getByRole("button", { name: "Try again", exact: true }),
   ).toBeEnabled();
   const afterFailure = checks;
   for (let step = 0; step < 10; step += 1) await page.clock.fastForward(2_000);
@@ -6094,4 +6457,20 @@ test("Wishlist with only aged prices gives no verdict and backs off after a fail
     errors.filter((error) => !error.includes("Upstream unavailable")),
   ).toEqual([]);
   errors.splice(0);
+});
+
+test("Deals gives no wishlist verdict when both prices have aged out", async ({
+  page,
+}) => {
+  const now = Date.now();
+  priceFixtureOverrides.set(page, (id) =>
+    watchPriceReads(id, now - 9 * 60_000, now - 9 * 60_000),
+  );
+  await page.goto("/deals");
+  const strip = page.locator(".wishlist-strip");
+  await expect(strip).toContainText(
+    "No current wishlist prices to compare yet.",
+  );
+  await expect(strip).not.toContainText("No target hits");
+  await expect(strip).not.toContainText("Nothing on your wishlist");
 });

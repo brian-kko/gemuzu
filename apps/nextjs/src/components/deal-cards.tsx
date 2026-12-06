@@ -188,6 +188,17 @@ const storeArt = (deal: Deal) =>
 
 const offerAnchor = (deal: Deal) => `offer-${encodeURIComponent(deal.id)}`;
 
+const dealDate = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+
+export function formatDealDate(at: string | number | null | undefined) {
+  const date = at == null ? null : new Date(at);
+  return date && Number.isFinite(date.getTime()) ? dealDate.format(date) : null;
+}
+
 const settledWithoutComparison = (comparison: DealComparison) =>
   comparison.kind !== "checking" &&
   comparison.kind !== "steam-offer" &&
@@ -205,13 +216,9 @@ function SteamQuoteLine({
   now: number;
 }) {
   if (comparison.kind === "steam-offer") return null;
-  if (isSavedDeal(deal))
+  if (isSavedDeal(deal) && deal.lastCheckedAt !== undefined)
     return (
-      <span className="saved-price">
-        {deal.lastCheckedAt !== undefined
-          ? lastChecked(deal.lastCheckedAt)
-          : "Saved price"}
-      </span>
+      <span className="saved-price">{lastChecked(deal.lastCheckedAt)}</span>
     );
   if (!("steamCents" in comparison)) {
     if (comparison.kind === "checking") return <span>Checking Steam…</span>;
@@ -222,9 +229,6 @@ function SteamQuoteLine({
             {comparison.kind === "no-price"
               ? "Not sold on Steam"
               : "No Steam match"}
-          </span>
-          <span className="deal-status-short" aria-hidden="true">
-            {comparison.kind === "no-price" ? "Not sold" : "No match"}
           </span>
         </span>
       );
@@ -306,6 +310,8 @@ function SteamResult({
 
 export function DealCards({
   groups,
+  coverage,
+  savedDate,
   rowMoves,
   groupUncompared,
   steamOnlyAction,
@@ -313,6 +319,8 @@ export function DealCards({
   now,
 }: {
   groups: VisibleDeal[];
+  coverage: "stores" | "steam" | "saved";
+  savedDate: string | null;
   rowMoves: number;
   groupUncompared: boolean;
   steamOnlyAction?: { count: number; onClick: () => void };
@@ -369,6 +377,8 @@ export function DealCards({
       key={group.key}
       group={group}
       now={now}
+      steamSales={coverage === "steam"}
+      savedDate={savedDate}
       biggest={group.key === biggest}
     />
   );
@@ -377,10 +387,18 @@ export function DealCards({
       {featured && render(featured)}
       {cards.length > 0 && <div className="deal-grid">{cards.map(render)}</div>}
       {(rows.length > 0 || steam.length > 0) && (
-        <div className="deal-ledger-header" aria-hidden="true">
-          <span>Offer</span>
-          <span>Steam</span>
-          <span>You save</span>
+        <div className="deal-ledger-header">
+          {coverage === "saved" ? (
+            <span>Saved offer</span>
+          ) : coverage === "steam" ? (
+            <span className="deal-steam-sale-header">Steam price</span>
+          ) : (
+            <>
+              <span>Offer</span>
+              <span>Steam</span>
+              <span>You save</span>
+            </>
+          )}
         </div>
       )}
       {rows.length > 0 && (
@@ -405,7 +423,10 @@ export function DealCards({
           )}
         </div>
       )}
-      {steam.length > 0 && (
+      {steam.length > 0 && coverage === "steam" && (
+        <div className="deal-edition-list">{steam.map(render)}</div>
+      )}
+      {steam.length > 0 && coverage === "stores" && (
         <section aria-labelledby="deals-steam-sales">
           <h3 className="deal-divider" id="deals-steam-sales">
             {steam.some(({ comparison }) => comparison.kind === "steam-offer")
@@ -437,15 +458,23 @@ function DealOffer({
   group,
   now,
   biggest,
+  steamSales,
+  savedDate,
 }: {
   group: VisibleDeal;
   now: number;
   biggest: boolean;
+  steamSales: boolean;
+  savedDate: string | null;
 }) {
   const { deal, comparison, slot, otherStores, retrySteam } = group;
   const featured = slot === "featured";
   const card = featured || slot === "card";
   const saved = isSavedDeal(deal);
+  // A live offer kept after a failed re-check is aged, not a saved catalog
+  // offer: it keeps "Last checked …" rather than a "Saved" date tag.
+  const aged = saved && deal.source !== "catalog";
+  const savedOn = savedDate;
   const [noArt, setNoArt] = useState(false);
   const [inset, setInset] = useState(!deal.steamAppId);
   const store = storeName(deal.storeId, deal.storeName, offerUrl(deal));
@@ -457,15 +486,30 @@ function DealOffer({
     (!("steamCents" in comparison) ||
       Math.abs(normalCents - comparison.steamCents) > 1);
   const result = hasSteamComparison(comparison);
-  const compact = !card && settledWithoutComparison(comparison);
+  const compact = !card && (steamSales || settledWithoutComparison(comparison));
   const steamMiss =
     compact &&
     !saved &&
     (comparison.kind === "none" || comparison.kind === "no-price");
-  const title = compact ? (
-    <span className="deal-row-title-text">{deal.title}</span>
-  ) : (
-    deal.title
+  const title = <span className="deal-row-title-text">{deal.title}</span>;
+  const showSteamQuote =
+    (!saved || aged) && !steamSales && comparison.kind !== "steam-offer";
+  const steamQuote = showSteamQuote && (
+    <span
+      className="deal-steam-quote"
+      data-stale={comparison.kind === "stale" || undefined}
+    >
+      <span className="deal-phone-separator" aria-hidden="true">
+        {" "}
+        ·{" "}
+      </span>
+      <SteamQuoteLine
+        deal={deal}
+        comparison={comparison}
+        retrySteam={retrySteam}
+        now={now}
+      />
+    </span>
   );
 
   return (
@@ -481,6 +525,7 @@ function DealOffer({
       data-deal-key={group.key}
       data-uncompared={compact || undefined}
       data-steam-miss={steamMiss || undefined}
+      data-steam-sale={(steamSales && !card) || undefined}
       tabIndex={-1}
     >
       <div className={cn("deal-art", !card && "deal-row-art")}>
@@ -489,11 +534,11 @@ function DealOffer({
           appId={deal.steamAppId}
           title={deal.title}
           src={
-            deal.steamAppId
-              ? featured
+            steamSales || !deal.steamAppId
+              ? storeArt(deal)
+              : featured
                 ? libraryHero(deal.steamAppId)
                 : undefined
-              : storeArt(deal)
           }
           priority={featured}
           onMissing={featured ? () => setNoArt(true) : undefined}
@@ -540,6 +585,14 @@ function DealOffer({
         </div>
         <div className="deal-ledger">
           <div className="deal-row-price">
+            {saved && !aged && (
+              <span className="deal-saved-tag">
+                <span className="sr-only">Saved price </span>
+                <span aria-hidden="true">
+                  {savedOn ? `Saved ${savedOn}` : "Saved"}
+                </span>
+              </span>
+            )}
             {comparison.kind === "steam-cheaper" ? (
               // Buy goes to the cheaper Steam package, so this is the only
               // way to the retailer's own offer.
@@ -562,15 +615,19 @@ function DealOffer({
               // Buy already links this offer; a second, text-sized link would
               // be a tiny duplicate touch target.
               <span className="price-link">
-                {saved && <span className="sr-only">Saved price </span>}
                 <strong className="deal-price">
                   {price(deal.cheapestPrice)}
                 </strong>
                 <span className="deal-price-store"> {store}</span>
               </span>
             )}
-            {card && !featured && (
-              <p className="deal-price-meta">
+            {((card && !featured) || (steamSales && !saved)) && (
+              <p
+                className={cn(
+                  "deal-price-meta",
+                  steamSales && "deal-sale-meta",
+                )}
+              >
                 {showWas && (
                   <s>
                     <span className="sr-only">was </span>
@@ -585,25 +642,13 @@ function DealOffer({
               </p>
             )}
           </div>
-          <div className="steam-line">
-            <span
-              className="deal-steam-quote"
-              data-stale={comparison.kind === "stale" || undefined}
-            >
-              {comparison.kind !== "steam-offer" && (
-                <span className="deal-phone-separator" aria-hidden="true">
-                  {" "}
-                  ·{" "}
-                </span>
-              )}
-              <SteamQuoteLine
-                deal={deal}
-                comparison={comparison}
-                retrySteam={retrySteam}
-                now={now}
-              />
-            </span>
-            {!compact && (
+          {compact ? (
+            showSteamQuote && (
+              <div className="steam-line deal-title-status">{steamQuote}</div>
+            )
+          ) : (
+            <div className="steam-line">
+              {steamQuote || <span className="deal-steam-quote" />}
               <span className="deal-steam-result">
                 {result && (
                   <span className="deal-comparison-dot" aria-hidden="true">
@@ -613,8 +658,8 @@ function DealOffer({
                 )}
                 <SteamResult comparison={comparison} featured={featured} />
               </span>
-            )}
-          </div>
+            </div>
+          )}
         </div>
         <DealActions group={group} />
       </div>
@@ -638,11 +683,7 @@ function DealActions({ group }: { group: VisibleDeal }) {
     deal.steamMatch?.matchedBy === "edition-package"
       ? deal.steamMatch.baseTitle
       : undefined;
-  const action = saved
-    ? "Check price"
-    : winner.cents === 0
-      ? "Get it free"
-      : "Buy";
+  const action = saved ? "Check price" : winner.cents === 0 ? "Get" : "Buy";
   return (
     <div className="deal-actions">
       <a
@@ -656,7 +697,8 @@ function DealActions({ group }: { group: VisibleDeal }) {
           {!saved && winner.cents === 0 ? "Free" : action}
         </span>
         <span className="deal-buy-full">
-          {action} at {store}
+          <span className="deal-buy-verb">{action} at </span>
+          {store}
         </span>
         <span aria-hidden="true">↗</span>
       </a>

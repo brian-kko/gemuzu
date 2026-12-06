@@ -5,7 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 
 import { cn } from "@acme/ui";
-import { storeNames } from "@acme/validators";
+import { storeNames, toCents } from "@acme/validators";
 
 import type { BacklogItem } from "~/components/backlog-provider";
 import { AddGameButton } from "~/components/add-game";
@@ -39,15 +39,16 @@ import {
   ownPosts,
   useCollectionFeed,
 } from "./_components/backlog-feed";
-import { BacklogSummary } from "./_components/backlog-summary";
 
 const subscribeHydration = () => () => undefined;
 const clientHydrated = () => true;
 const serverHydrated = () => false;
 
-function PriceWatch() {
-  const { items } = useBacklog();
-  const { rows, pending } = useWishlistPrices(items);
+function PriceWatch({
+  rows,
+  now,
+  pending,
+}: Pick<ReturnType<typeof useWishlistPrices>, "rows" | "now" | "pending">) {
   // Rows are ranked by price, so the list stays hidden (space kept) until the
   // first check settles instead of reordering in view; 3 s caps a hung check.
   const [settleExpired, setSettleExpired] = useState(false);
@@ -80,9 +81,10 @@ function PriceWatch() {
       className={cn("watch-list", settling && "invisible")}
       aria-busy={settling || undefined}
     >
-      {sorted.map(({ item, prices, state, alert, free, checkedAt }) => {
+      {sorted.map((row) => {
+        const { item, prices, state, alert, free, hasTarget, checkedAt } = row;
         const offer = bestOffer(prices);
-        const delta = steamDelta(prices, state);
+        const delta = steamDelta(prices, state, now);
         const gap = targetGap(item, prices, state, alert);
         const status = free
           ? "Free right now"
@@ -91,9 +93,13 @@ function PriceWatch() {
             : alert === "ALL_TIME_LOW"
               ? (gap ?? undefined)
               : undefined;
-        const meta = [status ? null : gap, delta].filter(
-          (part) => part != null,
-        );
+        const meta = [
+          status ||
+          (state === "steam-only" && hasTarget && alert !== "TARGET_MET")
+            ? null
+            : gap,
+          delta,
+        ].filter((part) => part != null);
         return (
           <li key={item.steamAppId} className="watch-row">
             <GameArt appId={item.steamAppId} title={item.title} />
@@ -104,7 +110,7 @@ function PriceWatch() {
                 </Link>
               </h3>
               <LegacyWatchNotice item={item} prices={prices} />
-              <AlertBadge state={state} alert={alert}>
+              <AlertBadge state={state} alert={alert} hasTarget={hasTarget}>
                 {status}
               </AlertBadge>
               {meta.length > 0 && (
@@ -391,14 +397,49 @@ function CollectionCounts({ items }: { items: BacklogItem[] }) {
 }
 
 /** Keep empty purchase totals distinct from recorded zero-dollar purchases. */
-function HomeSummary() {
-  const { items, isLoading } = useBacklog();
-  const hasOwned = items.some((item) => item.isOwned);
-  const prices = useWishlistPrices(hasOwned || isLoading ? [] : items);
-  if (hasOwned) return <BacklogSummary />;
+function homeSpend(items: BacklogItem[]) {
+  const paid = items.filter((item) => item.amountPaid != null);
+  const cents = paid.reduce(
+    (sum, item) => sum + toCents(item.amountPaid ?? 0),
+    0,
+  );
+  return {
+    value: paid.length ? price(cents / 100) : "—",
+    coverage: !paid.length
+      ? "No purchase price recorded"
+      : paid.length < items.length
+        ? `${paid.length} of ${items.length} prices recorded`
+        : null,
+  };
+}
+
+function HomeSummary({
+  items,
+  prices,
+}: {
+  items: BacklogItem[];
+  prices: ReturnType<typeof useWishlistPrices>;
+}) {
+  const owned = items.filter((item) => item.isOwned);
+  const unplayed = owned.filter(
+    (item) => (item.completionStatus ?? "backlog") === "backlog",
+  );
+  const total = homeSpend(owned);
+  const unplayedSpend = homeSpend(unplayed);
+  const steamOnly = prices.partial.length > 0 && !prices.checked.length;
+  const alertNote = prices.partial.length
+    ? steamOnly
+      ? "Steam only · other stores didn't respond"
+      : `${plural(prices.partial.length, "game")} checked on Steam only`
+    : prices.unchecked.length
+      ? `${plural(prices.unchecked.length, "game")} couldn’t be checked`
+      : owned.length
+        ? "free, at target or lowest ever"
+        : null;
   // Prompt for a target only when one can be set: a priced wishlist game
   // without one, or no wishlist yet. Riot games can't take a target.
   const suggestTarget =
+    !owned.length &&
     !prices.pending &&
     !prices.alerts.length &&
     (prices.rows.length
@@ -418,30 +459,50 @@ function HomeSummary() {
           ) : (
             <dd>
               <Link href="/wishlist">
-                {isLoading || prices.pending ? "…" : prices.alerts.length}
+                {prices.pending ? "…" : prices.alerts.length}
               </Link>
             </dd>
           )}
-          {!!prices.unchecked.length && (
-            <dd className="metric-note essential">
-              {plural(prices.unchecked.length, "game")} couldn’t be checked
+          {alertNote && (
+            <dd
+              className={cn(
+                "metric-note",
+                (prices.partial.length > 0 || prices.unchecked.length > 0) &&
+                  "essential",
+              )}
+            >
+              {alertNote}
             </dd>
           )}
         </div>
         {(
           [
-            ["Total spent", "/library"],
-            ["Paid, never played", "/library?status=backlog"],
+            ["Total spent", "/library", total, null],
+            [
+              "Paid, never played",
+              "/library?status=backlog",
+              unplayedSpend,
+              `across ${plural(unplayed.length, "unplayed game")}`,
+            ],
           ] as const
-        ).map(([label, href]) => (
+        ).map(([label, href, spend, fullCoverageNote]) => (
           <div key={label} className="metric-card">
             <dt>{label}</dt>
             <dd>
-              <Link href={href}>{isLoading ? "…" : "—"}</Link>
+              <Link href={href}>{spend.value}</Link>
             </dd>
-            <dd className="metric-note essential">
-              {isLoading ? "\u00a0" : "Add what you paid"}
-            </dd>
+            {(!owned.length || (spend.coverage ?? fullCoverageNote)) && (
+              <dd
+                className={cn(
+                  "metric-note",
+                  (!owned.length || spend.coverage) && "essential",
+                )}
+              >
+                {!owned.length
+                  ? "Add what you paid"
+                  : (spend.coverage ?? fullCoverageNote)}
+              </dd>
+            )}
           </div>
         ))}
       </dl>
@@ -469,19 +530,26 @@ export default function HomePage() {
         steamAppId,
         title,
       }));
-  const { alerts, rows, pending, unchecked } = useWishlistPrices(
-    ready ? items : [],
-  );
+  const prices = useWishlistPrices(ready ? items : []);
+  const { alerts, pending, checked, partial, refreshing, retryIncomplete } =
+    prices;
+  const steamOnly = partial.length > 0 && checked.length === 0;
   return (
     <main className="page-shell home-page">
       <div className="dash-hero">
         <PageHeading
           title="Home"
           stat={
-            ready && !pending && rows.length > unchecked.length
+            ready && !pending
               ? alerts.length
                 ? plural(alerts.length, "price alert")
-                : "No price alerts right now"
+                : steamOnly
+                  ? "Steam prices only right now"
+                  : partial.length
+                    ? "Some prices checked on Steam only"
+                    : checked.length
+                      ? "No price alerts right now"
+                      : null
               : null
           }
           actions={
@@ -493,8 +561,8 @@ export default function HomePage() {
           deck={dashboardDeck}
         >
           What’s worth buying, what changed in your games, and what to play
-          next, with prices from {Object.keys(storeNames).length} stores, not
-          just Steam.
+          next. When stores respond, Gemuzu checks prices from{" "}
+          {Object.keys(storeNames).length} stores, not just Steam.
         </PageHeading>
       </div>
       {ready && (
@@ -508,10 +576,23 @@ export default function HomePage() {
                   Wishlist
                 </Link>
               </div>
-              <PriceWatch />
-              <Link className="text-link" href="/deals">
-                Browse deals across stores
-              </Link>
+              <PriceWatch {...prices} />
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                <Link className="text-link" href="/deals">
+                  Browse deals across stores
+                </Link>
+                {partial.length > 0 && (
+                  <button
+                    type="button"
+                    className="text-link"
+                    disabled={refreshing}
+                    aria-label="Try again for wishlist prices"
+                    onClick={() => void retryIncomplete()}
+                  >
+                    Try again
+                  </button>
+                )}
+              </div>
             </section>
             <section className="space-y-4" data-reveal>
               <div className="section-heading">
@@ -532,7 +613,7 @@ export default function HomePage() {
             </div>
             <WhatChanged />
           </section>
-          <HomeSummary />
+          <HomeSummary items={items} prices={prices} />
         </>
       )}
     </main>

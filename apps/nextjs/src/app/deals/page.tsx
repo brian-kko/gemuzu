@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { SteamQuote } from "@acme/validators";
 import { cn } from "@acme/ui";
 import {
+  CLOCK_SKEW_TOLERANCE_MS,
   normalizeEditionTitle,
   SearchDealsInputSchema,
   storeNames,
@@ -18,6 +19,7 @@ import { useBacklog } from "~/components/backlog-provider";
 import {
   biggestSaving,
   DealCards,
+  formatDealDate,
   groupDeals,
   placeDeals,
   rankDeals,
@@ -110,12 +112,31 @@ function writeFilters(value: Filters) {
 /** Wishlist games with a fresh price, best buys first. */
 function WishlistOnSale() {
   const { items } = useBacklog();
-  const trpc = useTRPC();
-  const queryClient = useQueryClient();
-  const { rows, alerts, pending, offline, unchecked, checked, refreshing } =
-    useWishlistPrices(items);
+  const {
+    rows,
+    now,
+    alerts,
+    pending,
+    offline,
+    unchecked,
+    checked,
+    partial,
+    refreshing,
+    retryIncomplete,
+  } = useWishlistPrices(items);
   // Only games worth buying now; the full list lives on the wishlist.
   const live = alerts.slice(0, 3);
+  const checking = "Checking your wishlist prices…";
+  const noHits = checked.length
+    ? checked.length < rows.length
+      ? `No target hits among ${checked.length} of ${rows.length} games checked.`
+      : "Nothing on your wishlist is at a price worth buying yet. Games show here when they hit your target or their lowest price."
+    : refreshing
+      ? checking
+      : "No current wishlist prices to compare yet.";
+  const steamScope = checked.length
+    ? ` for ${plural(partial.length, "game")}`
+    : "";
   if (!rows.length)
     return (
       <aside className="wishlist-strip empty">
@@ -140,52 +161,46 @@ function WishlistOnSale() {
       {!live.length ? (
         <p className="strip-meta" role="status">
           {pending
-            ? "Checking your wishlist prices…"
+            ? checking
             : offline
               ? "Wishlist prices refresh when you’re back online."
               : unchecked.length === rows.length
                 ? "Wishlist prices couldn’t be checked right now."
-                : // Only current, live-checked prices support a verdict.
-                  !checked.length
-                  ? refreshing
-                    ? "Checking your wishlist prices…"
-                    : "No current wishlist prices to compare yet."
-                  : checked.length < rows.length
-                    ? `No target hits among ${checked.length} of ${rows.length} games checked.`
-                    : "Nothing on your wishlist is at a price worth buying yet. Games show here when they hit your target or their lowest price."}
-          {!pending && !offline && unchecked.length > 0 && (
-            <>
-              {" "}
-              <button
-                type="button"
-                className="text-link wishlist-check-retry"
-                aria-label="Retry failed wishlist checks"
-                onClick={() => {
-                  void Promise.allSettled(
-                    unchecked.map(({ item }) =>
-                      queryClient.refetchQueries({
-                        queryKey: trpc.backlog.getGamePrices.queryKey({
-                          steamAppId: item.steamAppId,
-                        }),
-                        exact: true,
-                      }),
-                    ),
-                  );
-                }}
-              >
-                Retry
-              </button>
-            </>
-          )}
+                : partial.length
+                  ? `${checked.length ? `${noHits} ` : ""}Only Steam could be checked${steamScope}; other stores didn't respond.`
+                  : noHits}
+          {!pending &&
+            !offline &&
+            (unchecked.length > 0 || partial.length > 0) && (
+              <>
+                {partial.length ? <span aria-hidden="true">·</span> : " "}
+                <button
+                  type="button"
+                  className="text-link wishlist-check-retry"
+                  aria-label={
+                    partial.length ? undefined : "Retry failed wishlist checks"
+                  }
+                  disabled={refreshing}
+                  onClick={() => void retryIncomplete()}
+                >
+                  {partial.length ? "Try again" : "Retry"}
+                </button>
+              </>
+            )}
         </p>
       ) : (
         <ul>
           {live.map(({ item, prices, state, alert }) => {
             const offer = bestOffer(prices);
-            const delta = steamDelta(prices, state);
-            const reason = targetGap(item, prices, state, alert)
-              ?.replace("under your target, worth buying", "under target")
-              .replace("At your target, worth buying", "At target");
+            const delta = steamDelta(prices, state, now);
+            const reason =
+              state === "steam-only" &&
+              alert === "TARGET_MET" &&
+              offer?.price !== 0
+                ? "Target met at Steam"
+                : targetGap(item, prices, state, alert)
+                    ?.replace("under your target, worth buying", "under target")
+                    .replace("At your target, worth buying", "At target");
 
             return (
               <li key={item.steamAppId}>
@@ -317,28 +332,64 @@ export default function DealsPage() {
   const bestDeals = filters.sort === "deals";
   const widePool = bestDeals && !filters.query && !filters.storeIds.length;
   const requestSize = widePool ? 60 : filters.pageSize;
+  const dealInput = (page: number, storeIds = filters.storeIds) =>
+    SearchDealsInputSchema.parse({
+      query: filters.query,
+      storeIds,
+      maxPrice: filters.maxPrice,
+      steamOnly: filters.steamOnly,
+      sort: filters.sort,
+      page,
+      pageSize: requestSize,
+    });
   const pages = useQueries({
     queries: Array.from({ length: batches }, (_, page) =>
-      trpc.backlog.searchDeals.queryOptions(
-        SearchDealsInputSchema.parse({
-          query: filters.query,
-          storeIds: filters.storeIds,
-          maxPrice: filters.maxPrice,
-          steamOnly: filters.steamOnly,
-          sort: filters.sort,
-          page,
-          pageSize: requestSize,
-        }),
-        { enabled: ready, ...priceRefetchOptions },
-      ),
+      trpc.backlog.searchDeals.queryOptions(dealInput(page), {
+        enabled: ready,
+        ...priceRefetchOptions,
+      }),
     ),
   });
   const first = pages[0];
   const last = pages[pages.length - 1];
-  const fetching = pages.some((page) => page.isFetching);
-  const loaded = pages.flatMap((page) =>
+  const coverage =
+    first?.data?.coverage ?? (first?.data?.live === false ? "saved" : "stores");
+  const cached = coverage === "saved";
+  const steamFallback = coverage === "steam";
+  const skipStoreFilter =
+    steamFallback &&
+    filters.storeIds.length > 0 &&
+    !filters.storeIds.includes("1");
+  // Keep the selected stores in the URL while showing the available provider.
+  const unfilteredSteam = useQuery(
+    trpc.backlog.searchDeals.queryOptions(dealInput(0, []), {
+      enabled: ready && skipStoreFilter,
+      ...priceRefetchOptions,
+    }),
+  );
+  const resultPages =
+    coverage === "stores"
+      ? pages.filter(
+          (page, index) =>
+            index === 0 || (page.data?.live && page.data.coverage !== "steam"),
+        )
+      : skipStoreFilter && unfilteredSteam.data?.coverage === "steam"
+        ? [unfilteredSteam]
+        : first
+          ? [first]
+          : [];
+  const fetching =
+    (coverage === "stores" ? pages : resultPages).some(
+      (page) => page.isFetching,
+    ) ||
+    (skipStoreFilter && unfilteredSteam.isFetching);
+  const loaded = resultPages.flatMap((page) =>
     (page.data?.offers ?? []).map((offer) =>
-      hasFreshPrices(page, connection)
+      hasFreshPrices(page, connection) &&
+      (!steamFallback ||
+        (offer.checkedAt != null &&
+          now - offer.checkedAt < steamQuoteMaxAge &&
+          offer.checkedAt - now <= CLOCK_SKEW_TOLERANCE_MS))
         ? offer
         : {
             ...offer,
@@ -351,36 +402,51 @@ export default function DealsPage() {
   );
   const offline = !connection.online || first?.fetchStatus === "paused";
   const deals = {
-    data: first?.data ? loaded : undefined,
-    live: first?.data?.live ?? true,
-    snapshotAt: first?.data?.snapshotAt ?? null,
-    isPending: (first?.isPending ?? true) && !offline,
-    isError: first?.isError ?? false,
-    refetch: () => void first?.refetch(),
+    isPending:
+      !offline &&
+      ((first?.isPending ?? true) ||
+        (skipStoreFilter && unfilteredSteam.isPending)),
+    isError:
+      (first?.isError ?? false) || (skipStoreFilter && unfilteredSteam.isError),
+    refetch: () => {
+      void first?.refetch();
+      if (skipStoreFilter) void unfilteredSteam.refetch();
+    },
   };
   // A later batch fails visibly (error or unreachable stores), with a retry.
-  const failedBatch = pages.findIndex(
-    (page, index) => index > 0 && (page.isError || page.data?.live === false),
-  );
+  const failedBatch =
+    coverage === "stores"
+      ? pages.findIndex(
+          (page, index) =>
+            index > 0 &&
+            (page.isError ||
+              page.data?.live === false ||
+              page.data?.coverage === "steam"),
+        )
+      : -1;
   const morePages =
     failedBatch < 0 &&
-    deals.live &&
+    coverage === "stores" &&
     !fetching &&
     (last?.data?.offers.length ?? 0) >= requestSize &&
     batches < 10;
   const owned = hiddenOwned ?? new Set<number>();
-  const filtered = loaded
+  const matchingOffers = loaded.filter(
+    (deal) =>
+      (steamFallback ||
+        !filters.storeIds.length ||
+        filters.storeIds.includes(deal.storeId ?? "")) &&
+      (filters.maxPrice === undefined ||
+        deal.cheapestPrice <= filters.maxPrice) &&
+      (!filters.steamOnly ||
+        deal.steamRedeemable === true ||
+        deal.storeId === "1") &&
+      deal.savingsPercent >= filters.minDiscount,
+  );
+  const filtered = matchingOffers
     .filter(
       (deal) =>
-        (!filters.storeIds.length ||
-          filters.storeIds.includes(deal.storeId ?? "")) &&
-        (filters.maxPrice === undefined ||
-          deal.cheapestPrice <= filters.maxPrice) &&
-        (!filters.steamOnly ||
-          deal.steamRedeemable === true ||
-          deal.storeId === "1") &&
-        deal.savingsPercent >= filters.minDiscount &&
-        (!filters.hideOwned || !deal.steamAppId || !owned.has(deal.steamAppId)),
+        !filters.hideOwned || !deal.steamAppId || !owned.has(deal.steamAppId),
     )
     .sort((a, b) =>
       filters.sort === "price"
@@ -392,7 +458,7 @@ export default function DealsPage() {
             : 0,
     );
   const active =
-    filters.storeIds.length > 0 ||
+    (!steamFallback && filters.storeIds.length > 0) ||
     filters.maxPrice !== undefined ||
     filters.steamOnly ||
     filters.minDiscount > 0;
@@ -578,6 +644,8 @@ export default function DealsPage() {
   // next 30 s tick.
   const nextExpiry = Math.min(
     ...comparedDeals.flatMap(({ comparison, deal, quote }) => {
+      if (steamFallback && !isSavedDeal(deal) && deal.checkedAt != null)
+        return [deal.checkedAt + steamQuoteMaxAge];
       if (!hasSteamComparison(comparison) || !quote) return [];
       const at =
         Math.min(deal.checkedAt ?? quote.checkedAt, quote.checkedAt) +
@@ -621,11 +689,15 @@ export default function DealsPage() {
   }, [filters]);
   const [reveal, setReveal] = useState<{
     filters: Filters;
+    coverage: typeof coverage;
     placements: DealPlacement[];
     latePending: boolean;
     rowMoves: number;
   }>();
-  const current = reveal?.filters === filters ? reveal : undefined;
+  const current =
+    reveal?.filters === filters && reveal.coverage === coverage
+      ? reveal
+      : undefined;
   const held = current?.placements ?? [];
   const heldKeys = new Set<string>();
   // A late identity can rename or merge groups; keep the first visible slot.
@@ -712,6 +784,7 @@ export default function DealsPage() {
   if (resultsReady && !awaitingSteam && (placements !== held || lateSettled))
     setReveal({
       filters,
+      coverage,
       placements,
       latePending: current ? current.latePending && !lateSettled : comparing,
       rowMoves,
@@ -742,13 +815,21 @@ export default function DealsPage() {
   const steamSales = groups.filter(
     ({ comparison }) => comparison.kind === "steam-offer",
   ).length;
-  const hidden = loaded.length - filtered.length;
+  const hidden = loaded.length - matchingOffers.length;
+  const hiddenOwnedCount = filters.hideOwned
+    ? new Set(
+        matchingOffers
+          .map((deal) => deal.steamAppId)
+          .filter((id) => id != null && owned.has(id)),
+      ).size
+    : 0;
   const moreActive =
     (filters.maxPrice !== undefined && filters.maxPrice !== 14.99) ||
     (filters.minDiscount > 0 && filters.minDiscount !== 50) ||
     !filters.hideOwned;
   const reset = () => change({ ...defaults, query: filters.query });
-  const cached = Boolean(deals.data) && !deals.live;
+  const savedDate = formatDealDate(first?.data?.snapshotAt);
+  const steamPricesSaved = steamFallback && loaded.some(isSavedDeal);
   const ties = groups.filter(
     ({ comparison }) => comparison.kind === "same",
   ).length;
@@ -756,13 +837,13 @@ export default function DealsPage() {
   const comparisonCoverage = `${compared} of ${groups.length} compared`;
   const showRadar =
     !offline &&
-    !cached &&
+    coverage === "stores" &&
     !deals.isError &&
     !awaitingSteam &&
     beatSteam + ties > 0;
   const reserveRadar =
     !offline &&
-    !cached &&
+    coverage === "stores" &&
     !deals.isError &&
     (deals.isPending || awaitingSteam || comparing);
   const upstreamTimes = groups.flatMap(({ deal, quote }) =>
@@ -778,11 +859,16 @@ export default function DealsPage() {
       <PageHeading
         title="Deals"
         stat={
-          groups.length &&
-          !offline &&
-          !cached &&
-          !deals.isError &&
-          !awaitingSteam ? (
+          steamFallback && !offline ? (
+            <span className="deals-stat-coverage">
+              {steamPricesSaved ? "Saved Steam prices" : "Steam sales"} · other
+              stores unreachable
+            </span>
+          ) : groups.length &&
+            !offline &&
+            !cached &&
+            !deals.isError &&
+            !awaitingSteam ? (
             <span className="deals-stat-coverage">
               <strong>{beatSteam}</strong> beat Steam · {comparisonCoverage}
             </span>
@@ -800,6 +886,10 @@ export default function DealsPage() {
               cantCompare={groups.length - compared - steamSales}
               biggest={biggest}
             />
+          ) : cached && !offline ? (
+            <p className="deals-saved-summary">
+              Saved offers{savedDate && ` · ${savedDate}`}
+            </p>
           ) : reserveRadar ? (
             <div className="deals-radar-space" aria-hidden="true" />
           ) : undefined
@@ -882,61 +972,72 @@ export default function DealsPage() {
             </button>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <details
-              className="popover-picker store-picker"
-              onKeyDown={closeOnEscape}
-            >
-              <summary>
-                Stores
-                <span className="picker-value">
-                  {filters.storeIds.length
-                    ? `${filters.storeIds.length} selected`
-                    : "All"}
-                </span>
-              </summary>
-              <fieldset>
-                <legend className="sr-only">Buy from</legend>
-                <div className="flex justify-between gap-4">
-                  <button
-                    type="button"
-                    className="text-link"
-                    onClick={() => change({ storeIds: [] })}
-                  >
-                    All stores
-                  </button>
-                  <button
-                    type="button"
-                    className="text-link"
-                    onClick={(event) => {
-                      const picker = event.currentTarget.closest("details");
-                      if (picker) {
-                        picker.open = false;
-                        picker.querySelector("summary")?.focus();
-                      }
-                    }}
-                  >
-                    Done
-                  </button>
-                </div>
-                {Object.entries(storeNames).map(([id, name]) => (
-                  <label key={id}>
-                    <input
-                      type="checkbox"
-                      aria-label={`${name} store`}
-                      checked={filters.storeIds.includes(id)}
-                      onChange={(event) =>
-                        change({
-                          storeIds: event.target.checked
-                            ? [...filters.storeIds, id]
-                            : filters.storeIds.filter((value) => value !== id),
-                        })
-                      }
-                    />
-                    {name}
-                  </label>
-                ))}
-              </fieldset>
-            </details>
+            {steamFallback ? (
+              // As narrow as the Stores picker it replaces, so the toolbar
+              // keeps its rows when the page falls back to Steam.
+              <p className="text-muted-foreground text-sm">
+                Stores: Steam only
+                <span className="sr-only"> until other stores respond</span>
+              </p>
+            ) : (
+              <details
+                className="popover-picker store-picker"
+                onKeyDown={closeOnEscape}
+              >
+                <summary>
+                  Stores
+                  <span className="picker-value">
+                    {filters.storeIds.length
+                      ? `${filters.storeIds.length} selected`
+                      : "All"}
+                  </span>
+                </summary>
+                <fieldset>
+                  <legend className="sr-only">Buy from</legend>
+                  <div className="flex justify-between gap-4">
+                    <button
+                      type="button"
+                      className="text-link"
+                      onClick={() => change({ storeIds: [] })}
+                    >
+                      All stores
+                    </button>
+                    <button
+                      type="button"
+                      className="text-link"
+                      onClick={(event) => {
+                        const picker = event.currentTarget.closest("details");
+                        if (picker) {
+                          picker.open = false;
+                          picker.querySelector("summary")?.focus();
+                        }
+                      }}
+                    >
+                      Done
+                    </button>
+                  </div>
+                  {Object.entries(storeNames).map(([id, name]) => (
+                    <label key={id}>
+                      <input
+                        type="checkbox"
+                        aria-label={`${name} store`}
+                        checked={filters.storeIds.includes(id)}
+                        onChange={(event) =>
+                          change({
+                            storeIds: event.target.checked
+                              ? [...filters.storeIds, id]
+                              : filters.storeIds.filter(
+                                  (value) => value !== id,
+                                ),
+                          })
+                        }
+                      />
+                      {name}
+                    </label>
+                  ))}
+                </fieldset>
+              </details>
+            )}
             <details
               className="popover-picker more-filters"
               onKeyDown={closeOnEscape}
@@ -1029,6 +1130,20 @@ export default function DealsPage() {
                   : `${plural(groups.length, "game")} from ${plural(loaded.length, "offer")}${
                       hidden ? ` · ${hidden} hidden by your filters` : ""
                     }`}
+              {!offline && !deals.isPending && hiddenOwnedCount > 0 && (
+                <>
+                  {" · "}
+                  {hiddenOwnedCount} you own{" "}
+                  {hiddenOwnedCount === 1 ? "is" : "are"} hidden{" · "}
+                  <button
+                    type="button"
+                    className="text-link deals-inline-action"
+                    onClick={() => change({ hideOwned: false })}
+                  >
+                    Show
+                  </button>
+                </>
+              )}
             </p>
             <p
               className={cn(
@@ -1099,13 +1214,20 @@ export default function DealsPage() {
               </Link>
             </div>
           </div>
-        ) : cached ? (
+        ) : steamFallback || cached ? (
           <p className="source-notice" role="note">
-            Live store prices couldn’t be reached
-            {loaded.length
-              ? `, so these are offers saved on ${deals.snapshotAt}. Check the store for the current price.`
-              : "."}{" "}
-            <button className="text-link" onClick={deals.refetch}>
+            {steamFallback
+              ? steamPricesSaved
+                ? "Other stores are unreachable. Check Steam for today's price."
+                : "Other stores are unreachable. Showing Steam's current sales."
+              : savedDate && loaded.length
+                ? `Live store prices didn't load. These offers were saved ${savedDate}; check the store for today's price.`
+                : "Live store prices didn't load."}{" "}
+            <button
+              type="button"
+              className="text-link deals-inline-action"
+              onClick={deals.refetch}
+            >
               Try again
             </button>
           </p>
@@ -1134,12 +1256,17 @@ export default function DealsPage() {
         ) : filtered.length ? (
           <DealCards
             groups={groups}
+            coverage={coverage}
+            savedDate={savedDate}
             now={now}
             rowMoves={rowMoves}
-            groupUncompared={bestDeals && !offline && !cached}
+            groupUncompared={bestDeals && !offline && coverage === "stores"}
             biggest={biggest}
             steamOnlyAction={
-              !filters.steamOnly && !offline && !cached && steamRedeemable > 0
+              !filters.steamOnly &&
+              !offline &&
+              coverage === "stores" &&
+              steamRedeemable > 0
                 ? {
                     count: steamRedeemable,
                     onClick: () => change({ steamOnly: true }),
@@ -1147,15 +1274,19 @@ export default function DealsPage() {
                 : undefined
             }
           />
-        ) : cached && !loaded.length ? null : (
+        ) : (cached && !loaded.length) ||
+          (skipStoreFilter &&
+            unfilteredSteam.data?.coverage !== "steam") ? null : (
           <div className="empty-state space-y-3">
             <EmptyArt name="deals" />
             <p>
               {loaded.length
                 ? "None of the offers loaded so far match your filters."
-                : filters.query
-                  ? `No store has a deal on “${filters.query}”${active ? " with these filters" : ""} right now.`
-                  : "No offers found."}
+                : steamFallback
+                  ? "No Steam offers match your filters."
+                  : filters.query
+                    ? `No store has a deal on “${filters.query}”${active ? " with these filters" : ""} right now.`
+                    : "No offers found."}
             </p>
             <div className="flex flex-wrap justify-center gap-4">
               {filters.query && (

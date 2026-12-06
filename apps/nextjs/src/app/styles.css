@@ -2297,15 +2297,33 @@
     padding-block: 13px;
     margin-block: -13px;
   }
-  /* Phone Deals rows keep titles inline, so the hit area is the text box plus
-     padding; 13px leaves a 15px title at 43px. Padding doesn't move the text. */
   @media (width < 768px) {
+    .deal-results .deal-title:has(> a) {
+      display: block;
+      overflow: visible;
+    }
+
     .deal-results .deal-title > a {
-      padding-block: 14px;
-      /* Short titles ("Bzzzt") still get a 44px-wide target; the negative
-         margin keeps the text where it was. */
-      padding-inline: 4px;
-      margin-inline: -4px;
+      display: inline-flex;
+      align-items: center;
+      min-width: 44px;
+      min-height: 44px;
+      max-width: 100%;
+      padding-block: 0;
+      margin-block: 0;
+      vertical-align: top;
+    }
+
+    .deal-results .deal-title > a .deal-row-title-text {
+      display: -webkit-box;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      text-wrap: pretty;
+    }
+
+    .deal-results .deal-featured .deal-title > a .deal-row-title-text {
+      -webkit-line-clamp: 3;
     }
   }
   /* The min-height above only applies to a box, not inline text. */

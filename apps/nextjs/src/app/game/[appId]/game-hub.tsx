@@ -370,6 +370,7 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
   const priceQuery = usingPriceCheck ? priceCheck : game;
   const state = priceState(prices, {
     fresh: hasFreshPrices(priceQuery, connection),
+    now: connection.now,
     pending:
       connection.online &&
       (game.fetchStatus === "fetching" ||
@@ -408,7 +409,7 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
     game.isFetching || priceCheck.isFetching || feedCheck.isFetching;
   const gap =
     item && !item.isOwned
-      ? targetGap(item, prices, state, alertFor(item, prices))
+      ? targetGap(item, prices, state, alertFor(item, prices, connection.now))
       : null;
   const checkedAt = priceCheckedAt(prices);
   const patches = feed?.patchNotes ?? [];
@@ -573,7 +574,8 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                   <p className="hub-price">{price(offer.price)}</p>
                   <p className="text-sm font-medium">
-                    {steamDelta(prices, state) ?? `at ${offer.store}`}
+                    {steamDelta(prices, state, connection.now) ??
+                      `at ${offer.store}`}
                   </p>
                 </div>
                 {state !== "cached" &&
@@ -618,7 +620,15 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
               {state === "steam-only" && (
                 <p className="price-source-note">
                   Other stores couldn’t be checked right now; this is Steam’s
-                  price.
+                  price. ·{" "}
+                  <button
+                    type="button"
+                    className="text-link pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center pointer-coarse:py-0"
+                    disabled={priceCheck.isFetching}
+                    onClick={() => void priceCheck.refetch()}
+                  >
+                    Try again
+                  </button>
                 </p>
               )}
               {item && !item.isOwned && (

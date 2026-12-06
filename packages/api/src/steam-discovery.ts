@@ -1,6 +1,10 @@
 import { z } from "zod/v4";
 
-import type { GameSearchResult, SteamQuote } from "@acme/validators";
+import type {
+  GameSearchResult,
+  SearchDealsInputSchema,
+  SteamQuote,
+} from "@acme/validators";
 import {
   classifyAndCleanSteamNews,
   cleanSteamText,
@@ -12,7 +16,6 @@ import {
   parsePatchNotes,
   parseSteamStoreSearch,
   PRICE_CACHE_TTL_MS,
-  SearchDealsInputSchema,
   searchRiotGames,
   storeNames,
   stripNewsIntro,
@@ -336,10 +339,113 @@ export async function fetchDeals(
   return (await fetchDealsWithStatus(query, options)).offers;
 }
 
-/**
- * Deals plus whether live stores answered. `live: false` means these are saved
- * catalog offers (or nothing) because the provider was unreachable.
- */
+const steamDealIdentity = z.object({
+  id: z.number().int().positive(),
+  name: z.string().trim().min(1),
+  header_image: z.string().optional(),
+  large_capsule_image: z.string().optional(),
+  tiny_image: z.string().optional(),
+});
+const steamPriceCents = z.number().int().nonnegative();
+const steamSpecialSchema = steamDealIdentity.extend({
+  discounted: z.boolean(),
+  discount_percent: z.number().nonnegative(),
+  original_price: steamPriceCents,
+  final_price: steamPriceCents,
+});
+const steamSearchOfferSchema = steamDealIdentity.extend({
+  price: z.object({
+    currency: z.literal("USD").optional(),
+    initial: steamPriceCents,
+    final: steamPriceCents,
+  }),
+});
+const steamOfferList = z.object({ items: z.array(z.unknown()) });
+const steamSpecialsList = z.object({ specials: steamOfferList });
+
+async function fetchSteamDeals(
+  title: string,
+  options: z.infer<typeof SearchDealsInputSchema>,
+  pageSize: number,
+) {
+  const url = title
+    ? `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(title)}&l=english&cc=US`
+    : "https://store.steampowered.com/api/featuredcategories?cc=us&l=en";
+  const read = await readJson(url, 4000, PRICE_CACHE_TTL_MS, PRICE_REUSE_MS);
+  if (!read) return null;
+  const response = title
+    ? steamOfferList.safeParse(read.value)
+    : steamSpecialsList.safeParse(read.value);
+  if (!response.success) {
+    if (jsonCache.get(url) === read) jsonCache.delete(url);
+    return null;
+  }
+  const rows =
+    "specials" in response.data
+      ? response.data.specials.items
+      : response.data.items;
+  // Check coverage even when the selected store or page excludes Steam.
+  if (
+    (options?.page ?? 0) > 0 ||
+    (options?.storeIds?.length && !options.storeIds.includes("1"))
+  )
+    return [];
+
+  const offers = rows.flatMap((row) => {
+    const item = title
+      ? steamSearchOfferSchema.safeParse(row)
+      : steamSpecialSchema.safeParse(row);
+    if (!item.success) return [];
+    const game = item.data;
+    const current = "price" in game ? game.price.final : game.final_price;
+    const normal = "price" in game ? game.price.initial : game.original_price;
+    if (
+      (options?.maxPrice !== undefined &&
+        current > Math.round(options.maxPrice * 100)) ||
+      (options?.onSale &&
+        (current >= normal || ("discounted" in game && !game.discounted)))
+    )
+      return [];
+    return [
+      DealItemSchema.parse({
+        id: `steam-${game.id}`,
+        title: game.name,
+        cheapestPrice: current / 100,
+        normalPrice: normal / 100,
+        savingsPercent:
+          "discount_percent" in game
+            ? game.discount_percent
+            : savings(current, normal),
+        steamAppId: game.id,
+        thumb:
+          [game.header_image, game.large_capsule_image, game.tiny_image].find(
+            Boolean,
+          ) ?? storeHeader(game.id),
+        source: "steam",
+        storeId: "1",
+        storeName: "Steam",
+        steamRedeemable: true,
+        url: storeUrl(game.id),
+        checkedAt: read.checkedAt,
+      }),
+    ];
+  });
+  return offers.sort(dealFallbackSort(options?.sort)).slice(0, pageSize);
+}
+
+function dealFallbackSort(
+  sort: NonNullable<z.infer<typeof SearchDealsInputSchema>>["sort"],
+) {
+  type Offer = z.infer<typeof DealItemSchema>;
+  if (sort === "price")
+    return (a: Offer, b: Offer) => a.cheapestPrice - b.cheapestPrice;
+  if (sort === "savings")
+    return (a: Offer, b: Offer) => b.savingsPercent - a.savingsPercent;
+  if (sort === "title")
+    return (a: Offer, b: Offer) => a.title.localeCompare(b.title);
+  return () => 0;
+}
+
 export async function fetchDealsWithStatus(
   query?: string,
   options?: z.infer<typeof SearchDealsInputSchema>,
@@ -371,13 +477,13 @@ export async function fetchDealsWithStatus(
     params.set("sortBy", sorts[options?.sort ?? "deals"]);
     // CheapShark's native Savings/Recent order is already highest/newest first.
     // desc=1 reverses that order, rather than universally meaning descending.
-    url = `https://www.cheapshark.com/api/1.0/deals?${params}`;
+    url = `https://www.cheapshark.com/api/1.0/deals?${params.toString()}`;
   }
   const read = await readJson(url);
   const response = read?.value;
-  const rows = Array.isArray(response) ? (response as unknown[]) : [];
-  const deals = (
-    await Promise.all(
+  if (Array.isArray(response)) {
+    const rows: unknown[] = response;
+    const deals = await Promise.all(
       rows.map(async (row) => {
         const parsed = dealSchema.safeParse(row);
         if (!parsed.success) return null;
@@ -432,16 +538,28 @@ export async function fetchDealsWithStatus(
         });
         return item.success ? item.data : null;
       }),
-    )
-  ).filter((item) => item !== null);
-  const live = Array.isArray(response);
-  if (deals.length) return { offers: deals, live: true };
-  if (live && rows.length === 0) return { offers: [], live };
+    );
+    return {
+      offers: deals.filter((item) => item !== null),
+      coverage: "stores" as const,
+      live: true,
+    };
+  }
+  // A provider can return an error object with a 200. Let retries reach it.
+  if (read && jsonCache.get(url) === read) jsonCache.delete(url);
+  const steam = await fetchSteamDeals(
+    title,
+    options,
+    options?.pageSize ?? (configured ? 60 : 12),
+  );
+  if (steam) return { offers: steam, coverage: "steam" as const, live: true };
+
   // Preserve search semantics during an outage; do not show unrelated titles.
   const catalog = curatedGames.filter((item) =>
     item.title.toLowerCase().includes(title.toLowerCase()),
   );
-  if ((options?.page ?? 0) > 0) return { offers: [], live: false };
+  if ((options?.page ?? 0) > 0)
+    return { offers: [], coverage: "saved" as const, live: false };
   const fallbackDeals = catalog
     .filter(
       (item) =>
@@ -469,16 +587,9 @@ export async function fetchDealsWithStatus(
       }),
     );
   return {
+    coverage: "saved" as const,
     live: false,
-    offers: fallbackDeals.sort((a, b) =>
-      options?.sort === "price"
-        ? a.cheapestPrice - b.cheapestPrice
-        : options?.sort === "savings"
-          ? b.savingsPercent - a.savingsPercent
-          : options?.sort === "title"
-            ? a.title.localeCompare(b.title)
-            : 0,
-    ),
+    offers: fallbackDeals.sort(dealFallbackSort(options?.sort)),
   };
 }
 

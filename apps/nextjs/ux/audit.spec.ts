@@ -265,11 +265,13 @@ function measure(page: Page, phone: boolean) {
       if (ownText && parseFloat(style.fontSize) < 12) tinyText++;
       const html = element as HTMLElement;
       if (
-        ownText &&
-        html.scrollWidth > html.clientWidth + 1 &&
-        ["hidden", "clip"].includes(style.overflowX) &&
-        style.textOverflow !== "ellipsis" &&
-        style.webkitLineClamp === "none"
+        (html.matches(".deal-buy-full") &&
+          html.scrollWidth > html.clientWidth) ||
+        (ownText &&
+          html.scrollWidth > html.clientWidth + 1 &&
+          ["hidden", "clip"].includes(style.overflowX) &&
+          style.textOverflow !== "ellipsis" &&
+          style.webkitLineClamp === "none")
       )
         clipped.push(label(element));
     }
@@ -301,6 +303,7 @@ function measure(page: Page, phone: boolean) {
       const bands = [
         ...chart.querySelectorAll<SVGRectElement>(".price-chart-gap"),
       ];
+      const axisLabels = [...chart.querySelectorAll(".price-chart-axis text")];
       const overlaps = (a: DOMRect, b: DOMRect, margin: number) =>
         a.left - margin < b.right &&
         a.right + margin > b.left &&
@@ -308,9 +311,26 @@ function measure(page: Page, phone: boolean) {
         a.bottom + margin > b.top;
       const badBands = bands.flatMap((band) => {
         const plotBottom = Number(band.ownerSVGElement?.dataset.plotBottom);
-        return !Number.isFinite(plotBottom) || band.y.baseVal.value < plotBottom
-          ? ["No data band enters the price plot"]
-          : [];
+        const issues: string[] = [];
+        if (!Number.isFinite(plotBottom) || band.y.baseVal.value < plotBottom)
+          issues.push("No data band enters the price plot");
+        const label = band.parentElement?.querySelector(
+          ".price-chart-gap-label",
+        );
+        const labelBox = label?.getBoundingClientRect();
+        if (
+          labelBox &&
+          labelBox.top + labelBox.height / 2 < band.getBoundingClientRect().top
+        )
+          issues.push("No data label center is above its band");
+        if (
+          labelBox &&
+          axisLabels.some((axis) =>
+            overlaps(labelBox, axis.getBoundingClientRect(), 3),
+          )
+        )
+          issues.push("No data label crowds an axis label");
+        return issues;
       });
       const bandTextOverlaps = [
         ...chart.querySelectorAll(".price-chart-plot text"),
@@ -325,7 +345,7 @@ function measure(page: Page, phone: boolean) {
       });
       const annotations = [
         ...chart.querySelectorAll(
-          ".price-chart-target text, .price-chart-gap-label, .price-chart-today-label, .price-chart-today",
+          ".price-chart-target text, .price-chart-gap-label, .price-chart-today-label, .price-chart-today, .price-chart-sparse-note",
         ),
       ];
       const labelOverlaps = annotations.flatMap((first, index) => {
@@ -765,13 +785,14 @@ test("layout: Wishlist chart loading and annotations at each review width", asyn
           }),
         );
       }, theme);
-      const points = [13, 12].map((ago) => ({
+      const drawnPoints = [13, 12].map((ago) => ({
         date: new Date(Date.now() - ago * 86_400_000)
           .toISOString()
           .slice(0, 10),
         price: 20,
         storeId: "1",
       }));
+      let state: "drawn" | "sparse" | "outage" = "drawn";
       let releaseHistory = () => undefined as void;
       const historyHeld = new Promise<void>(
         (resolve) => (releaseHistory = resolve),
@@ -783,30 +804,34 @@ test("layout: Wishlist chart loading and annotations at each review width", asyn
             .input(z.unknown())
             .query(() => ({ items: [], unavailable: [] })),
           getGamePrices: t.procedure.input(z.unknown()).query(() => ({
-            prices: {
-              title: "Helldivers 2",
-              currentPrice: 60,
-              steamPrice: 60,
-              source: "cheapshark",
-              verifiedAt: new Date().toISOString(),
-              offersCheckedAt: new Date().toISOString(),
-              steamCheckedAt: new Date().toISOString(),
-              historicalLow: null,
-              historicalLowSource: null,
-              deals: [
-                {
-                  storeID: "1",
-                  dealID: "gap-fixture",
-                  price: 60,
-                  retailPrice: 60,
-                  savings: 0,
-                  url: "https://store.steampowered.com/app/553850/",
-                },
-              ],
-            },
+            prices:
+              state === "outage"
+                ? null
+                : {
+                    title: "Helldivers 2",
+                    currentPrice: 60,
+                    steamPrice: 60,
+                    source: "cheapshark",
+                    verifiedAt: new Date().toISOString(),
+                    offersCheckedAt: new Date().toISOString(),
+                    steamCheckedAt: new Date().toISOString(),
+                    historicalLow: null,
+                    historicalLowSource: null,
+                    deals: [
+                      {
+                        storeID: "1",
+                        dealID: "gap-fixture",
+                        price: 60,
+                        retailPrice: 60,
+                        savings: 0,
+                        url: "https://store.steampowered.com/app/553850/",
+                      },
+                    ],
+                  },
           })),
           getPriceHistory: t.procedure.input(z.unknown()).query(async () => {
             await historyHeld;
+            const points = state === "drawn" ? drawnPoints : [];
             return {
               points,
               steps: [],
@@ -836,18 +861,24 @@ test("layout: Wishlist chart loading and annotations at each review width", asyn
         });
       });
       const chart = page.getByRole("group", { name: "Wishlist price history" });
+      const skeletons = chart.locator('[class*="price-chart-skeleton-"]');
       const masthead = page.locator(".page-heading");
       const mastheadHeight = () =>
-        masthead.evaluate((element) => element.getBoundingClientRect().height);
-      let loadingHeight = 0;
+        masthead.evaluate(async (element) => {
+          await document.fonts.ready;
+          return element.getBoundingClientRect().height;
+        });
+      const heights: number[] = [];
       try {
         await page.goto("/wishlist", { waitUntil: "domcontentloaded" });
         await expect(chart.getByText("Loading price history…")).toBeVisible();
         await expect(page.locator(".watch-current-price")).toHaveText("$60.00");
+        await expect(chart).toHaveAttribute("aria-busy", "true");
         await expect(chart.locator(".price-chart-axis")).toBeVisible();
-        await expect(chart.locator(".price-chart-target path")).toHaveCount(1);
-        await page.evaluate(() => document.fonts.ready.then(() => undefined));
-        loadingHeight = await mastheadHeight();
+        await expect(
+          chart.locator(".price-chart-skeleton-periods"),
+        ).toBeVisible();
+        heights.push(await mastheadHeight());
       } finally {
         releaseHistory();
       }
@@ -857,13 +888,13 @@ test("layout: Wishlist chart loading and annotations at each review width", asyn
         /\b[HLV]\s/,
       );
       await settle(page);
-      expect(
-        Math.abs((await mastheadHeight()) - loadingHeight),
-      ).toBeLessThanOrEqual(4);
+      await expect(chart).toHaveAttribute("aria-busy", "false");
+      await expect(skeletons).toHaveCount(0);
+      heights.push(await mastheadHeight());
       await expect(
         page.locator(".price-chart").getByText("Your target $25.00"),
       ).toBeVisible();
-      if (viewport === "split" || viewport === "laptop") {
+      if (viewport === "split") {
         await expect(page.locator(".price-chart-target-note")).toBeVisible();
         await expect(page.locator(".price-chart-target text")).toHaveCount(0);
       }
@@ -871,9 +902,10 @@ test("layout: Wishlist chart loading and annotations at each review width", asyn
         "height",
         "8",
       );
-      await expect(page.locator(".price-chart-gap-label")).toHaveText(
-        "No data",
+      const gapLabel = chart.locator(
+        ".price-chart-gap-label, .price-chart-gap-note",
       );
+      await expect(gapLabel).toHaveText("No data");
       await expect(page.getByText(/^History unavailable$/i)).toHaveCount(0);
       const metrics = await measure(page, viewport === "phone");
       expect(metrics.chartOverlaps).toEqual([]);
@@ -884,11 +916,16 @@ test("layout: Wishlist chart loading and annotations at each review width", asyn
         "up",
       );
       await expect(mark).toHaveAttribute("aria-description", /^Change since /);
+      await expect(mark.locator(".price-chart-focus")).toHaveCSS(
+        "opacity",
+        "0",
+      );
       await mark.focus();
       await expect(mark.locator(".price-chart-focus")).toHaveCSS(
         "opacity",
         "1",
       );
+      await mark.blur();
       await auditPage(
         page,
         log,
@@ -896,6 +933,34 @@ test("layout: Wishlist chart loading and annotations at each review width", asyn
         "/wishlist",
         viewport,
         theme,
+      );
+      if (theme === "dark") {
+        state = "sparse";
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await expect(chart.locator(".price-chart-sparse-note")).toHaveText(
+          /^1 price observed( · the line starts on the second day| so far)$/,
+        );
+        await expect(chart).toHaveAttribute("aria-busy", "false");
+        await expect(skeletons).toHaveCount(0);
+        heights.push(await mastheadHeight());
+
+        state = "outage";
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await expect(chart.getByRole("status")).toHaveText(
+          "Price history returns when store prices load.",
+        );
+        await expect(
+          chart.getByRole("button", { name: "Try again" }),
+        ).toBeVisible();
+        await expect(
+          chart.locator(".price-chart-periods, .price-chart-target path"),
+        ).toHaveCount(0);
+        await expect(chart).toHaveAttribute("aria-busy", "false");
+        await expect(skeletons).toHaveCount(0);
+        heights.push(await mastheadHeight());
+      }
+      expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(
+        4,
       );
       await context.close();
     }
@@ -1156,6 +1221,9 @@ test.afterAll(() => {
       .map((audit) => audit.id),
     "CLS ≥ 0.1": pages
       .filter((audit) => audit.cls >= 0.1)
+      .map((audit) => `${audit.id} (${audit.cls})`),
+    "phone-dark-wishlist CLS > 0.02": pages
+      .filter((audit) => audit.id === "phone-dark-wishlist" && audit.cls > 0.02)
       .map((audit) => `${audit.id} (${audit.cls})`),
     "console errors (non-simulated)": pages
       .filter(

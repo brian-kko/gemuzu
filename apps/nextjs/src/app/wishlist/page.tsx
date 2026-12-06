@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useQueryClient } from "@tanstack/react-query";
 
 import { cn } from "@acme/ui";
 import { isRiotGame, purchaseStoreFromDeal, toCents } from "@acme/validators";
@@ -35,7 +34,6 @@ import {
   PriceTrack,
   steamDelta,
   targetGap,
-  useGamePriceOptions,
   useRelativeTime,
   useWishlistPrices,
   watchTitle,
@@ -48,13 +46,26 @@ const historicalLowMonth = new Intl.DateTimeFormat("en-US", {
 });
 
 function WatchCard({
-  row: { item, prices, state, alert, free, buyNow, checkedAt },
+  row: {
+    item,
+    prices,
+    state,
+    alert,
+    free,
+    hasTarget,
+    buyNow,
+    checkedAt,
+    retry,
+    retrying,
+  },
+  now,
   pagePricesUnavailable,
   observedLow,
   onOwned,
   moveBusy,
 }: {
   row: ReturnType<typeof useWishlistPrices>["rows"][number];
+  now: number;
   pagePricesUnavailable: boolean;
   observedLow?: ReturnType<typeof useWishlistPriceChart>["observedLow"];
   onOwned: (item: BacklogItem, prices: Prices | undefined) => void;
@@ -62,7 +73,7 @@ function WatchCard({
   moveBusy: boolean;
 }) {
   const pending = state === "checking";
-  const delta = steamDelta(prices, state);
+  const delta = steamDelta(prices, state, now);
   const [editing, setEditing] = useState(false);
   const { save } = useBacklog();
   const [message, setMessage] = useState("");
@@ -83,6 +94,7 @@ function WatchCard({
           ? `at ${offer.store} · ${state === "steam-only" ? "Other stores couldn’t be checked" : `${plural(offer.stores, "store")} compared`}`
           : null;
   const savedTarget = item.targetPrice !== undefined ? "Target saved" : null;
+  const steamTargetVerdict = state === "steam-only" && hasTarget && !free;
   const decision =
     state === "unavailable"
       ? pagePricesUnavailable
@@ -156,26 +168,42 @@ function WatchCard({
                     aria-hidden="true"
                   />
                 </span>
+              ) : state === "steam-only" ? (
+                <span>
+                  {source} ·{" "}
+                  <button
+                    type="button"
+                    className="text-link pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center pointer-coarse:py-0"
+                    aria-label={`Try again for ${watchTitle(item, prices)}`}
+                    disabled={retrying}
+                    onClick={() => void retry()}
+                  >
+                    Try again
+                  </button>
+                </span>
               ) : (
                 source
               )}
             </p>
           </div>
-          <p className="watch-steam-comparison">
+          <p
+            className="watch-steam-comparison"
+            hidden={onlySteam || state === "steam-only"}
+          >
             {pending ? (
               <span
                 className="watch-skeleton watch-skeleton-comparison"
                 aria-hidden="true"
               />
-            ) : verified && offer && !onlySteam ? (
+            ) : state === "live" && offer && !onlySteam ? (
               (delta ?? "No live Steam comparison")
             ) : null}
           </p>
         </div>
         {(pending || decision) && (
           <p className="gap-line watch-decision">
-            <AlertBadge state={state} alert={alert}>
-              {decision ?? undefined}
+            <AlertBadge state={state} alert={alert} hasTarget={hasTarget}>
+              {steamTargetVerdict ? undefined : (decision ?? undefined)}
             </AlertBadge>
           </p>
         )}
@@ -392,21 +420,22 @@ function FollowCard({
 }
 
 export default function WishlistPage() {
-  const queryClient = useQueryClient();
-  const gamePriceOptions = useGamePriceOptions();
   const { items, isLoading, error } = useBacklog();
   const following = items.filter(
     (item) => !item.isOwned && isRiotGame(item.steamAppId),
   );
   const {
     rows,
+    now,
     alerts,
     pending,
     offline,
     unchecked,
-    checked: freshRows,
+    checked,
+    partial,
     checkedAt,
     refresh,
+    retryIncomplete,
     refreshing,
   } = useWishlistPrices(items);
   const chart = useWishlistPriceChart(rows, pending, offline);
@@ -417,26 +446,54 @@ export default function WishlistPage() {
   ];
   const hasPriceWatches = rows.length > 0;
   const pricesUnavailable = !pending && unchecked.length === rows.length;
-  // Coverage counts current, live-checked prices; an aged price is neither a
-  // hit nor a miss until its re-check lands.
-  const partialCoverage =
-    !pending &&
-    !pricesUnavailable &&
-    freshRows.length > 0 &&
-    freshRows.length < rows.length;
-  const noCurrentPrices =
-    !pending && !pricesUnavailable && freshRows.length === 0;
-  const retryFailedChecks = () =>
-    Promise.all(
-      unchecked.map(({ item }) =>
-        queryClient.refetchQueries({
-          queryKey: gamePriceOptions(item.steamAppId).queryKey,
-          exact: true,
-        }),
-      ),
-    );
+  const steamTargetsMet = partial.filter(
+    (row) => row.alert === "TARGET_MET",
+  ).length;
+  const steamTargetsMissed =
+    partial.length > 0 && partial.every((row) => row.hasTarget && !row.buyNow);
+  const steamVerdict = steamTargetsMissed
+    ? `${
+        rows.length === 1
+          ? "Your target wasn’t met"
+          : rows.length === 2 && partial.length === 2
+            ? "Neither target was met"
+            : `${plural(partial.length, "target")} ${partial.length === 1 ? "wasn’t" : "weren’t"} met`
+      } at Steam. Other stores couldn’t be checked.`
+    : partial.length === rows.length
+      ? "Only Steam could be checked."
+      : "Only Steam could be checked for some games.";
+  const noHits =
+    checked.length === rows.length
+      ? "Nothing has hit your targets yet."
+      : `No target hits among ${checked.length} of ${rows.length} games checked.`;
+  const steamSummary = `Only Steam answered for ${partial.length} of ${rows.length} ${rows.length === 1 ? "game" : "games"}${
+    steamTargetsMissed
+      ? partial.length === 1
+        ? "; it isn’t at your target there."
+        : "; none is at your target there."
+      : "."
+  }`;
+  const showPartial = !pending && partial.length > 0;
+  const retryButton = (
+    <button
+      type="button"
+      className="text-link"
+      disabled={refreshing}
+      onClick={() =>
+        void (unchecked.length || partial.length
+          ? retryIncomplete()
+          : refresh())
+      }
+    >
+      {refreshing
+        ? "Checking…"
+        : pricesUnavailable || unchecked.length || partial.length
+          ? "Try again"
+          : "Check prices now"}
+    </button>
+  );
   const hideChart = offline || pricesUnavailable;
-  const checked = useRelativeTime(checkedAt);
+  const checkedAgo = useRelativeTime(checkedAt);
   const { save, isSample } = useBacklog();
   // Moving a game to the library is owned by the page, not the card (which
   // disappears once owned): the panel stays mounted through saving, failure,
@@ -571,36 +628,48 @@ export default function WishlistPage() {
         position(a.item) - position(b.item) ||
         a.item.title.localeCompare(b.item.title),
     );
+  const alertCount = plural(alerts.length, "price alert");
+  const mastheadVerdict = offline
+    ? "Prices refresh when you reconnect"
+    : pending
+      ? null
+      : pricesUnavailable
+        ? "Prices unavailable"
+        : steamTargetsMet && steamTargetsMet === alerts.length
+          ? steamTargetsMet === 1
+            ? "Target met at Steam"
+            : `${steamTargetsMet} targets met at Steam`
+          : partial.length
+            ? alerts.length
+              ? alertCount
+              : steamVerdict
+            : !alerts.length && !checked.some((row) => row.hasTarget)
+              ? null
+              : unchecked.length
+                ? `${targetsMet === alerts.length ? `${targetsMet} at your price` : alertCount} · ${unchecked.length} unchecked`
+                : targetsMet === alerts.length
+                  ? `${targetsMet} of ${checked.length} at your price`
+                  : alertCount;
   return (
     <main className="page-shell wishlist-page">
       <PageHeading
         title="Wishlist"
         stat={
           hasPriceWatches ? (
-            offline ? (
-              "Prices refresh when you reconnect"
-            ) : pending ? null : pricesUnavailable ? (
-              "Prices unavailable"
-            ) : unchecked.length ? (
-              <>
-                {targetsMet === alerts.length
-                  ? `${targetsMet} at your price`
-                  : plural(alerts.length, "price alert")}{" "}
-                · {unchecked.length} unchecked
-              </>
-            ) : (
-              <>
-                {targetsMet === alerts.length
-                  ? `${targetsMet} of ${rows.length} at your price`
-                  : plural(alerts.length, "price alert")}
-              </>
-            )
+            <span className="block max-sm:min-h-[2lh] md:max-lg:min-h-[2lh]">
+              {mastheadVerdict ?? "\u00a0"}
+            </span>
           ) : null
         }
         visual={
           hasPriceWatches &&
           !offline && (
-            <PriceChart {...chart} unavailable={pricesUnavailable || pending} />
+            <PriceChart
+              {...chart}
+              pending={pending}
+              unavailable={pricesUnavailable}
+              onRetry={() => void refresh()}
+            />
           )
         }
       >
@@ -618,34 +687,32 @@ export default function WishlistPage() {
                 ? "Checking prices across stores…"
                 : alerts.length
                   ? `${plural(alerts.length, "game")} worth buying now.`
-                  : noCurrentPrices
-                    ? refreshing
-                      ? "Checking prices across stores…"
-                      : "No current prices to compare yet."
-                    : partialCoverage
-                      ? `No target hits among ${freshRows.length} of ${rows.length} games checked.`
-                      : "Nothing has hit your targets yet."}
+                  : checked.length
+                    ? noHits
+                    : partial.length
+                      ? null
+                      : refreshing
+                        ? "Checking prices across stores…"
+                        : "No current prices to compare yet."}
+            {showPartial && (
+              <>
+                {(alerts.length > 0 || checked.length > 0) && " "}
+                {steamSummary}
+                <span className="checked-at whitespace-nowrap">
+                  {" · "}
+                  {retryButton}
+                </span>
+              </>
+            )}
           </p>
-          <p className="checked-at">
-            {!pricesUnavailable &&
-              checkedAt > 0 &&
-              `Prices checked ${checked} · `}
-            <button
-              className="text-link"
-              disabled={refreshing}
-              onClick={() =>
-                void (unchecked.length && !pricesUnavailable
-                  ? retryFailedChecks()
-                  : refresh())
-              }
-            >
-              {refreshing
-                ? "Checking…"
-                : pricesUnavailable || unchecked.length
-                  ? "Try again"
-                  : "Check prices now"}
-            </button>
-          </p>
+          {!showPartial && (
+            <p className="checked-at">
+              {!pricesUnavailable &&
+                checkedAt > 0 &&
+                `Prices checked ${checkedAgo} · `}
+              {retryButton}
+            </p>
+          )}
         </div>
       )}
       {error && <p role="alert">{error}</p>}
@@ -775,6 +842,7 @@ export default function WishlistPage() {
                 <WatchCard
                   key={row.item.steamAppId}
                   row={row}
+                  now={now}
                   pagePricesUnavailable={hideChart}
                   observedLow={
                     chart.game?.steamAppId === row.item.steamAppId

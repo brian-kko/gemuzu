@@ -19,7 +19,7 @@ import {
 import type { useWishlistPrices } from "./price-ui";
 import { useTRPC } from "~/trpc/react";
 import { plural, price, storeName } from "./game-ui";
-import { watchTitle } from "./price-ui";
+import { useRelativeTime, watchTitle } from "./price-ui";
 
 type WatchRows = ReturnType<typeof useWishlistPrices>["rows"];
 type History = RouterOutputs["backlog"]["getPriceHistory"];
@@ -69,6 +69,7 @@ function checkedPrice(row: WatchRows[number]) {
   return {
     cents: toCents(current),
     day: dayNumber(row.checkedAt),
+    checkedAt: row.checkedAt,
     storeId:
       row.prices?.deals[0]?.storeID ??
       (row.state === "steam-only" ? "1" : null),
@@ -185,7 +186,7 @@ export function useWishlistPriceChart(
     drawChart && recorded && lowestCents !== undefined
       ? {
           price: lowestCents / 100,
-          since: dayLabel.format(recorded.day * dayMs),
+          since: dayLabel.format(recorded.day * dayMs).replace(" ", "\u00a0"),
         }
       : undefined;
   const gap = chosen?.gap;
@@ -199,7 +200,7 @@ export function useWishlistPriceChart(
         ? undefined
         : gap <= 0
           ? "at your price"
-          : `${price(gap / 100)} above your target`,
+          : `${price(gap / 100)} above your\u00a0target`,
     current: chosen?.current,
     target: chosen?.target,
     today: chosen?.today ?? mountedDay,
@@ -208,7 +209,6 @@ export function useWishlistPriceChart(
     loading,
     view,
     drawChart,
-    anyDrawableHistory: Boolean(richest?.segments),
     observedLow,
     changePeriod: (period: Period) => {
       setPeriod(period);
@@ -300,7 +300,9 @@ function chartWindow(
     30;
   // A saved redundant period must not trap the user on a disabled control.
   const days =
-    requestedPeriod && available[periods.indexOf(requestedPeriod)]
+    hasDrawableHistory &&
+    requestedPeriod &&
+    available[periods.indexOf(requestedPeriod)]
       ? requestedPeriod
       : defaultPeriod;
   const selected = windows.find(({ period }) => period === days);
@@ -315,9 +317,9 @@ function chartWindow(
 }
 
 const arrowShape = {
-  up: "0,0 -5,8 5,8",
-  down: "0,0 -5,-8 5,-8",
-  right: "0,0 -8,-5 -8,5",
+  up: "0,-4.5 -5,4.5 5,4.5",
+  down: "0,4.5 -5,-4.5 5,-4.5",
+  right: "4.5,0 -4.5,-4.5 -4.5,4.5",
 };
 const arrowDescription = {
   up: "Price rose",
@@ -344,20 +346,28 @@ function observationDates(first: number, last: number) {
 
 function ChartPlot({
   observations,
+  drawable,
   current,
   target,
+  gameTitle,
   start,
   since,
   today,
   low,
+  status,
+  onRetry,
 }: {
   observations: ChartPoint[];
-  current: ChartPoint | undefined;
+  drawable: boolean;
+  current: ReturnType<typeof checkedPrice>;
   target: number | undefined;
+  gameTitle: string | undefined;
   start: number;
   since: number;
   today: number;
   low: { day: number; cents: number } | undefined;
+  status: string | undefined;
+  onRetry: (() => void) | undefined;
 }) {
   const clipId = useId();
   const svg = useRef<SVGSVGElement>(null);
@@ -380,9 +390,12 @@ function ChartPlot({
   const axisY = height - 19;
   const bandHeight = 8;
   const bandY = axisY - bandHeight;
+  const gapLabelY = axisY + 12;
   const [hovered, setHovered] = useState<string | number>();
   const [focused, setFocused] = useState<string | number>();
   const targetCents = target === undefined ? undefined : toCents(target);
+  const hasScale = observations.length > 0;
+  const checked = useRelativeTime(current?.checkedAt ?? 0);
   const checkedToday = current?.day === today ? current : undefined;
   const previous = checkedToday ? observations.at(-2) : undefined;
   const direction =
@@ -400,13 +413,12 @@ function ChartPlot({
     plot.left + (plot.right - plot.left) * ((day - start) / (today - start));
   const y = (cents: number) =>
     min === max
-      ? (plot.top + plot.bottom) / 2
+      ? drawable
+        ? (plot.top + plot.bottom) / 2
+        : plot.bottom
       : plot.bottom - (plot.bottom - plot.top) * ((cents - min) / (max - min));
-  const targetY = targetCents === undefined ? undefined : y(targetCents);
-  const gapLabelY =
-    targetY !== undefined && targetY >= bandY - 16
-      ? Math.min(bandY - 4, targetY - 4)
-      : bandY - 4;
+  const targetY =
+    !hasScale || targetCents === undefined ? undefined : y(targetCents);
   const path = observations
     .map((point, index) => {
       const before = observations[index - 1];
@@ -439,6 +451,7 @@ function ChartPlot({
   const last = observations.at(-1);
   const markHeights = steps.map(({ cents }) => y(cents));
   const marksOverlap =
+    observations.length > 1 &&
     first &&
     last &&
     x(last.day) - x(first.day) < 5 &&
@@ -461,6 +474,13 @@ function ChartPlot({
     a.bottom + margin > b.top;
   const fitsPlot = (box: ReturnType<typeof textBox>) =>
     box.left >= plot.left && box.right <= plot.right && box.top >= 0;
+  const sinceText = `Since ${dayLabel.format(since * dayMs)}`;
+  const todayDate = dayLabel.format(today * dayMs);
+  const dateY = height - 4;
+  const dateBoxes = [
+    textBox(sinceText, plot.left, dateY),
+    textBox(todayDate, plot.right - todayDate.length * 7.2, dateY),
+  ];
   // Include focus rings even at rest so keyboard focus never covers a label.
   const markBoxes = steps.map((point) => {
     const radius = point.day === today ? 11 : 7;
@@ -485,9 +505,8 @@ function ChartPlot({
     const center = (left + right) / 2;
     const box = textBox("No data", center - "No data".length * 3.6, gapLabelY);
     const visible =
-      right - left >= 56 &&
-      !markBoxes.some((mark) => intersects(box, mark)) &&
-      !visibleGapLabels.some((label) => intersects(box, label));
+      !dateBoxes.some((date) => intersects(box, date, 3)) &&
+      !visibleGapLabels.some((label) => intersects(box, label, 3));
     if (visible) visibleGapLabels.push(box);
     return { from, to, left, right, center, visible };
   });
@@ -498,10 +517,54 @@ function ChartPlot({
     bottom: axisY,
   }));
   const gapAnnotations = [...gapBoxes, ...visibleGapLabels];
+  // One observation: say why there is no line yet, inside the plot where it
+  // clears today's mark and the target line; otherwise in the caption.
+  const noteLayouts = [
+    ["1 price observed · the line", "starts on the second day"],
+    ["1 price observed ·", "the line starts on", "the second day"],
+    ["1 price observed so far"],
+  ];
+  const noteX = (plot.left + plot.right) / 2;
+  const noteBands = [
+    (plot.top + plot.bottom) / 2,
+    ...(targetY === undefined
+      ? []
+      : [(plot.top + targetY) / 2, (targetY + plot.bottom) / 2]),
+  ];
+  const placeNote = (lines: string[], centre: number) =>
+    lines.map((text, index) => {
+      const baseline = centre + 3 + (index - (lines.length - 1) / 2) * 10;
+      return {
+        text,
+        baseline,
+        box: textBox(text, noteX - text.length * 3.6, baseline),
+      };
+    });
+  const noteFits = (note: ReturnType<typeof placeNote>) =>
+    note.every(
+      ({ box }) =>
+        fitsPlot(box) &&
+        box.top >= plot.top &&
+        box.bottom <= plot.bottom &&
+        !markBoxes.some((mark) => intersects(box, mark, 3)) &&
+        (targetY === undefined ||
+          targetY < box.top - 3 ||
+          targetY > box.bottom + 3),
+    );
+  const plotNote =
+    observations.length !== 1
+      ? []
+      : (noteLayouts
+          .flatMap((lines) =>
+            noteBands.map((centre) => placeNote(lines, centre)),
+          )
+          .find(noteFits) ?? []);
+  const noteInCaption = observations.length === 1 && plotNote.length === 0;
   const hitsMark = (box: ReturnType<typeof textBox>) =>
     markBoxes.some((mark) => intersects(box, mark));
-  const clearsGaps = (box: ReturnType<typeof textBox>) =>
-    !gapAnnotations.some((gap) => intersects(box, gap, 3));
+  const clearsAnnotations = (box: ReturnType<typeof textBox>) =>
+    !gapAnnotations.some((gap) => intersects(box, gap, 3)) &&
+    !plotNote.some((note) => intersects(box, note.box, 3));
   const targetText =
     targetCents === undefined
       ? undefined
@@ -520,7 +583,7 @@ function ChartPlot({
     targetBox &&
     fitsPlot(targetBox) &&
     !hitsMark(targetBox) &&
-    clearsGaps(targetBox);
+    clearsAnnotations(targetBox);
   const todayText = checkedToday && `Today ${price(checkedToday.cents / 100)}`;
   const todayLabelX = plot.right - 15;
   const todayLabelY = checkedToday && y(checkedToday.cents) - 6;
@@ -532,8 +595,14 @@ function ChartPlot({
     todayBox &&
     fitsPlot(todayBox) &&
     !hitsMark(todayBox) &&
-    clearsGaps(todayBox) &&
+    clearsAnnotations(todayBox) &&
     !(inlineTarget && intersects(todayBox, targetBox, 3));
+  const currentCaption = active
+    ? pointLabel(active)
+    : current &&
+      (inlineToday
+        ? `${current.storeId ? `at ${storeName(current.storeId)} · ` : ""}checked ${checked}`
+        : checkedLabel(current, today));
 
   return (
     <>
@@ -542,9 +611,14 @@ function ChartPlot({
         className="price-chart-plot"
         viewBox={`0 0 ${width} ${height}`}
         data-plot-bottom={plot.bottom}
-        role="group"
-        aria-label="Observed price history"
-        aria-description={`Gaps mark days with no price observation.${gaps.map(({ from, to }) => ` No data: ${observationDates(from, to)}.`).join("")}`}
+        role={hasScale ? "group" : undefined}
+        aria-hidden={!hasScale || undefined}
+        aria-label={hasScale ? "Observed price history" : undefined}
+        aria-description={
+          gaps.length
+            ? `Gaps mark days with no price observation.${gaps.map(({ from, to }) => ` No data: ${observationDates(from, to)}.`).join("")}`
+            : undefined
+        }
       >
         <defs>
           <pattern
@@ -599,20 +673,24 @@ function ChartPlot({
             d={`M ${plot.left} ${plot.top} V ${axisY} H ${plot.right}`}
             aria-hidden="true"
           />
-          <text x="51" y={y(max)} dy=".35em" textAnchor="end">
-            {price(max / 100)}
-          </text>
-          {min !== max && min !== targetCents && (
-            <text x="51" y={y(min)} dy=".35em" textAnchor="end">
-              {price(min / 100)}
-            </text>
+          {hasScale && (
+            <>
+              <text x="51" y={y(max)} dy=".35em" textAnchor="end">
+                {price(max / 100)}
+              </text>
+              {min !== max && min !== targetCents && (
+                <text x="51" y={y(min)} dy=".35em" textAnchor="end">
+                  {price(min / 100)}
+                </text>
+              )}
+              <text x={plot.left} y={dateY}>
+                {sinceText}
+              </text>
+              <text x={plot.right} y={dateY} textAnchor="end">
+                {todayDate}
+              </text>
+            </>
           )}
-          <text x={plot.left} y={height - 4}>
-            Since {dayLabel.format(since * dayMs)}
-          </text>
-          <text x={plot.right} y={height - 4} textAnchor="end">
-            {dayLabel.format(today * dayMs)}
-          </text>
         </g>
         {targetCents !== undefined && targetY !== undefined && (
           <g className="price-chart-target">
@@ -627,9 +705,25 @@ function ChartPlot({
             )}
           </g>
         )}
-        <g clipPath={`url(#${clipId})`}>
-          <path className="price-chart-line" d={path} aria-hidden="true" />
-        </g>
+        {drawable && (
+          <g clipPath={`url(#${clipId})`}>
+            <path className="price-chart-line" d={path} aria-hidden="true" />
+          </g>
+        )}
+        {plotNote.length > 0 && (
+          <text
+            className="price-chart-sparse-note"
+            x={noteX}
+            textAnchor="middle"
+          >
+            {plotNote.map(({ text, baseline }, index) => (
+              <tspan key={text} x={noteX} y={baseline}>
+                {index > 0 && " "}
+                {text}
+              </tspan>
+            ))}
+          </text>
+        )}
         {steps.map((point) => {
           const key = point.day;
           const cx = x(point.day);
@@ -663,26 +757,13 @@ function ChartPlot({
             >
               <circle className="price-visual-hit" cx={cx} cy={cy} r="7" />
               {isToday ? (
-                <g aria-hidden="true">
-                  <circle
-                    className="price-chart-today-ring"
-                    cx={cx}
-                    cy={cy}
-                    r="5.5"
-                  />
-                  <polygon
-                    className="price-chart-arrow"
-                    points={arrowShape[direction]}
-                    transform={`translate(${cx} ${cy})`}
-                    data-direction={direction}
-                  />
-                  <circle
-                    className="price-chart-mark"
-                    cx={cx}
-                    cy={cy}
-                    r="1.5"
-                  />
-                </g>
+                <polygon
+                  className="price-chart-arrow"
+                  points={arrowShape[direction]}
+                  transform={`translate(${cx} ${cy})`}
+                  data-direction={direction}
+                  aria-hidden="true"
+                />
               ) : (
                 <circle className="price-chart-mark" cx={cx} cy={cy} r={2.5} />
               )}
@@ -718,27 +799,60 @@ function ChartPlot({
           </g>
         )}
       </svg>
-      <p className="price-chart-caption" aria-live="polite">
-        {active
-          ? pointLabel(active)
-          : inlineToday
-            ? current?.storeId && `Checked at ${storeName(current.storeId)}`
-            : current && checkedLabel(current, today)}
-        {targetText && !inlineTarget && (
-          <span className="price-chart-target-note">
-            <svg width="16" height="2" aria-hidden="true">
-              <path d="M 0 1 H 16" />
-            </svg>
-            {targetText}
-          </span>
+      <div className="price-chart-caption">
+        {onRetry && targetText && (
+          <TargetNote
+            text={`${targetText}${gameTitle ? ` · ${gameTitle}` : ""}`}
+          />
         )}
-      </p>
-      {marksOverlap && (
-        <p className="price-chart-observations">
-          {`${plural(observations.length, "price")} observed · ${observationDates(first.day, last.day)}`}
-        </p>
-      )}
+        <div className={onRetry ? "price-chart-outage" : undefined}>
+          <span role="status">{status ?? currentCaption}</span>
+          {onRetry && (
+            <>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                className="price-chart-retry"
+                onClick={onRetry}
+              >
+                Try again
+              </button>
+            </>
+          )}
+        </div>
+        {status && currentCaption && <p>{currentCaption}</p>}
+        {noteInCaption && (
+          <p>1 price observed · the line starts on the second day</p>
+        )}
+        <div className="price-chart-legend">
+          {!onRetry && targetText && !inlineTarget && (
+            <TargetNote text={targetText} />
+          )}
+          {labelledGaps.some(({ visible }) => !visible) && (
+            <span className="price-chart-gap-note">
+              <span aria-hidden="true" />
+              No data
+            </span>
+          )}
+        </div>
+        {marksOverlap && (
+          <p className="price-chart-observations">
+            {`${plural(observations.length, "price")} observed · ${observationDates(first.day, last.day)}`}
+          </p>
+        )}
+      </div>
     </>
+  );
+}
+
+function TargetNote({ text }: { text: string }) {
+  return (
+    <span className="price-chart-target-note">
+      <svg width="16" height="2" aria-hidden="true">
+        <path d="M 0 1 H 16" />
+      </svg>
+      {text}
+    </span>
   );
 }
 
@@ -754,25 +868,35 @@ export function PriceChart({
   changePeriod,
   history,
   historyError,
+  pending,
   loading,
   drawChart,
-  anyDrawableHistory,
   unavailable,
+  onRetry,
 }: ReturnType<typeof useWishlistPriceChart> & {
+  pending: boolean;
   unavailable: boolean;
+  onRetry: () => void;
 }) {
-  const periodHint = useId();
   const periodStart = today - days + 1;
   const since = Math.max(periodStart, firstDay ?? today);
   const start = Math.max(periodStart, (firstDay ?? today) - 1);
-  const compact = unavailable && !anyDrawableHistory && !current;
-  const historyReady = history !== undefined && !loading && !compact;
-  const showHint = historyReady && !hasDrawableHistory;
-  const recentPoints = points.slice(-2);
+  const busy = pending || (loading && !unavailable);
+  const drawable = drawChart && !busy;
+  const outage = !busy && unavailable && !drawable && !current;
+  const status = busy
+    ? "Loading price history…"
+    : outage
+      ? "Price history returns when store prices load."
+      : historyError
+        ? "Price history unavailable"
+        : points.length === 0
+          ? "No prices observed yet"
+          : undefined;
   const datedLow = history?.allTimeLow;
   const lowDay = datedLow ? dayNumber(datedLow.date) : null;
   const lowInChart =
-    drawChart &&
+    drawable &&
     datedLow &&
     lowDay !== null &&
     lowDay >= start &&
@@ -780,56 +904,12 @@ export function PriceChart({
       ? { day: lowDay, cents: toCents(datedLow.price) }
       : undefined;
 
-  // The outage state keeps the loading frame (axis and saved target, no
-  // skeleton bars), so learning that stores are down never shifts the page.
-  if (loading || compact)
-    return (
-      <figure
-        className={
-          compact
-            ? "price-chart price-chart-loading price-chart-unavailable"
-            : "price-chart price-chart-loading"
-        }
-        role="group"
-        aria-label="Wishlist price history"
-      >
-        <div className="price-chart-header" aria-hidden="true">
-          <span className="price-chart-skeleton-picker" />
-          <div className="price-chart-periods price-chart-skeleton-periods">
-            {periods.map((period) => (
-              <span key={period} />
-            ))}
-          </div>
-        </div>
-        <svg
-          className="price-chart-plot"
-          viewBox="0 0 320 107"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          <path className="price-chart-axis" d="M 57 18 V 88 H 303" />
-          {target !== undefined && (
-            <g className="price-chart-target">
-              <path d="M 57 57 H 303" />
-            </g>
-          )}
-        </svg>
-        <p className="price-chart-caption" role="status">
-          {compact
-            ? "Price history returns when store prices load."
-            : "Loading price history…"}
-        </p>
-        <p className="price-chart-low-note" aria-hidden="true">
-          <span className="price-chart-skeleton-low" />
-        </p>
-      </figure>
-    );
-
   return (
     <figure
-      className="price-chart"
+      className={outage ? "price-chart price-chart-unavailable" : "price-chart"}
       role="group"
       aria-label="Wishlist price history"
+      aria-busy={busy}
     >
       <div className="price-chart-header">
         <div className="price-chart-game">
@@ -855,110 +935,72 @@ export function PriceChart({
           )}
           {heading && <p className="price-chart-game-gap">{heading}</p>}
         </div>
-        {historyReady && (
-          <div className="price-chart-controls">
-            <div
-              className="price-chart-periods"
-              role="group"
-              aria-label="Price history period"
-            >
-              {periods.map((period, index) => {
-                const enabled = available[index];
-                const reason =
-                  hasDrawableHistory || available.some(Boolean)
-                    ? "No older prices yet"
-                    : "More history needed";
-                return (
-                  <button
-                    key={period}
-                    type="button"
-                    aria-label={`${period} days`}
-                    aria-pressed={period === days}
-                    aria-disabled={enabled ? undefined : true}
-                    aria-description={!enabled ? reason : undefined}
-                    title={!enabled ? reason : undefined}
-                    aria-describedby={
-                      !enabled && showHint ? periodHint : undefined
-                    }
-                    onClick={() => {
-                      if (enabled) changePeriod(period);
-                    }}
-                  >
-                    {period}d
-                  </button>
-                );
-              })}
-            </div>
-            {showHint && (
-              <p id={periodHint} className="price-chart-period-hint">
-                More history needed
-              </p>
-            )}
+        {busy ? (
+          <div
+            className="price-chart-periods price-chart-skeleton-periods"
+            aria-hidden="true"
+          >
+            {periods.map((period) => (
+              <span key={period} />
+            ))}
           </div>
+        ) : (
+          hasDrawableHistory && (
+            <div className="price-chart-controls">
+              <div
+                className="price-chart-periods"
+                role="group"
+                aria-label="Price history period"
+              >
+                {periods.map((period, index) => {
+                  const enabled = available[index];
+                  const reason = enabled ? undefined : "No older prices yet";
+                  return (
+                    <button
+                      key={period}
+                      type="button"
+                      aria-label={`${period} days`}
+                      aria-pressed={period === days}
+                      aria-disabled={enabled ? undefined : true}
+                      aria-description={reason}
+                      title={reason}
+                      onClick={() => {
+                        if (enabled) changePeriod(period);
+                      }}
+                    >
+                      {period}d
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )
         )}
       </div>
-      {drawChart ? (
-        <ChartPlot
-          key={`${game?.steamAppId}-${days}`}
-          observations={points}
-          current={current}
-          target={target}
-          start={start}
-          since={since}
-          today={today}
-          low={lowInChart}
-        />
-      ) : (
-        <div className="price-chart-empty">
-          {recentPoints.length > 0 && (
-            <ol
-              className={
-                recentPoints.length === 1 && current
-                  ? "price-chart-recent price-chart-current"
-                  : "price-chart-recent"
-              }
-              aria-label="Recent price observations"
-              role="list"
-            >
-              {recentPoints.map((point, index) => (
-                <li key={point.day}>
-                  {index > 0 && <span aria-hidden="true">→ </span>}
-                  <time
-                    dateTime={new Date(point.day * dayMs)
-                      .toISOString()
-                      .slice(0, 10)}
-                  >
-                    {recentPoints.length === 1 && point === current
-                      ? checkedLabel(point, today)
-                      : `${dayLabel.format(point.day * dayMs)} ${price(point.cents / 100)}${point.storeId ? ` · ${storeName(point.storeId)}` : ""}`}
-                  </time>
-                </li>
-              ))}
-            </ol>
-          )}
-          <p role="status">
-            {historyError
-              ? "Price history unavailable"
-              : [
-                  firstDay !== undefined &&
-                    `Tracking since ${dayLabel.format(firstDay * dayMs)}`,
-                  points.length !== 2 &&
-                    `${plural(points.length, "price")} observed`,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-          </p>
-        </div>
-      )}
-      {(datedLow != null || drawChart) && (
-        <p
-          className="price-chart-low-note"
-          aria-hidden={datedLow ? undefined : true}
-        >
-          {datedLow &&
-            `Lowest ever ${price(datedLow.price)} · ${monthLabel.format(Date.parse(datedLow.date))} (CheapShark)`}
-        </p>
-      )}
+      <ChartPlot
+        key={`${game?.steamAppId}-${days}`}
+        observations={busy || outage ? [] : points}
+        drawable={drawable}
+        current={busy ? undefined : current}
+        target={busy ? undefined : target}
+        gameTitle={game?.title}
+        start={start}
+        since={since}
+        today={today}
+        low={lowInChart}
+        status={status}
+        onRetry={outage ? onRetry : undefined}
+      />
+      <p
+        className="price-chart-low-note"
+        aria-hidden={busy || outage || !datedLow || undefined}
+      >
+        {busy ? (
+          <span className="price-chart-skeleton-low" />
+        ) : datedLow && !outage ? (
+          `Lowest ever ${price(datedLow.price)} · ${monthLabel.format(Date.parse(datedLow.date))} (CheapShark)`
+        ) : null}
+      </p>
     </figure>
   );
 }

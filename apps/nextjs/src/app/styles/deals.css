@@ -15,7 +15,7 @@
   }
 
   @media (768px <= width < 900px) {
-    .deals-page .page-heading:has(> .page-heading-visual) {
+    .deals-page .page-heading:has(.price-radar, .deals-radar-space) {
       display: block;
       padding: 0;
     }
@@ -27,7 +27,6 @@
     word-spacing: 0.08em;
   }
 
-  .deal-status-short,
   .ledger-edition-label {
     display: none;
   }
@@ -58,8 +57,16 @@
       min-height: max(0px, calc(244px - 8svh));
     }
 
-    .deals-page .page-heading:has(.price-radar, .deals-radar-space) {
+    .deals-page
+      .page-heading:has(
+        .price-radar,
+        .deals-radar-space,
+        .deals-saved-summary
+      ) {
       grid-template-columns: minmax(0, 1fr) 518px;
+    }
+
+    .deals-page .page-heading:has(.price-radar, .deals-radar-space) {
       min-height: 252px;
     }
 
@@ -69,6 +76,20 @@
       display: block;
       width: 100%;
     }
+  }
+
+  .deals-saved-summary {
+    color: var(--muted-foreground);
+    font-size: 14px;
+    line-height: 20px;
+  }
+
+  .deals-page .deals-inline-action {
+    display: inline-block;
+    min-width: 44px;
+    padding-block: 12px;
+    margin-block: -12px;
+    line-height: 20px;
   }
 
   .deal-results {
@@ -180,6 +201,22 @@
     color: inherit;
   }
 
+  .deal-saved-tag {
+    display: block;
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    line-height: 12px;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .deal-sale-meta {
+    flex-wrap: wrap;
+    justify-content: end;
+    column-gap: 6px;
+  }
+
   .deal-results .steam-line {
     display: block;
     min-width: 0;
@@ -272,6 +309,10 @@
 
   .deal-ledger-header > :first-child {
     grid-column: 3;
+  }
+
+  .deal-ledger-header > .deal-steam-sale-header {
+    grid-column: 2 / 4;
   }
 
   .deal-row {
@@ -674,7 +715,7 @@
     }
 
     .deal-results .deal-title > a {
-      display: inline !important;
+      display: inline;
     }
 
     .deal-results .deal-featured .deal-heading {
@@ -724,6 +765,11 @@
     .deal-results .deal-price {
       font: inherit;
       font-weight: 600;
+    }
+
+    .deal-results .deal-sale-meta {
+      display: inline-flex;
+      margin-inline-start: 6px;
     }
 
     .deal-results .deal-price-store,
@@ -984,17 +1030,12 @@
 
   /* Status and savings fit on one line at split widths. */
   @media (768px <= width < 1024px) {
-    .deal-results .deal-row :is(.deal-saving-word, .deal-status-full) {
+    .deal-results .deal-row .deal-saving-word {
       position: absolute;
       width: 1px;
       height: 1px;
       overflow: hidden;
       clip-path: inset(50%);
-      white-space: nowrap;
-    }
-
-    .deal-results .deal-row .deal-status-short {
-      display: inline;
       white-space: nowrap;
     }
 
@@ -1037,8 +1078,17 @@
     font-weight: 400;
   }
 
-  .deal-row[data-uncompared] :is(.deal-row-price, .deal-steam-quote) {
+  .deal-row[data-uncompared] .deal-row-price {
     height: auto;
+  }
+
+  .deal-row[data-uncompared] .deal-title-status .deal-steam-quote {
+    display: inline;
+  }
+
+  .deal-row[data-uncompared] .deal-title-status .deal-steam-age {
+    display: inline;
+    white-space: normal;
   }
 
   .deal-row[data-uncompared] .deal-buy {
@@ -1065,6 +1115,35 @@
       padding-block: 1px 2px;
     }
 
+    /* Share the title column with the status while the other cells span both
+       lines. On phones the status stays inline in the price ledger. */
+    .deal-row[data-uncompared]:has(.deal-title-status) {
+      align-content: center;
+    }
+
+    .deal-row[data-uncompared]:has(.deal-title-status)
+      :is(.deal-row-art, .deal-row-price, .deal-actions) {
+      grid-row: 1 / span 2;
+    }
+
+    .deal-row[data-uncompared]:has(.deal-title-status) .deal-row-price {
+      grid-column: 3;
+    }
+
+    .deal-row[data-uncompared]:has(.deal-title-status) .deal-row-heading {
+      grid-area: 1 / 2;
+      align-self: end;
+    }
+
+    .deal-results .deal-row .deal-title-status {
+      display: block;
+      grid-area: 2 / 2;
+      align-self: start;
+      color: var(--muted-foreground);
+      font-size: 12px;
+      line-height: 16px;
+    }
+
     .deal-row[data-uncompared] .deal-row-art {
       justify-self: end;
     }
@@ -1082,11 +1161,12 @@
       vertical-align: top;
     }
 
-    .deal-row-title-text {
-      display: block;
+    .deal-row[data-uncompared] .deal-row-title-text {
+      display: -webkit-box;
       overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      text-wrap: pretty;
     }
 
     .deal-row[data-uncompared] .deal-heading > .deal-store {
@@ -1094,7 +1174,7 @@
     }
 
     .deal-row[data-uncompared] .deal-actions {
-      grid-column: 5 / -1;
+      grid-column: 4 / -1;
       grid-template-columns: minmax(0, max-content) 44px;
       justify-content: end;
       gap: 8px;
@@ -1105,15 +1185,6 @@
       :is(.action, .track-toggle-button) {
       min-width: 44px;
       padding-block: 0;
-    }
-
-    .deal-row[data-uncompared] .deal-buy {
-      white-space: nowrap;
-    }
-
-    .deal-row[data-uncompared] .deal-buy-full {
-      overflow: hidden;
-      text-overflow: ellipsis;
     }
 
     .deal-row[data-uncompared] .deal-buy > :last-child {
@@ -1153,19 +1224,22 @@
 
     .deal-ledger-rows[data-group-uncompared] > .deal-row[data-steam-miss] {
       grid-column: auto;
-      grid-template-columns: 64px minmax(0, 1fr) max-content fit-content(50%);
+      /* Fixed price and action tracks keep prices aligned down the column. */
+      grid-template-columns: 64px minmax(0, 1fr) 56px minmax(0, 46%);
       column-gap: 8px;
-    }
-
-    .deal-ledger-rows[data-group-uncompared]
-      > [data-steam-miss]
-      .deal-steam-quote {
-      @apply sr-only;
     }
 
     .deal-ledger-rows[data-group-uncompared] > [data-steam-miss] .deal-actions {
       grid-column: 4;
       grid-template-columns: minmax(0, max-content) 72px;
+    }
+
+    /* Half-width rows can't fit "Buy at Green Man Gaming": drop the verb,
+       never the store (the link's accessible name keeps the verb). */
+    .deal-ledger-rows[data-group-uncompared]
+      > [data-steam-miss]
+      .deal-buy-verb {
+      display: none;
     }
   }
 
@@ -1178,6 +1252,42 @@
     /* A pending check keeps the full ledger until its result is known. */
     .deal-results .deal-row[data-uncompared] .deal-ledger {
       min-height: 0;
+    }
+  }
+
+  /* Steam's own sales while other stores are unreachable: nothing is
+     compared, so these read as ordinary offers, not muted misses. */
+  .deal-row[data-steam-sale] .deal-title {
+    color: var(--foreground);
+    font-size: 15px;
+    font-weight: 500;
+  }
+
+  @media (width >= 768px) {
+    .deal-ledger-header > .deal-steam-sale-header {
+      grid-column: 3 / 5;
+      justify-self: end;
+    }
+
+    /* Price, was-price and discount on one line across the price and
+       Steam columns. */
+    .deal-row[data-steam-sale] .deal-row-price {
+      display: flex;
+      grid-column: 3 / 5;
+      align-items: baseline;
+      justify-content: end;
+      gap: 8px;
+      white-space: nowrap;
+    }
+
+    .deal-row[data-steam-sale] .deal-sale-meta {
+      display: inline-flex;
+      flex-wrap: nowrap;
+      margin: 0;
+    }
+
+    .deal-row[data-steam-sale] .deal-actions {
+      grid-column: 5 / -1;
     }
   }
 }
