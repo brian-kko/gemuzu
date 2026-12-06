@@ -206,6 +206,7 @@ export function useWishlistPriceChart(
     today: chosen?.today ?? mountedDay,
     history: chosen?.history?.data,
     historyError: chosen?.history?.isError && !chosen.history.data,
+    retryHistory: () => void chosen?.history?.refetch(),
     loading,
     view,
     drawChart,
@@ -357,6 +358,7 @@ function ChartPlot({
   status,
   onRetry,
   showRetry,
+  onRetryHistory,
 }: {
   observations: ChartPoint[];
   drawable: boolean;
@@ -372,6 +374,8 @@ function ChartPlot({
   onRetry: (() => void) | undefined;
   /** False when the page owns the one retry control. */
   showRetry: boolean;
+  /** Only the history failed: retry just that, keeping the current price. */
+  onRetryHistory: (() => void) | undefined;
 }) {
   const clipId = useId();
   const svg = useRef<SVGSVGElement>(null);
@@ -815,6 +819,18 @@ function ChartPlot({
         )}
         <div className={onRetry ? "price-chart-outage" : undefined}>
           <span role="status">{status ?? currentCaption}</span>
+          {onRetryHistory && (
+            <>
+              <span aria-hidden="true"> · </span>
+              <button
+                type="button"
+                className="price-chart-retry"
+                onClick={onRetryHistory}
+              >
+                Retry history
+              </button>
+            </>
+          )}
           {onRetry && showRetry && (
             <>
               <span aria-hidden="true">·</span>
@@ -876,6 +892,7 @@ export function PriceChart({
   changePeriod,
   history,
   historyError,
+  retryHistory,
   pending,
   loading,
   drawChart,
@@ -1006,6 +1023,11 @@ export function PriceChart({
         status={status}
         onRetry={outage ? onRetry : undefined}
         showRetry={showRetry && !offline}
+        onRetryHistory={
+          historyError && !outage && !busy && !offline
+            ? retryHistory
+            : undefined
+        }
       />
       <p
         className="price-chart-low-note"

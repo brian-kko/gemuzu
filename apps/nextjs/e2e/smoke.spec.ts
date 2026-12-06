@@ -333,6 +333,8 @@ const wishlistHistoryFixtures = new WeakMap<
   Page,
   { ago: number; price: number; storeId: string }[]
 >();
+/** Pages whose next price-history request fails (one failure each). */
+const failingHistory = new WeakSet<Page>();
 
 // Browser integration uses the actual tRPC serialization protocol with deterministic
 // upstream results, so tests do not depend on credentials, PostgreSQL, or live sales.
@@ -556,6 +558,10 @@ test.beforeEach(async ({ page }) => {
       getPriceHistory: t.procedure
         .input(PriceHistoryInputSchema)
         .query(({ input }) => {
+          if (failingHistory.has(page)) {
+            failingHistory.delete(page);
+            throw new Error("Price history unavailable");
+          }
           const date = (ago: number) =>
             new Date(Date.now() - ago * 86_400_000).toISOString();
           const observations = wishlistHistoryFixtures.get(page) ?? [
@@ -6287,6 +6293,37 @@ test("Deals reports partial wishlist coverage and retries only the failed check"
   expect(checks.filter((id) => id === 1145360)).toHaveLength(hadesChecks);
   expect(checks.filter((id) => id === 553850)).toHaveLength(failedChecks + 1);
   expect((await strip.boundingBox())?.height).toBe(before?.height);
+});
+
+test("a failed price history offers Retry history and keeps the current price", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  failingHistory.add(page);
+  await page.goto("/wishlist");
+  const chart = page.getByRole("group", { name: "Wishlist price history" });
+  await expect(chart.getByRole("status")).toHaveText(
+    "Price history unavailable",
+  );
+  const retry = chart.getByRole("button", { name: "Retry history" });
+  await expect(retry).toBeVisible();
+  await retry.click();
+  await expect(
+    chart.getByRole("button", { name: "Retry history" }),
+  ).toHaveCount(0);
+  await expect(chart.locator(".price-chart-line")).toHaveAttribute(
+    "d",
+    /\b[HLV]\s/,
+  );
+  // The deliberate history failure is the only expected error.
+  const errors = browserErrors.get(page) ?? [];
+  errors.splice(
+    0,
+    errors.length,
+    ...errors.filter(
+      (text) => !/Price history unavailable|getPriceHistory/.test(text),
+    ),
+  );
 });
 
 test("while other stores are paused, Wishlist gives the next check time instead of a retry", async ({
