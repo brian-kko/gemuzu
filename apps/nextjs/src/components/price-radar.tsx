@@ -209,7 +209,7 @@ export function PriceRadar({
                 onBlur={() => setFocused(undefined)}
                 onKeyDown={(event) => moveFocus(event, index)}
               >
-                <circle className="price-radar-hit" cx={x} cy={y} r="9" />
+                <circle className="price-radar-hit" cx={x} cy={y} r="12" />
                 <g className="price-radar-dot" aria-hidden="true">
                   <circle className="price-radar-focus" cx={x} cy={y} r="9" />
                   {dot === best && (

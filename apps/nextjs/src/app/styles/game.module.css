@@ -17,6 +17,10 @@
     -webkit-line-clamp: 2;
   }
 
+  .descriptionSlot :global(.hero-description[data-expanded]) {
+    -webkit-line-clamp: unset;
+  }
+
   @media (min-width: 640px) {
     .heroDetails {
       grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);

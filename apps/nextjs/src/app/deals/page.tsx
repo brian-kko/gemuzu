@@ -892,6 +892,13 @@ export default function DealsPage() {
           .filter((id) => id != null && owned.has(id)),
       ).size
     : 0;
+  // Offers behind the games shown (after filters and hidden owned games).
+  const visibleOffers = matchingOffers.filter(
+    (deal) =>
+      !filters.hideOwned ||
+      deal.steamAppId == null ||
+      !owned.has(deal.steamAppId),
+  ).length;
   const moreActive =
     (filters.maxPrice !== undefined && filters.maxPrice !== 14.99) ||
     (filters.minDiscount > 0 && filters.minDiscount !== 50) ||
@@ -1122,8 +1129,9 @@ export default function DealsPage() {
             {steamFallback ? (
               // As narrow as the Stores picker it replaces, so the toolbar
               // keeps its rows when the page falls back to Steam.
-              <p className="text-muted-foreground text-sm">
-                Stores: Steam only
+              <p className="store-picker-static">
+                Stores
+                <span className="picker-value">Steam only</span>
                 <span className="sr-only"> until other stores respond</span>
               </p>
             ) : (
@@ -1274,9 +1282,13 @@ export default function DealsPage() {
                 ? "Waiting for a connection"
                 : deals.isPending
                   ? "Finding offers…"
-                  : `${plural(groups.length, "game")} from ${plural(loaded.length, "offer")}${
-                      hidden ? ` · ${hidden} hidden by your filters` : ""
-                    }`}
+                  : `${plural(groups.length, "game")}${
+                      // "from N offers" only when several stores' offers are
+                      // grouped; one offer per game (e.g. Steam-only) is noise.
+                      visibleOffers > groups.length
+                        ? ` from ${plural(visibleOffers, "offer")}`
+                        : ""
+                    }${hidden ? ` · ${hidden} hidden by your filters` : ""}`}
               {!offline && !deals.isPending && hiddenOwnedCount > 0 && (
                 <>
                   {" · "}

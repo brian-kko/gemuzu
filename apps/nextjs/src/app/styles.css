@@ -601,7 +601,7 @@
 
     @apply text-sm font-semibold tracking-[0.1em] uppercase;
   }
-  /* Where labels can wrap ("Paid for, never played"), reserve two lines so
+  /* Where labels can wrap ("Spent on unplayed games"), reserve two lines so
      the values in a row stay aligned. */
   @media (max-width: 1279px) {
     .metric-card dt {
@@ -840,6 +840,13 @@
   .popover-picker summary::after {
     content: "▾";
     @apply text-muted-foreground text-xs;
+  }
+  /* Steam-only fallback: the Stores control as a fixed, non-interactive pill
+     (same shape as the picker it replaces), not stray text. */
+  .store-picker-static {
+    @apply text-muted-foreground flex min-h-9 items-center gap-2 rounded-full border px-3.5 text-sm font-medium;
+    border-color: var(--border);
+    border-style: dashed;
   }
   /* Sign in: a button-shaped summary and a small menu of providers. */
   .sign-in-picker summary {
@@ -1204,6 +1211,11 @@
   .collection-search input {
     @apply sm:w-72;
   }
+  /* Sort menus fit their longest option instead of wrapping it. */
+  .collection-search select {
+    min-width: max-content;
+    white-space: nowrap;
+  }
   .collection-search .segmented {
     @apply col-span-full justify-self-start;
   }
@@ -1409,6 +1421,12 @@
   .ledger-table th,
   .ledger-table td {
     @apply border-b px-4 py-3 text-left align-middle;
+  }
+  /* Short values ("Not set", "Steam · not confirmed") stay on one line. */
+  .ledger-table th,
+  .ledger-table td > button,
+  .ledger-table td .cell-edit {
+    white-space: nowrap;
   }
   .ledger-table thead th {
     @apply text-muted-foreground text-xs font-medium;
@@ -2035,7 +2053,8 @@
 
   /* Bottom tab bar on phones (also used by the installed PWA). */
   .nav-links {
-    @apply bg-background/97 fixed inset-x-0 bottom-0 z-30 grid h-auto grid-cols-5 border-t;
+    /* Opaque: scrolled text must not show through the tab bar. */
+    @apply bg-background fixed inset-x-0 bottom-0 z-30 grid h-auto grid-cols-5 border-t;
     padding-bottom: env(safe-area-inset-bottom);
   }
   .nav-link {
