@@ -322,6 +322,12 @@
   .collection-chip span {
     color: var(--signal);
   }
+  .collection-chip :is(.chip-label-full, .chip-label-short) {
+    color: inherit;
+  }
+  .collection-chip .chip-label-short {
+    display: none;
+  }
 
   /* ---------- Filters, tabs, chips ---------- */
   .chip-scroller {

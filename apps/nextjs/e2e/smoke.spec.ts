@@ -30,6 +30,8 @@ import {
   UpsertBacklogItemSchema,
 } from "@acme/validators";
 
+import { mockDeals } from "../ux/deal-fixtures";
+
 type Backup = z.infer<typeof BacklogExportSchema>;
 const backup: Backup = {
   version: 1,
@@ -6354,6 +6356,25 @@ test("a failed price history offers Retry history and keeps the current price", 
     ),
   );
 });
+
+for (const width of [768, 840, 1024])
+  test(`a wishlisted deck card keeps its price in line at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 1200 });
+    await mockDeals(page, "compared");
+    await page.goto("/deals");
+    const deck = page.locator(".deal-grid .deal-card");
+    await expect(deck).toHaveCount(3);
+    // Hades is on the sample wishlist.
+    await expect(deck.locator(".collection-chip")).toHaveCount(1);
+    const tops = await deck
+      .locator(".deal-price")
+      .evaluateAll((prices) =>
+        prices.map((price) => price.getBoundingClientRect().top),
+      );
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(2);
+  });
 
 test("while other stores are paused, Home's alert tile says so once", async ({
   page,
