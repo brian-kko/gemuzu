@@ -8,6 +8,7 @@ import { cn } from "@acme/ui";
 import {
   BacklogExportSchema,
   defaultPlatform,
+  isRiotGame,
   itemPlatform,
   platformNames,
   purchaseStoreNames,
@@ -17,6 +18,7 @@ import type { BacklogItem } from "~/components/backlog-provider";
 import { AddGameButton } from "~/components/add-game";
 import { useBacklog } from "~/components/backlog-provider";
 import { canLaunch } from "~/components/collection";
+import { EmptyArt } from "~/components/empty-art";
 import {
   GameArt,
   GameLink,
@@ -106,6 +108,8 @@ function PlatformSelect({
   item: BacklogItem;
   onChange: (platform: Platform | undefined) => void;
 }) {
+  if (isRiotGame(item.steamAppId)) return <span>{platformNames.riot}</span>;
+
   return (
     <select
       className="form-control w-full"
@@ -116,7 +120,7 @@ function PlatformSelect({
       }
     >
       <option value="">
-        {`${platformNames[defaultPlatform(item.purchaseStore)]} (unconfirmed)`}
+        {`${platformNames[defaultPlatform(item.purchaseStore, item.steamAppId)]} · not confirmed`}
       </option>
       {(Object.keys(platformNames) as Platform[]).map((key) => (
         <option key={key} value={key}>
@@ -165,12 +169,9 @@ function purchaseSummary(item: BacklogItem) {
     : "";
   const platform = itemPlatform(item);
   // Make the launcher assumption visible until the user confirms it.
-  const plays = item.platform
-    ? platform === "steam"
-      ? ""
-      : ` · plays on ${platformNames[platform]}`
-    : ` · plays on ${platformNames[platform]} (unconfirmed)`;
-  return `${paid}${from}${plays}`;
+  const confirmed = Boolean(item.platform) || isRiotGame(item.steamAppId);
+  const launcher = `${platformNames[platform]}${confirmed ? "" : " · not confirmed"}`;
+  return `${launcher} · ${paid}${from}`;
 }
 
 function LibraryCard({ item }: { item: BacklogItem }) {
@@ -321,7 +322,9 @@ function LibraryRow({ item }: { item: BacklogItem }) {
         )}
       </td>
       <td>
-        {editingPlatform ? (
+        {isRiotGame(item.steamAppId) ? (
+          platformNames.riot
+        ) : editingPlatform ? (
           <PlatformSelect
             item={item}
             onChange={(platform) => {
@@ -333,14 +336,14 @@ function LibraryRow({ item }: { item: BacklogItem }) {
           <button
             type="button"
             className="cell-edit"
-            aria-label={`${platformNames[itemPlatform(item)]}${item.platform ? "" : " (unconfirmed)"}: edit launcher for ${item.title}`}
+            aria-label={`${platformNames[itemPlatform(item)]}${item.platform ? "" : " · not confirmed"}: edit launcher for ${item.title}`}
             onClick={() => setEditingPlatform(true)}
           >
             {platformNames[itemPlatform(item)]}
             {!item.platform && (
               <span className="text-muted-foreground text-xs">
                 {" "}
-                (unconfirmed)
+                · not confirmed
               </span>
             )}
           </button>
@@ -502,6 +505,22 @@ function readStatus(): Filter {
     : "all";
 }
 
+// Playing first, then the backlog, then finished games: the hand you'd play.
+const deckRank = (status?: string | null) =>
+  status === "playing" ? 0 : status === "completed" ? 2 : 1;
+function deckGames(
+  items: {
+    steamAppId: number;
+    title: string;
+    completionStatus?: string | null;
+  }[],
+) {
+  return [...items]
+    .sort((a, b) => deckRank(a.completionStatus) - deckRank(b.completionStatus))
+    .slice(0, 7)
+    .map(({ steamAppId, title }) => ({ steamAppId, title }));
+}
+
 export default function LibraryPage() {
   const { items, isLoading, error } = useBacklog();
   const [filter, setFilter] = useState<Filter>("all");
@@ -592,7 +611,8 @@ export default function LibraryPage() {
             </>
           ) : null
         }
-        art={ownedAll.map((item) => item.steamAppId)}
+        deck={deckGames(ownedAll)}
+        deckTucked
       >
         Every game you own, how far you’ve got, and what you paid at each store.
       </PageHeading>
@@ -667,6 +687,7 @@ export default function LibraryPage() {
         <p role="status">Loading your library…</p>
       ) : !ownedAll.length ? (
         <div className="empty-state space-y-4">
+          <EmptyArt name="library" />
           <p>
             Your library is empty. Add the games you own to track progress and
             spending across stores.

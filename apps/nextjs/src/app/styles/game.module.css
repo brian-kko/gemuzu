@@ -1,0 +1,42 @@
+@layer components {
+  .heroDetails {
+    display: grid;
+    align-items: start;
+    gap: 8px 24px;
+  }
+
+  /* The actions stay next to the title while details load. */
+  .descriptionSlot {
+    min-block-size: 2lh;
+    color: var(--muted-foreground);
+    line-height: 1.625;
+  }
+
+  .descriptionSlot :global(.hero-description) {
+    min-height: 0;
+    -webkit-line-clamp: 2;
+  }
+
+  @media (min-width: 640px) {
+    .heroDetails {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    }
+  }
+
+  .priceCard :global(.price-status) {
+    min-height: 7rem;
+  }
+
+  .outage {
+    display: grid;
+    align-content: start;
+    justify-items: start;
+    gap: 8px;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+  }
+
+  .outage :global(.action) {
+    min-height: 44px;
+  }
+}

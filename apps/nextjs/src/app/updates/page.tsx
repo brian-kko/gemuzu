@@ -6,6 +6,7 @@ import type { NewsTab } from "../_components/backlog-feed";
 import { AddGameButton } from "~/components/add-game";
 import { useBacklog } from "~/components/backlog-provider";
 import { followedGames } from "~/components/collection";
+import { EmptyArt } from "~/components/empty-art";
 import { PageHeading } from "~/components/game-ui";
 import { markNewsSeen, useNewsSeen } from "~/components/news-seen";
 import {
@@ -95,13 +96,14 @@ export default function UpdatesPage() {
             </>
           ) : null
         }
-        art={following.map((game) => game.steamAppId)}
+        deck={following.map(({ steamAppId, title }) => ({ steamAppId, title }))}
       >
         Official patch notes and events from the games you own and watch, in one
         feed. Store promotions are left out.
       </PageHeading>
       {!isLoading && !games.length ? (
         <div className="empty-state space-y-4">
+          <EmptyArt name="updates" />
           <p>
             Add games to your library or wishlist and their patch notes and
             events will appear here.
@@ -180,11 +182,18 @@ export default function UpdatesPage() {
                       </span>
                       <span
                         className="pill-count"
+                        data-empty={count === undefined || count === 0}
                         aria-hidden="true"
                         title={`${countLabel} in the last 30 days`}
                       >
-                        {count ?? "—"}
-                        <span className="updates-count-period">in 30 days</span>
+                        {count !== undefined && count > 0 && (
+                          <>
+                            {count}
+                            <span className="updates-count-period">
+                              in 30 days
+                            </span>
+                          </>
+                        )}
                       </span>
                       <span
                         className="sr-only"

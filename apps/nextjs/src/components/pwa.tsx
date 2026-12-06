@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { usePathname } from "next/navigation";
 
 import { env } from "~/env";
 
@@ -20,6 +21,7 @@ function subscribeOnline(onChange: () => void) {
 
 /** Registers the service worker (production only) and shows offline state. */
 export function PwaSupport() {
+  const pathname = usePathname();
   const online = useSyncExternalStore(
     subscribeOnline,
     () => navigator.onLine,
@@ -32,7 +34,8 @@ export function PwaSupport() {
         .register(`/sw.js?v=${env.NEXT_PUBLIC_BUILD_ID ?? "dev"}`)
         .catch(() => undefined);
   }, []);
-  if (online) return null;
+  // Deals explains being offline inline; a second notice would repeat it.
+  if (online || pathname.startsWith("/deals")) return null;
   return (
     <p className="offline-banner" role="status">
       You’re offline. Your saved games are still here; prices and news will

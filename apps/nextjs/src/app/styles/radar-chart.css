@@ -1,0 +1,512 @@
+@layer components {
+  .page-heading-visual {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .page-heading-visual:has(.price-radar) {
+    display: none;
+  }
+
+  .price-radar,
+  .price-chart {
+    display: grid;
+    align-content: start;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    color: var(--foreground);
+    font-size: 0.8125rem;
+    line-height: 1.3;
+  }
+
+  .price-visual-heading {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .price-radar-plot,
+  .price-chart-plot {
+    display: block;
+    width: 100%;
+  }
+
+  .price-radar-grid,
+  .price-chart-axis,
+  .price-chart-target {
+    fill: none;
+    stroke: color-mix(in srgb, var(--muted-foreground) 58%, var(--border));
+    stroke-width: 1;
+  }
+
+  :is(
+      .price-radar-grid,
+      .price-chart-axis,
+      .price-chart-target,
+      .price-chart-low
+    )
+    text {
+    fill: var(--muted-foreground);
+    stroke: none;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .price-visual-hit {
+    fill: transparent;
+    stroke: transparent;
+    stroke-width: 8px;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .price-radar-link,
+  .price-chart-step {
+    outline: none;
+  }
+
+  .price-radar-caption,
+  .price-chart-caption,
+  .price-chart-empty,
+  .price-chart-low-note {
+    color: var(--muted-foreground);
+  }
+
+  .price-radar-detail {
+    display: -webkit-box;
+    height: 45px;
+    overflow: hidden;
+    color: var(--foreground);
+    line-height: 15px;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+
+  .price-radar {
+    grid-template-columns: 130px 388px;
+    grid-template-rows: auto auto;
+    align-items: start;
+    align-content: start;
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .price-radar-stage {
+    position: relative;
+    grid-column: 2;
+    grid-row: 1 / 3;
+  }
+
+  .price-radar-key {
+    display: grid;
+    gap: 6px;
+    align-self: end;
+    padding-top: 6px;
+  }
+
+  .price-radar .price-radar-caption {
+    margin-top: 8px;
+  }
+
+  .price-radar-coverage {
+    display: block;
+    font-weight: 600;
+  }
+
+  .price-radar .price-radar-plot {
+    width: 220px;
+    height: 220px;
+    margin-inline: auto;
+    overflow: visible;
+  }
+
+  .price-radar-sector {
+    position: absolute;
+    top: calc(50% + var(--sector-y));
+    /* All the room beside the rim; store names break only between words. */
+    width: calc(50% - 118px);
+    color: var(--muted-foreground);
+    font-size: 12px;
+    line-height: 14px;
+    overflow-wrap: normal;
+    transform: translateY(-50%);
+  }
+
+  .price-radar-sector[data-side="left"] {
+    right: calc(50% + 118px);
+    text-align: right;
+  }
+
+  .price-radar-sector[data-side="right"] {
+    left: calc(50% + 118px);
+  }
+
+  .price-radar-scale {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 5px;
+    color: var(--muted-foreground);
+  }
+
+  .price-radar-scale span::before {
+    display: inline-block;
+    width: 9px;
+    margin-right: 2px;
+    border-top: 1px solid currentColor;
+    vertical-align: middle;
+    content: "";
+  }
+
+  .price-radar-scale [data-dash="2 3"]::before {
+    border-top-style: dotted;
+  }
+
+  .price-radar-scale [data-dash="5 3"]::before {
+    border-top-style: dashed;
+  }
+
+  .price-radar-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 10px;
+    color: var(--muted-foreground);
+  }
+
+  .price-radar-legend li {
+    white-space: nowrap;
+  }
+
+  .price-radar-hit {
+    fill: transparent;
+  }
+
+  @media (pointer: coarse) {
+    .price-radar-hit {
+      r: 22px;
+    }
+  }
+
+  .price-radar-dot {
+    pointer-events: none;
+    color: var(--signal);
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+
+  .price-radar-mark,
+  .price-chart-mark,
+  .price-chart-arrow {
+    fill: currentColor;
+  }
+
+  .price-radar-link[data-saving="tie"] .price-radar-dot {
+    color: var(--muted-foreground);
+  }
+
+  .price-radar-link[data-match="title"][data-saving="yes"] .price-radar-mark {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2px;
+  }
+
+  .price-radar-best {
+    fill: none;
+    stroke: var(--signal);
+    stroke-width: 2px;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .price-radar-focus,
+  .price-chart-focus {
+    fill: none;
+    stroke: var(--foreground);
+    stroke-width: 2px;
+    vector-effect: non-scaling-stroke;
+    opacity: 0;
+  }
+
+  .price-radar-link:is(:hover, :focus-visible) .price-radar-focus,
+  .price-chart-step:is(:hover, :focus) .price-chart-focus {
+    opacity: 1;
+  }
+
+  .price-chart {
+    gap: 4px;
+    --price-chart-plot-height: 87px;
+    --price-chart-period-height: 28px;
+  }
+
+  .price-chart-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: start;
+    gap: 8px;
+  }
+
+  .price-chart-controls {
+    flex: none;
+  }
+
+  .price-chart-periods {
+    display: flex;
+    flex: none;
+    overflow: visible;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+
+  .price-chart-periods > :is(button, span) {
+    min-width: 32px;
+    min-height: 26px;
+    padding-inline: 3px;
+    border-radius: 4px;
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+  }
+
+  .price-chart-periods button[aria-pressed="true"] {
+    background: var(--border);
+    color: var(--foreground);
+  }
+
+  .price-chart-periods button:not([aria-disabled="true"]):hover {
+    color: var(--signal);
+  }
+
+  .price-chart-periods button:focus-visible {
+    outline: 2px solid var(--signal);
+    outline-offset: -2px;
+  }
+
+  .price-chart-period-hint {
+    min-height: 1.3em;
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    text-align: right;
+  }
+
+  .price-chart-plot {
+    height: var(--price-chart-plot-height);
+  }
+
+  .price-chart-step {
+    color: var(--signal);
+  }
+
+  .price-chart-step
+    :is(
+      .price-chart-mark,
+      .price-chart-focus,
+      .price-chart-arrow,
+      .price-chart-today-ring
+    ),
+  .price-chart-low {
+    pointer-events: none;
+  }
+
+  .price-chart-target path {
+    stroke: var(--muted-foreground);
+    stroke-dasharray: 4 3;
+  }
+
+  .price-chart-low circle {
+    fill: var(--muted-foreground);
+  }
+
+  .price-chart-line {
+    fill: none;
+    stroke: var(--signal);
+    stroke-width: 2px;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .price-chart-arrow {
+    color: var(--signal);
+  }
+
+  .price-chart-today-ring {
+    fill: none;
+    stroke: currentColor;
+  }
+
+  .price-chart-today-label {
+    fill: var(--signal);
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+
+  .price-chart-hatch {
+    stroke: color-mix(in srgb, var(--muted-foreground) 45%, transparent);
+    stroke-width: 1.5;
+  }
+
+  .price-chart-gap-label {
+    fill: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+
+  .price-chart-reveal {
+    transform-box: fill-box;
+    transform-origin: left;
+  }
+
+  /* Keep the plot steady when a check restores the current price. */
+  .price-chart-caption {
+    min-height: 2lh;
+  }
+
+  .price-chart-target-note {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted-foreground);
+  }
+
+  .price-chart-observations {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    color: var(--muted-foreground);
+  }
+
+  .price-chart-empty {
+    display: grid;
+    align-content: start;
+    gap: 4px;
+  }
+
+  .price-chart-recent {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.35em;
+    font-weight: 600;
+  }
+
+  .price-chart-recent li {
+    white-space: nowrap;
+  }
+
+  .price-chart-current {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    color: var(--foreground);
+    font-weight: 600;
+  }
+
+  .price-chart-current::before {
+    content: "";
+    flex: 0 0 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--signal);
+  }
+
+  @media (pointer: coarse) {
+    .price-visual-hit {
+      stroke-width: 44px;
+    }
+
+    .price-chart-periods > :is(button, span) {
+      min-width: 44px;
+      min-height: 44px;
+    }
+
+    .price-chart {
+      --price-chart-period-height: 46px;
+    }
+  }
+
+  @media (min-width: 768px) {
+    .page-heading:has(> .page-heading-visual) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: start;
+      padding-block: 12px;
+    }
+
+    .page-heading:has(> .page-heading-visual) .page-heading-content {
+      width: 100%;
+    }
+
+    .page-heading > .page-heading-visual {
+      grid-column: 2;
+      grid-row: 1 / span 2;
+    }
+
+    .page-heading-visual:has(.price-radar) {
+      display: block;
+      width: 220px;
+    }
+
+    .price-radar {
+      min-height: 180px;
+    }
+
+    .page-heading-visual:has(.price-chart) {
+      width: 260px;
+    }
+
+    .price-chart {
+      --price-chart-plot-height: 87px;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .page-heading:has(> .page-heading-visual) {
+      padding-block: 24px 8px;
+    }
+
+    .page-heading-visual:has(.price-radar) {
+      width: 280px;
+    }
+
+    .price-radar {
+      min-height: 220px;
+    }
+
+    .page-heading-visual:has(.price-chart) {
+      width: 320px;
+    }
+
+    .price-chart {
+      --price-chart-plot-height: 107px;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .price-radar-dot {
+      animation: price-radar-appear 160ms ease-out both;
+    }
+
+    .price-chart-reveal {
+      animation: price-chart-draw 280ms ease-out both;
+    }
+  }
+
+  @keyframes price-radar-appear {
+    from {
+      opacity: 0;
+      transform: scale(0.65);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  @keyframes price-chart-draw {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(1);
+    }
+  }
+}

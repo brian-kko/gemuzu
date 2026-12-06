@@ -3,6 +3,10 @@ import path from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { initTRPC } from "@trpc/server";
+import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
+import SuperJSON from "superjson";
+import { z } from "zod/v4";
 
 /*
  * Gemuzu UX audit. Produces ux/report/{report.md,report.json,shots/*.png}
@@ -62,6 +66,8 @@ interface PageAudit {
   smallTargets: { text: string; w: number; h: number; inline: boolean }[];
   tinyText: number;
   clipped: string[];
+  chartOverlaps: string[];
+  narrowFeaturedTitles: string[];
   headings: string[];
   headingIssues: string[];
   brokenImages: string[];
@@ -78,21 +84,6 @@ interface Check {
 const pages: PageAudit[] = [];
 const checks: Check[] = [];
 
-/** Console errors not explained by missing store art behind the optimizer. */
-function unexplainedErrors(audit: PageAudit) {
-  const missingArt = audit.failedRequests.filter((request) =>
-    /^404 .*\/_next\/image\?url=https%3A%2F%2Fshared\.akamai\.steamstatic\.com/.test(
-      request,
-    ),
-  ).length;
-  const notFound = audit.consoleErrors.filter((text) =>
-    text.startsWith(
-      "Failed to load resource: the server responded with a status of 404",
-    ),
-  ).length;
-  return audit.consoleErrors.length - Math.min(missingArt, notFound);
-}
-
 /** Collects console errors and failed requests for one page. */
 function watch(page: Page) {
   const consoleErrors: string[] = [];
@@ -101,6 +92,12 @@ function watch(page: Page) {
     if (message.type() === "error") consoleErrors.push(message.text());
   });
   page.on("pageerror", (error) => consoleErrors.push(error.message));
+  page.on("requestfailed", (request) => {
+    const failure = request.failure()?.errorText;
+    // Navigation can cancel requests that the previous page no longer needs.
+    if (failure && failure !== "net::ERR_ABORTED")
+      failedRequests.push(`${failure} ${request.url().slice(0, 140)}`);
+  });
   page.on("response", (response) => {
     const url = response.url();
     if (response.status() >= 400 && !url.includes("/_next/webpack-hmr"))
@@ -298,6 +295,65 @@ function measure(page: Page, phone: boolean) {
       )
       .map((image) => image.alt || image.src.slice(-60));
 
+    const chartOverlaps = [
+      ...document.querySelectorAll(".price-chart"),
+    ].flatMap((chart) => {
+      const bands = [
+        ...chart.querySelectorAll<SVGRectElement>(".price-chart-gap"),
+      ];
+      const overlaps = (a: DOMRect, b: DOMRect, margin: number) =>
+        a.left - margin < b.right &&
+        a.right + margin > b.left &&
+        a.top - margin < b.bottom &&
+        a.bottom + margin > b.top;
+      const badBands = bands.flatMap((band) => {
+        const plotBottom = Number(band.ownerSVGElement?.dataset.plotBottom);
+        return !Number.isFinite(plotBottom) || band.y.baseVal.value < plotBottom
+          ? ["No data band enters the price plot"]
+          : [];
+      });
+      const bandTextOverlaps = [
+        ...chart.querySelectorAll(".price-chart-plot text"),
+      ].flatMap((text) => {
+        const margin = text.matches(".price-chart-target text") ? 3 : -1;
+        const box = text.getBoundingClientRect();
+        return bands.some((band) =>
+          overlaps(box, band.getBoundingClientRect(), margin),
+        )
+          ? [`${text.textContent} overlaps or crowds the No data band`]
+          : [];
+      });
+      const annotations = [
+        ...chart.querySelectorAll(
+          ".price-chart-target text, .price-chart-gap-label, .price-chart-today-label, .price-chart-today",
+        ),
+      ];
+      const labelOverlaps = annotations.flatMap((first, index) => {
+        const a = first.getBoundingClientRect();
+        return annotations.slice(index + 1).flatMap((second) => {
+          const b = second.getBoundingClientRect();
+          const pair = [first, second];
+          const margin = pair.some((item) => item.matches(".price-chart-today"))
+            ? 1
+            : pair.some((item) => item.matches(".price-chart-target text")) &&
+                pair.some((item) => item.matches(".price-chart-gap-label"))
+              ? 3
+              : 0;
+          return overlaps(a, b, margin)
+            ? [
+                `${first.getAttribute("class") ?? first.textContent} intersects ${second.getAttribute("class") ?? second.textContent}`,
+              ]
+            : [];
+        });
+      });
+      return [...badBands, ...bandTextOverlaps, ...labelOverlaps];
+    });
+    const narrowFeaturedTitles = isPhone
+      ? [...document.querySelectorAll(".deal-featured .deal-title")]
+          .filter((title) => visible(title) && title.clientWidth < 300)
+          .map((title) => `${label(title)} (${title.clientWidth}px)`)
+      : [];
+
     return {
       overflowX: document.documentElement.scrollWidth > window.innerWidth + 1,
       cls: Math.round(cls * 1000) / 1000,
@@ -305,6 +361,8 @@ function measure(page: Page, phone: boolean) {
       smallTargets,
       tinyText,
       clipped: [...new Set(clipped)].slice(0, 10),
+      chartOverlaps,
+      narrowFeaturedTitles,
       headings,
       headingIssues,
       brokenImages,
@@ -381,6 +439,21 @@ async function auditPage(
       detail: pageChecks.backVisible
         ? `visible back-link name="${pageChecks.backName || "(empty)"}"`
         : "no visible a.back-link",
+    });
+  }
+  if (
+    (viewport === "desktop" || viewport === "laptop") &&
+    (route === "/game/1091500" || route === "/game/1422450")
+  ) {
+    const expected = route === "/game/1091500";
+    const actual = await page
+      .locator(".hero-title")
+      .evaluate((element) => element.classList.contains("has-logo"));
+    // Recorded, not thrown, so one miss doesn't abort the whole audit.
+    checks.push({
+      name: `${id}: game title uses the expected logo treatment`,
+      pass: actual === expected,
+      detail: `${expected ? "Cyberpunk" : "Deadlock"}: expected has-logo=${expected}, got ${actual}`,
     });
   }
   const shot = await shoot(page, id);
@@ -479,6 +552,12 @@ test("states: empty collection, filters, views, dialogs", async ({
     await page
       .getByText("Loading deals…")
       .waitFor({ state: "hidden", timeout: 20000 })
+      .catch(() => undefined);
+    // The filtered list can render after the loading text clears.
+    await page
+      .locator("[data-testid=deal-card] .deal-price")
+      .first()
+      .waitFor({ timeout: 20000 })
       .catch(() => undefined);
     const prices = await page
       .locator("[data-testid=deal-card] .deal-price")
@@ -580,17 +659,246 @@ test("states: empty collection, filters, views, dialogs", async ({
       detail: `focused=${focused} found=${found} in ${searchMs} ms, closed=${closed}`,
     });
 
-    // Empty collection after clearing the samples.
-    await page
-      .getByRole("button", { name: "Clear sample games", exact: true })
-      .click();
-    await settle(page);
-    for (const [name, route] of routes.slice(0, 5)) {
-      if (route !== "/") await page.goto(route);
-      await settle(page);
-      await auditPage(page, log, id(`empty-${name}`), route, viewport, "dark");
-    }
     await context.close();
+
+    // Target edits turn samples into saved games; isolate empty captures from them.
+    const {
+      context: emptyContext,
+      page: emptyPage,
+      log: emptyLog,
+    } = await newPage(browser, viewport, "dark");
+    await emptyPage.addInitScript(() => {
+      localStorage.setItem(
+        "backlog-guest-v1",
+        JSON.stringify({
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          items: [],
+        }),
+      );
+      localStorage.removeItem("backlog-guest-sample");
+    });
+    for (const [name, route] of routes.slice(0, 5)) {
+      await emptyPage.goto(route);
+      await settle(emptyPage);
+      const collectionCount = await emptyPage.evaluate(() => {
+        const saved: unknown = JSON.parse(
+          localStorage.getItem("backlog-guest-v1") ?? "null",
+        );
+        return saved &&
+          typeof saved === "object" &&
+          "items" in saved &&
+          Array.isArray(saved.items)
+          ? saved.items.length
+          : null;
+      });
+      expect(collectionCount, `${name}: collection is empty`).toBe(0);
+      if (["/library", "/wishlist", "/updates"].includes(route)) {
+        await expect(emptyPage.locator("main .empty-state")).toBeVisible();
+        await expect(
+          emptyPage.locator(
+            "[data-testid=library-card], .watch-card, .news-entry",
+          ),
+        ).toHaveCount(0);
+      }
+      await auditPage(
+        emptyPage,
+        emptyLog,
+        id(`empty-${name}`),
+        route,
+        viewport,
+        "dark",
+      );
+    }
+    await emptyContext.close();
+  }
+});
+
+test("layout: Wishlist chart loading and annotations at each review width", async ({
+  browser,
+}) => {
+  for (const viewport of [
+    "phone",
+    "tablet",
+    "split",
+    "laptop",
+    "desktop",
+  ] as const) {
+    for (const theme of ["dark", "light"] as const) {
+      const { context, page, log } = await newPage(browser, viewport, theme);
+      if (theme === "light" && viewport !== "phone" && viewport !== "desktop") {
+        await page.goto("/wishlist");
+        await settle(page);
+        await auditPage(
+          page,
+          log,
+          `${viewport}-${theme}-wishlist`,
+          "/wishlist",
+          viewport,
+          theme,
+        );
+      }
+      // A guest with a saved list has this cookie from earlier visits.
+      await context.addCookies([
+        {
+          name: "backlog-guest",
+          value: "saved",
+          domain: "localhost",
+          path: "/",
+        },
+      ]);
+      await page.addInitScript((mode) => {
+        localStorage.setItem("theme-mode", mode);
+        localStorage.setItem(
+          "backlog-guest-v1",
+          JSON.stringify({
+            version: 1,
+            exportedAt: new Date().toISOString(),
+            items: [
+              {
+                steamAppId: 553850,
+                title: "Helldivers 2",
+                isOwned: false,
+                targetPrice: 25,
+              },
+            ],
+          }),
+        );
+      }, theme);
+      const points = [13, 12].map((ago) => ({
+        date: new Date(Date.now() - ago * 86_400_000)
+          .toISOString()
+          .slice(0, 10),
+        price: 20,
+        storeId: "1",
+      }));
+      let releaseHistory = () => undefined as void;
+      const historyHeld = new Promise<void>(
+        (resolve) => (releaseHistory = resolve),
+      );
+      const t = initTRPC.create({ transformer: SuperJSON });
+      const router = t.router({
+        backlog: t.router({
+          getCollectionFeed: t.procedure
+            .input(z.unknown())
+            .query(() => ({ items: [], unavailable: [] })),
+          getGamePrices: t.procedure.input(z.unknown()).query(() => ({
+            prices: {
+              title: "Helldivers 2",
+              currentPrice: 60,
+              steamPrice: 60,
+              source: "cheapshark",
+              verifiedAt: new Date().toISOString(),
+              offersCheckedAt: new Date().toISOString(),
+              steamCheckedAt: new Date().toISOString(),
+              historicalLow: null,
+              historicalLowSource: null,
+              deals: [
+                {
+                  storeID: "1",
+                  dealID: "gap-fixture",
+                  price: 60,
+                  retailPrice: 60,
+                  savings: 0,
+                  url: "https://store.steampowered.com/app/553850/",
+                },
+              ],
+            },
+          })),
+          getPriceHistory: t.procedure.input(z.unknown()).query(async () => {
+            await historyHeld;
+            return {
+              points,
+              steps: [],
+              observedSince: points[0]?.date ?? null,
+              allTimeLow: null,
+            };
+          }),
+        }),
+      });
+      await page.route("**/api/auth/get-session**", (route) =>
+        route.fulfill({ json: null }),
+      );
+      await page.route("**/api/trpc/**", async (route) => {
+        const request = route.request();
+        const response = await fetchRequestHandler({
+          endpoint: "/api/trpc",
+          router,
+          createContext: () => ({}),
+          req: new Request(request.url(), {
+            headers: await request.allHeaders(),
+          }),
+        });
+        await route.fulfill({
+          status: response.status,
+          headers: Object.fromEntries(response.headers),
+          body: await response.text(),
+        });
+      });
+      const chart = page.getByRole("group", { name: "Wishlist price history" });
+      const masthead = page.locator(".page-heading");
+      const mastheadHeight = () =>
+        masthead.evaluate((element) => element.getBoundingClientRect().height);
+      let loadingHeight = 0;
+      try {
+        await page.goto("/wishlist", { waitUntil: "domcontentloaded" });
+        await expect(chart.getByText("Loading price history…")).toBeVisible();
+        await expect(page.locator(".watch-current-price")).toHaveText("$60.00");
+        await expect(chart.locator(".price-chart-axis")).toBeVisible();
+        await expect(chart.locator(".price-chart-target path")).toHaveCount(1);
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        loadingHeight = await mastheadHeight();
+      } finally {
+        releaseHistory();
+      }
+      // A flat line has no height, so check the drawn path, not visibility.
+      await expect(chart.locator(".price-chart-line")).toHaveAttribute(
+        "d",
+        /\b[HLV]\s/,
+      );
+      await settle(page);
+      expect(
+        Math.abs((await mastheadHeight()) - loadingHeight),
+      ).toBeLessThanOrEqual(4);
+      await expect(
+        page.locator(".price-chart").getByText("Your target $25.00"),
+      ).toBeVisible();
+      if (viewport === "split" || viewport === "laptop") {
+        await expect(page.locator(".price-chart-target-note")).toBeVisible();
+        await expect(page.locator(".price-chart-target text")).toHaveCount(0);
+      }
+      await expect(page.locator(".price-chart-gap")).toHaveAttribute(
+        "height",
+        "8",
+      );
+      await expect(page.locator(".price-chart-gap-label")).toHaveText(
+        "No data",
+      );
+      await expect(page.getByText(/^History unavailable$/i)).toHaveCount(0);
+      const metrics = await measure(page, viewport === "phone");
+      expect(metrics.chartOverlaps).toEqual([]);
+      expect(metrics.cls).toBeLessThan(0.1);
+      const mark = chart.locator(".price-chart-today");
+      await expect(mark.locator(".price-chart-arrow")).toHaveAttribute(
+        "data-direction",
+        "up",
+      );
+      await expect(mark).toHaveAttribute("aria-description", /^Change since /);
+      await mark.focus();
+      await expect(mark.locator(".price-chart-focus")).toHaveCSS(
+        "opacity",
+        "1",
+      );
+      await auditPage(
+        page,
+        log,
+        `${viewport}-${theme}-wishlist-gap-target`,
+        "/wishlist",
+        viewport,
+        theme,
+      );
+      await context.close();
+    }
   }
 });
 
@@ -721,7 +1029,13 @@ test("keyboard focus and motion", async ({ browser }) => {
       const result = await page.evaluate(() => {
         const element = document.activeElement as HTMLElement | null;
         if (!element || element === document.body) return null;
-        const style = getComputedStyle(element);
+        // An element may draw its ring on a sibling (e.g. the masthead deck,
+        // where the fixed hit area is invisible and the card shows focus).
+        const proxy = element.dataset.focusProxy;
+        const ringElement =
+          (proxy ? element.parentElement?.querySelector(proxy) : null) ??
+          element;
+        const style = getComputedStyle(ringElement);
         const ring =
           (style.outlineStyle !== "none" &&
             parseFloat(style.outlineWidth) > 0) ||
@@ -846,7 +1160,14 @@ test.afterAll(() => {
     "console errors (non-simulated)": pages
       .filter(
         (audit) =>
-          unexplainedErrors(audit) > 0 &&
+          audit.consoleErrors.length > 0 &&
+          !/outage|offline|loading/.test(audit.id),
+      )
+      .map((audit) => audit.id),
+    "failed requests (non-simulated)": pages
+      .filter(
+        (audit) =>
+          audit.failedRequests.length > 0 &&
           !/outage|offline|loading/.test(audit.id),
       )
       .map((audit) => audit.id),
@@ -858,6 +1179,12 @@ test.afterAll(() => {
       .map((audit) => `${audit.id} (${audit.smallTargets.length})`),
     "clipped text": pages
       .filter((audit) => audit.clipped.length)
+      .map((audit) => audit.id),
+    "price chart labels, gap bands or today's mark overlap": pages
+      .filter((audit) => audit.chartOverlaps.length)
+      .map((audit) => audit.id),
+    "featured deal title below 300px on phone": pages
+      .filter((audit) => audit.narrowFeaturedTitles.length)
       .map((audit) => audit.id),
     "heading structure": pages
       .filter((audit) => audit.headingIssues.length)
@@ -877,19 +1204,6 @@ test.afterAll(() => {
       ([name, failing]) =>
         `- ${failing.length ? "❌" : "✅"} **${name}**${failing.length ? `: ${failing.slice(0, 12).join(", ")}${failing.length > 12 ? ` … (+${failing.length - 12})` : ""}` : ""}`,
     ),
-    // Live deals sometimes point at Steam apps with no art: the optimizer
-    // 404s and the browser logs it, while "broken images" checks the
-    // fallback tile. Not a gate, but kept visible.
-    ...(() => {
-      const missingArt = pages
-        .filter(
-          (audit) => unexplainedErrors(audit) < audit.consoleErrors.length,
-        )
-        .map((audit) => audit.id);
-      return missingArt.length
-        ? [`- ℹ️ Missing store art (fallback shown): ${missingArt.join(", ")}`]
-        : [];
-    })(),
     "",
     "## Interaction checks",
     "",
@@ -922,6 +1236,10 @@ test.afterAll(() => {
               `  - small target "${value.text}" ${value.w}×${value.h}${value.inline ? " (inline)" : ""}`,
           ),
         ...audit.clipped.map((value) => `  - clipped text: "${value}"`),
+        ...audit.chartOverlaps.map((value) => `  - chart overlap: ${value}`),
+        ...audit.narrowFeaturedTitles.map(
+          (value) => `  - narrow featured title: ${value}`,
+        ),
         ...audit.headingIssues.map((value) => `  - headings: ${value}`),
         ...audit.brokenImages.map((value) => `  - broken image: ${value}`),
         ...audit.consoleErrors

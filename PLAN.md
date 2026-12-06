@@ -69,6 +69,7 @@ Back link, hero (title and description de-shouted), **Launch in Steam** (`data-t
 - [x] **M1**: `backlogRouter` and validators.
 - [x] **M2 / M2.5**: multi-page app, live deals, Steam news, `steam://` launcher, usability pass ([review](docs/usability-review.md)).
 - [x] **M2.6: Product and UX council pass** ([summary](docs/ux-council-2026-11.md)). Both reviewers reached 9.5 after 10 rounds: astra 6.7 → 9.5, Opus 6.4 → 9.5. Removed the Expo app, `apps/tanstack-start`, template Post code, the companion badge, fake notification toggles, invented targets and redundant filters. Added any-game search, the merged news digest, Steam-baseline pricing everywhere, price confidence states, Bought from / Plays on, spending insight, per-item samples with guest-to-account transfer, and the PWA.
+- [ ] **M2.7: Second UI council** ([log](apps/nextjs/ux/COUNCIL.md), [known issues and future scope](docs/known-issues.md)). Page mastheads (deck, Price Radar, cards, stepped price chart), Steam edition matching, price history, honest freshness (upstream read times, expiry, re-checks). Last scored round 14: astra 9.0, Opus 9.0; round 15 merged, review pending; target 9.5.
 - [ ] **M3: Accounts and import**
   - Steam OpenID linking plus `GetOwnedGames` import (owned games and playtime). Public-profile import by SteamID or vanity URL also works for guests.
   - "Cost per hour" once playtime exists.

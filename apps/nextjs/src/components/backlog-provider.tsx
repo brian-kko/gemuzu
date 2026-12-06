@@ -15,6 +15,7 @@ import { BacklogExportSchema } from "@acme/validators";
 
 import { authClient } from "~/auth/client";
 import { useTRPC, useTRPCClient } from "~/trpc/react";
+import { guestStateCookie } from "~/utils/guest-cookie";
 
 type Backup = z.infer<typeof BacklogExportSchema>;
 export type BacklogItem = Backup["items"][number];
@@ -228,9 +229,6 @@ function clearGuest() {
   window.dispatchEvent(new Event(changeEvent));
 }
 
-/** Cookie mirroring whether a guest still has the untouched sample games. */
-export const guestStateCookie = "backlog-guest";
-
 const BacklogContext = createContext<{
   /** The server could tell this visitor sees the untouched sample games. */
   pristineGuest: boolean;
@@ -243,7 +241,10 @@ const BacklogContext = createContext<{
    * Saves an item. Any save turns a sample game into the user's own record,
    * unless `claim: false` is passed.
    */
-  save: (item: BacklogItem, options?: { claim?: boolean }) => Promise<void>;
+  save: (
+    item: BacklogItem,
+    options?: { claim?: boolean; optimistic?: boolean },
+  ) => Promise<void>;
   remove: (steamAppId: number) => Promise<void>;
   importItems: (payload: unknown) => Promise<void>;
   exportItems: () => Promise<Backup>;
@@ -372,6 +373,8 @@ export function BacklogProvider({
               const previousItems =
                 client.getQueryData<typeof backlog.data>(queryKey);
               client.setQueryData<typeof backlog.data>(queryKey, (current) => {
+                // Identity confirmations keep their prompt until the server saves.
+                if (options?.optimistic === false) return current;
                 const previous = current?.find(
                   (value) => value.steamAppId === item.steamAppId,
                 );

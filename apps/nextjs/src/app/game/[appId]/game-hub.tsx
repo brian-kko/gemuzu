@@ -1,11 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { useQuery } from "@tanstack/react-query";
 
 import { cn } from "@acme/ui";
-import { itemPlatform, platformNames } from "@acme/validators";
+import {
+  compareToSteam,
+  itemPlatform,
+  platformNames,
+  priceFreshness,
+  riotGame,
+} from "@acme/validators";
 
 import type { Prices } from "~/components/price-ui";
 import { useAmbientTint } from "~/components/ambient";
@@ -23,15 +29,35 @@ import {
   storeName,
 } from "~/components/game-ui";
 import {
+  alertFor,
   bestOffer,
+  hasFreshPrices,
+  lastChecked,
+  LegacyWatchNotice,
   lowLabel,
+  nextPriceExpiry,
+  priceCheckedAt,
+  priceExpiryOptions,
   priceLabel,
+  priceRefetchOptions,
   PricesChecked,
+  priceState,
   steamDelta,
   targetGap,
+  useGamePriceOptions,
+  usePriceConnection,
+  usePriceDeadline,
+  watchTitle,
 } from "~/components/price-ui";
 import { useTRPC } from "~/trpc/react";
 import { BacklogFeed } from "../../_components/backlog-feed";
+import styles from "../../styles/game.module.css";
+
+const lowDateLabel = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
 
 /** True when most letters are capitals, e.g. "THE CRITICALLY ACCLAIMED…". */
 const shouting = (text: string) => {
@@ -117,10 +143,14 @@ const sentenceCase = (text: string, title: string) => {
 function StorePrices({
   prices,
   steamUrl,
+  live,
+  comparisonFresh,
   collapsed = false,
 }: {
   prices: Prices;
   steamUrl: string;
+  live: boolean;
+  comparisonFresh: boolean;
   /** Owned games tuck the comparison away behind a toggle. */
   collapsed?: boolean;
 }) {
@@ -146,32 +176,46 @@ function StorePrices({
               <span aria-hidden="true"> ↗</span>
             </a>
             <span className="store-price">
+              {/* Steam's read can be older than the other stores' offers. */}
+              {live && !comparisonFresh && prices.steamCheckedAt && (
+                <span className="baseline-age">
+                  {lastChecked(prices.steamCheckedAt).replace(
+                    "Last checked",
+                    "checked",
+                  )}
+                </span>
+              )}
               <strong>{price(steam)}</strong>
             </span>
           </li>
         )}
-        {visible.map((deal) => (
-          <li key={deal.dealID}>
-            <a href={deal.url} target="_blank" rel="noreferrer">
-              {storeName(deal.storeID)}
-              <span aria-hidden="true"> ↗</span>
-            </a>
-            <span className="store-price">
-              {steam != null && deal.price < steam && (
-                <span className="store-saving">
-                  −{money(steam - deal.price)}
-                </span>
-              )}
-              {deal.retailPrice > deal.price && (
-                <s>
-                  <span className="sr-only">was </span>
-                  {money(deal.retailPrice)}
-                </s>
-              )}
-              <strong>{price(deal.price)}</strong>
-            </span>
-          </li>
-        ))}
+        {visible.map((deal) => {
+          const comparison = comparisonFresh
+            ? compareToSteam(deal.price, steam)
+            : null;
+          return (
+            <li key={deal.dealID}>
+              <a href={deal.url} target="_blank" rel="noreferrer">
+                {storeName(deal.storeID)}
+                <span aria-hidden="true"> ↗</span>
+              </a>
+              <span className="store-price">
+                {comparison?.kind === "cheaper" && (
+                  <span className="store-saving">
+                    −{price(comparison.savingCents / 100)}
+                  </span>
+                )}
+                {live && deal.retailPrice > deal.price && (
+                  <s>
+                    <span className="sr-only">was </span>
+                    {price(deal.retailPrice)}
+                  </s>
+                )}
+                <strong>{price(deal.price)}</strong>
+              </span>
+            </li>
+          );
+        })}
       </ul>
       {others.length > preview && (
         <button
@@ -242,30 +286,49 @@ function HeroBackdrop({
 function HeroTitle({
   steamAppId,
   title,
+  logo = true,
 }: {
   steamAppId: number;
   title: string;
+  /** False when Steam has no logo to try (Riot's games). */
+  logo?: boolean;
 }) {
   // "logo": wide wordmark under a small name; "text": no usable wordmark
   // (missing, or a square emblem that doesn't say the name), so the name
   // itself is the big title.
-  const [mode, setMode] = useState<"logo" | "text">("logo");
+  const [mode, setMode] = useState<"logo" | "text">(logo ? "logo" : "text");
+  const ref = useRef<HTMLImageElement>(null);
+  const evaluate = useCallback((image: HTMLImageElement) => {
+    // Steam pads wordmarks onto a 640×360 canvas (1.78:1), so only
+    // near-square art (emblems) counts as "no usable wordmark".
+    setMode(image.naturalWidth < image.naturalHeight * 1.6 ? "text" : "logo");
+  }, []);
+  useEffect(() => {
+    // Cached images can finish before React attaches the load handler.
+    const image = ref.current;
+    if (image?.complete) {
+      if (image.naturalWidth) evaluate(image);
+      else setMode("text");
+    }
+  }, [evaluate]);
   return (
     <h1 className={cn("hero-title", mode === "logo" && "has-logo")}>
-      <span className={mode === "logo" ? "hero-eyebrow" : "hero-name"}>
+      {/* Keyed so the swap inserts a new node rather than moving one. */}
+      <span
+        key={mode}
+        className={mode === "logo" ? "hero-eyebrow" : "hero-name"}
+      >
         {title}
       </span>
       {mode === "logo" && (
         // eslint-disable-next-line @next/next/no-img-element
         <img
+          ref={ref}
           className="hero-logo"
           src={gameLogo(steamAppId)}
           alt=""
           aria-hidden="true"
-          onLoad={(event) => {
-            const image = event.currentTarget;
-            if (image.naturalWidth < image.naturalHeight * 2) setMode("text");
-          }}
+          onLoad={(event) => evaluate(event.currentTarget)}
           onError={() => setMode("text")}
         />
       )}
@@ -276,25 +339,83 @@ function HeroTitle({
 export function GameHub({ steamAppId }: { steamAppId: number }) {
   const trpc = useTRPC();
   useAmbientTint(steamAppId);
+  const connection = usePriceConnection();
+  const gamePriceOptions = useGamePriceOptions();
+  const input = { steamAppId };
   const game = useQuery(
-    trpc.backlog.getGameDetails.queryOptions({ steamAppId }),
+    trpc.backlog.getGameDetails.queryOptions(input, {
+      ...priceExpiryOptions,
+      ...priceRefetchOptions,
+    }),
+  );
+  // The initial request includes prices and news. Give each source its own retry.
+  const priceCheck = useQuery(gamePriceOptions(steamAppId, false));
+  const feedCheck = useQuery(
+    trpc.backlog.getSteamFeed.queryOptions(input, { enabled: false }),
   );
   const { items } = useBacklog();
   const item = items.find((value) => value.steamAppId === steamAppId);
+  const usingPriceCheck =
+    !!priceCheck.data?.prices &&
+    (priceCheck.dataUpdatedAt > game.dataUpdatedAt || !game.data?.prices);
+  const prices = usingPriceCheck ? priceCheck.data?.prices : game.data?.prices;
   const title =
-    item?.title ??
+    (item ? watchTitle(item, prices) : undefined) ??
     featuredGames.find((value) => value.steamAppId === steamAppId)?.title ??
     titleCase(
       game.data?.metadata?.name ??
         game.data?.prices?.title ??
         `Steam app ${steamAppId}`,
     );
-  const prices = game.data?.prices ?? undefined;
+  const priceQuery = usingPriceCheck ? priceCheck : game;
+  const state = priceState(prices, {
+    fresh: hasFreshPrices(priceQuery, connection),
+    pending:
+      connection.online &&
+      (game.fetchStatus === "fetching" ||
+        priceCheck.fetchStatus === "fetching"),
+  });
+  // One freshness reading per render for the headline, ledger and age label.
+  // The shared price clock is advanced at each expiry (usePriceDeadline).
+  const reads = priceFreshness(prices, connection.now);
+  usePriceDeadline(nextPriceExpiry([prices], connection.now));
   const offer = bestOffer(prices);
+  const lowDate =
+    prices?.historicalLowSource === "cheapshark" && prices.historicalLowDate
+      ? `${lowDateLabel.format(new Date(prices.historicalLowDate))} (CheapShark)`
+      : null;
   const description = game.data?.metadata?.short_description
     ?.replace(/<[^>]*>/g, "")
     .trim();
   const steamUrl = `https://store.steampowered.com/app/${steamAppId}/`;
+  // Riot's games live on Riot's site, are free, and aren't sold in PC stores.
+  const riot = riotGame(steamAppId);
+  const feed = feedCheck.data?.available
+    ? feedCheck.data
+    : (game.data?.feed ?? feedCheck.data);
+  const detailsFailed = game.isError || (game.isSuccess && !game.data.metadata);
+  const pricesFailed =
+    priceQuery.isError ||
+    (state === "unavailable" && detailsFailed) ||
+    (state === "cached" && prices?.source === "catalog");
+  const newsFailed =
+    !feed?.available && (feedCheck.isError || feed?.available === false);
+  const combinedOutage =
+    !riot &&
+    connection.online &&
+    [detailsFailed, pricesFailed, newsFailed].filter(Boolean).length >= 2;
+  const retrying =
+    game.isFetching || priceCheck.isFetching || feedCheck.isFetching;
+  const gap =
+    item && !item.isOwned
+      ? targetGap(item, prices, state, alertFor(item, prices))
+      : null;
+  const checkedAt = priceCheckedAt(prices);
+  const patches = feed?.patchNotes ?? [];
+  const events = feed?.events ?? [];
+  // Community posts only count when the feed's checkbox is selected.
+  const patchCount = patches.some((post) => post.official !== false);
+  const eventCount = events.some((post) => post.official !== false);
   const back = item?.isOwned
     ? { href: "/library", label: "Library" }
     : item
@@ -309,59 +430,76 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
         />
         <div className="hero-body">
           <BackLink fallbackHref={back.href} fallbackLabel={back.label} />
-          <HeroTitle steamAppId={steamAppId} title={title} />
-          {/* Space for three lines is held while Steam's description loads,
-              so the hero doesn't grow once it arrives. */}
-          <p
-            className={cn("hero-description", item?.isOwned && "max-sm:hidden")}
-          >
-            {description ? (
-              sentenceCase(description, title)
-            ) : game.isError ? (
-              // Said once, in the hero's reserved slot, not as a stray line.
-              <span role="alert">
-                Steam details didn’t load.{" "}
-                <button
-                  className="text-link"
-                  onClick={() => void game.refetch()}
+          <HeroTitle
+            key={steamAppId}
+            steamAppId={steamAppId}
+            title={title}
+            logo={!riot}
+          />
+          <div className={cn(styles.heroDetails, "max-w-4xl")}>
+            <div className="hero-actions flex flex-wrap items-center gap-3">
+              {canLaunch(item) ? (
+                <LaunchLink
+                  steamAppId={steamAppId}
+                  title={title}
+                  testId="launch-game-btn"
+                />
+              ) : riot && !item?.isOwned ? (
+                <a
+                  className="action"
+                  href={riot.site}
+                  target="_blank"
+                  rel="noopener noreferrer"
                 >
-                  Try again
-                </button>
-              </span>
-            ) : (
-              "\u00a0"
-            )}
-          </p>
-          <div className="hero-actions flex flex-wrap items-center gap-3">
-            {canLaunch(item) ? (
-              <LaunchLink
-                steamAppId={steamAppId}
-                title={title}
-                testId="launch-game-btn"
-              />
-            ) : offer && !item?.isOwned ? (
+                  Play free at Riot Games <span aria-hidden="true">↗</span>
+                </a>
+              ) : offer && !item?.isOwned ? (
+                <a
+                  className="action"
+                  href={offer.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {state === "cached"
+                    ? `Check price at ${offer.store}`
+                    : offer.price === 0
+                      ? `Get it free at ${offer.store}`
+                      : `Buy for ${money(offer.price)} at ${offer.store}`}
+                  <span aria-hidden="true">↗</span>
+                </a>
+              ) : null}
               <a
-                className="action"
-                href={offer.url}
+                className="action secondary"
+                href={riot?.site ?? steamUrl}
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                {offer.state === "cached"
-                  ? `Check price at ${offer.store}`
-                  : offer.price === 0
-                    ? `Get it free at ${offer.store}`
-                    : `Buy for ${money(offer.price)} at ${offer.store}`}
+                {riot ? `${riot.title} site` : "Steam store page"}{" "}
                 <span aria-hidden="true">↗</span>
               </a>
-            ) : null}
-            <a
-              className="action secondary"
-              href={steamUrl}
-              target="_blank"
-              rel="noopener noreferrer"
+            </div>
+            <div
+              className={cn(
+                styles.descriptionSlot,
+                item?.isOwned && "max-sm:hidden",
+              )}
             >
-              Steam store page <span aria-hidden="true">↗</span>
-            </a>
+              {description ? (
+                <p className="hero-description">
+                  {sentenceCase(description, title)}
+                </p>
+              ) : detailsFailed && !combinedOutage ? (
+                <p role="alert">
+                  Steam details didn’t load.{" "}
+                  <button
+                    className="text-link"
+                    onClick={() => void game.refetch()}
+                  >
+                    Try again
+                  </button>
+                </p>
+              ) : null}
+            </div>
           </div>
           {item?.isOwned && !canLaunch(item) && (
             <p className="hero-meta">
@@ -371,76 +509,129 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
           )}
         </div>
       </section>
-      <section data-reveal className="hub-grid">
+      <section
+        data-reveal
+        className="hub-grid md:grid-rows-[auto_1fr] md:[&>.backlog-editor]:col-start-2 md:[&>.backlog-editor]:row-span-2 md:[&>.backlog-editor]:row-start-1"
+      >
         {/* Prices lead for every game: that's what Gemuzu adds over Steam. */}
-        <div className="panel space-y-4">
+        <div className={cn("panel space-y-4", styles.priceCard)}>
           <div className="section-heading">
-            <h2>Prices across stores</h2>
+            <h2>{riot ? "Price" : "Prices across stores"}</h2>
           </div>
-          {game.fetchStatus === "paused" ? (
-            <p role="status" className="filter-help">
+          {combinedOutage && (
+            <div className={cn("price-status", styles.outage)}>
+              <p role="status">
+                Steam isn&apos;t responding. Prices, details and news will load
+                when it does.
+              </p>
+              <button
+                type="button"
+                className="action secondary"
+                disabled={retrying}
+                onClick={() =>
+                  void Promise.all([
+                    game.refetch(),
+                    priceCheck.refetch(),
+                    feedCheck.refetch(),
+                  ])
+                }
+              >
+                {retrying ? "Trying again…" : "Try again"}
+              </button>
+            </div>
+          )}
+          {riot ? (
+            <div className="space-y-1">
+              <p className="hub-price">Free</p>
+              <p className="text-muted-foreground text-sm">
+                Free to play in the Riot Client. Riot’s games aren’t sold in PC
+                stores, so there are no prices to compare.
+              </p>
+            </div>
+          ) : combinedOutage && !offer ? null : !offer &&
+            (!connection.online || game.fetchStatus === "paused") ? (
+            <p role="status" className="price-status filter-help">
               You’re offline. Prices will load when you reconnect.
             </p>
-          ) : game.isPending ? (
-            <p role="status">Checking stores…</p>
+          ) : pricesFailed && !offer ? (
+            <p className="price-status text-sm">
+              Couldn’t check store prices.{" "}
+              <button className="text-link" onClick={() => void game.refetch()}>
+                Try again
+              </button>
+            </p>
+          ) : state === "checking" ? (
+            <p role="status" className="price-status">
+              Checking stores…
+            </p>
           ) : offer && prices ? (
             <>
               <div className="space-y-1">
                 <p className="text-muted-foreground text-xs font-medium">
-                  {priceLabel(prices)}
+                  {priceLabel(state)}
                 </p>
                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                   <p className="hub-price">{price(offer.price)}</p>
                   <p className="text-sm font-medium">
-                    {steamDelta(prices) ?? `at ${offer.store}`}
+                    {steamDelta(prices, state) ?? `at ${offer.store}`}
                   </p>
                 </div>
-                <p className="text-muted-foreground text-sm">
-                  {lowLabel(prices)}{" "}
-                  {prices.historicalLow == null
-                    ? "not recorded"
-                    : money(prices.historicalLow)}
-                  {item && !item.isOwned ? ` · ${targetGap(item, prices)}` : ""}
-                </p>
+                {state !== "cached" &&
+                  (prices.historicalLow != null || gap) && (
+                    <p className="text-muted-foreground text-sm">
+                      {[
+                        prices.historicalLow != null
+                          ? [
+                              `${lowLabel(prices)} ${price(prices.historicalLow)}`,
+                              lowDate,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")
+                          : null,
+                        gap,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  )}
               </div>
-              {offer.state !== "cached" && game.dataUpdatedAt ? (
-                <PricesChecked at={game.dataUpdatedAt} />
+              {state !== "cached" ? (
+                <PricesChecked at={new Date(checkedAt).getTime()} />
               ) : null}
-              {offer.state === "cached" && (
+              {state === "cached" && (
                 <p className="price-source-note">
-                  Live prices couldn’t be reached. Saved prices from{" "}
-                  {offer.checkedOn}; check the store before buying.
+                  {lastChecked(checkedAt)}
+                  {connection.online && !combinedOutage && pricesFailed && (
+                    <>
+                      {" "}
+                      ·{" "}
+                      <button
+                        className="text-link"
+                        onClick={() => void game.refetch()}
+                      >
+                        Try again
+                      </button>
+                    </>
+                  )}
                 </p>
               )}
-              {offer.state === "steam-only" && (
+              {state === "steam-only" && (
                 <p className="price-source-note">
                   Other stores couldn’t be checked right now; this is Steam’s
                   price.
                 </p>
               )}
+              {item && !item.isOwned && (
+                <LegacyWatchNotice item={item} prices={prices} />
+              )}
               <StorePrices
                 prices={prices}
                 steamUrl={steamUrl}
+                live={state !== "cached"}
+                comparisonFresh={state !== "cached" && reads.comparison}
                 collapsed={item?.isOwned}
               />
             </>
-          ) : game.isError ? (
-            // A failed check is not the same as "nobody sells it".
-            <p role="alert" className="text-sm">
-              Store prices couldn’t be checked right now.{" "}
-              <button className="text-link" onClick={() => void game.refetch()}>
-                Try again
-              </button>{" "}
-              ·{" "}
-              <a
-                className="text-link"
-                href={steamUrl}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Steam store page ↗
-              </a>
-            </p>
           ) : (
             <p className="text-muted-foreground text-sm">
               No store is listing a price for this game right now.{" "}
@@ -461,24 +652,38 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
           title={title}
           loading={game.isPending && game.fetchStatus !== "paused" && !item}
         />
-      </section>
-      <section data-reveal className="space-y-5">
-        <div className="section-heading">
-          <h2>Patch notes &amp; events</h2>
-        </div>
-        {game.fetchStatus === "paused" ? (
-          <p role="status" className="filter-help">
-            You’re offline. News will load when you reconnect.
-          </p>
-        ) : game.isPending ? (
-          <p role="status">Loading Steam news…</p>
-        ) : (
-          <BacklogFeed
-            key={steamAppId}
-            steamAppId={steamAppId}
-            initialFeed={game.data?.feed ?? undefined}
-          />
-        )}
+        <section
+          className={cn(
+            "space-y-5 md:col-start-1 md:row-start-2",
+            !patches.length && "[&_#tab-patches_.tab-count]:hidden",
+            !events.length && "[&_#tab-events_.tab-count]:hidden",
+            !patchCount &&
+              "[&:not(:has(input:checked))_#tab-patches_.tab-count]:hidden",
+            !eventCount &&
+              "[&:not(:has(input:checked))_#tab-events_.tab-count]:hidden",
+          )}
+        >
+          <div className="section-heading">
+            <h2>Patch notes &amp; events</h2>
+          </div>
+          {game.fetchStatus === "paused" ? (
+            <p role="status" className="filter-help">
+              You’re offline. News will load when you reconnect.
+            </p>
+          ) : game.isPending ? (
+            <p role="status">
+              {riot ? "Loading Riot news…" : "Loading Steam news…"}
+            </p>
+          ) : combinedOutage && !feed?.available ? (
+            <p className="text-muted-foreground text-sm">Waiting for Steam</p>
+          ) : (
+            <BacklogFeed
+              key={steamAppId}
+              steamAppId={steamAppId}
+              initialFeed={feed}
+            />
+          )}
+        </section>
       </section>
     </main>
   );

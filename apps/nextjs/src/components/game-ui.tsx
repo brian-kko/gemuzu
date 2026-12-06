@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
@@ -9,6 +9,7 @@ import type { Platform, PurchaseStore } from "@acme/validators";
 import { cn } from "@acme/ui";
 import {
   defaultPlatform,
+  isRiotGame,
   platformNames,
   purchaseStoreNames,
   storeNames,
@@ -16,6 +17,7 @@ import {
 
 import { useTRPC } from "~/trpc/react";
 import { getSteamLaunchUrl, launchGame } from "~/utils/launcher";
+import { useAmbientPalette } from "./ambient";
 import { useBacklog } from "./backlog-provider";
 
 export const money = (value: number | null | undefined) =>
@@ -25,10 +27,26 @@ export const money = (value: number | null | undefined) =>
 /** Shelf price: "Free" instead of $0.00. */
 export const price = (value: number | null | undefined) =>
   value === 0 ? "Free" : money(value);
-export const headerArt = (appId: number) =>
-  `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appId}/header.jpg`;
-export const storeName = (storeId: string | null | undefined) =>
-  (storeId ? storeNames[storeId] : undefined) ?? "partner store";
+export const headerArt = (appId: number) => `/api/art/${appId}/header`;
+/** Wide card art (616×353 where Steam has it, else the header). */
+export const wideArt = (appId: number) => `/api/art/${appId}/wide`;
+export function storeName(
+  storeId: string | null | undefined,
+  listedName?: string,
+  url?: string,
+) {
+  const name = (storeId ? storeNames[storeId] : undefined) ?? listedName;
+  if (name) return name;
+  if (url) {
+    try {
+      const domain = new URL(url).hostname.replace(/^www\./u, "");
+      if (domain) return domain;
+    } catch {
+      // Without a valid host there is no more specific seller label.
+    }
+  }
+  return "partner store";
+}
 export const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
 
@@ -71,13 +89,19 @@ export function LaunchLink({
   );
 }
 
+interface TrackingOffer {
+  store?: string;
+  url?: string;
+  source?: "cheapshark" | "steam" | "catalog";
+}
+
 /** Free offers replace target entry without changing the saved target. */
 export function FreePriceNotice({
   steamAppId,
   saved,
   checking = false,
   url,
-  store = "Steam",
+  store,
 }: {
   steamAppId: number;
   saved: boolean;
@@ -85,8 +109,11 @@ export function FreePriceNotice({
   url?: string;
   store?: string;
 }) {
-  // Without an offer URL, the only known destination is Steam.
-  const destination = url ? store : "Steam";
+  const destination =
+    store && store !== "partner store" && (url || store === "Steam")
+      ? store
+      : undefined;
+  const live = !saved && !checking && destination != null;
   return (
     <div className="col-span-full min-h-28 space-y-2">
       <p className="text-muted-foreground text-sm" role="status">
@@ -94,7 +121,9 @@ export function FreePriceNotice({
           ? "Checking today’s price…"
           : saved
             ? "Previously free; check the store for today’s price"
-            : "Free right now; nothing to wait for"}
+            : live
+              ? "Free right now; nothing to wait for"
+              : "Check the store for today’s availability"}
       </p>
       <a
         className="action secondary compact"
@@ -102,9 +131,7 @@ export function FreePriceNotice({
         target="_blank"
         rel="noopener noreferrer"
       >
-        {saved || checking
-          ? `Check price at ${destination}`
-          : `Get it free at ${destination}`}
+        {live ? `Get it free at ${destination}` : "Check availability"}
         <span aria-hidden="true"> ↗</span>
       </a>
     </div>
@@ -112,12 +139,41 @@ export function FreePriceNotice({
 }
 
 /** After wishlisting, asks for a target only when there is a price to watch. */
+/**
+ * One clear confirmation for follow-up details: "Saving…", then a check and
+ * what was saved, re-announced (and re-animated) on every save.
+ */
+function SaveStatus({
+  state,
+  count,
+  children,
+}: {
+  state: "idle" | "saving" | "saved";
+  count: number;
+  children?: React.ReactNode;
+}) {
+  // The live region stays mounted (so it's announced); only its content is
+  // keyed, which replays the pop-in on each save.
+  return (
+    <p role="status" className="save-status col-span-full">
+      {state === "saving" ? (
+        <span className="save-status-text">Saving…</span>
+      ) : state === "saved" ? (
+        <span key={count} className="save-status-text is-saved">
+          <span aria-hidden="true">✓</span> {children ?? "Saved"}
+        </span>
+      ) : null}
+    </p>
+  );
+}
+
 export function TargetPrompt({
   steamAppId,
   title,
   bestPrice,
   priceLabel = "Best now",
   saved,
+  offer,
 }: {
   steamAppId: number;
   title: string;
@@ -125,12 +181,16 @@ export function TargetPrompt({
   priceLabel?: string;
   /** Omit when the caller cannot verify the price's source. */
   saved?: boolean;
+  /** Destination and source of the offer being tracked. */
+  offer?: TrackingOffer;
 }) {
   const trpc = useTRPC();
   const { items, save } = useBacklog();
+  const [status, setStatus] = useState<"idle" | "saving" | "saved">("idle");
+  const [saves, setSaves] = useState(0);
   const item = items.find((value) => value.steamAppId === steamAppId);
   // Search results do not pass their source; verify a zero before claiming free.
-  const verify = bestPrice === 0 && saved === undefined;
+  const verify = bestPrice === 0 && saved === undefined && !offer?.source;
   const check = useQuery(
     trpc.backlog.getGamePrices.queryOptions(
       { steamAppId },
@@ -146,35 +206,65 @@ export function TargetPrompt({
       : "Best now"
     : priceLabel;
   if (currentPrice === 0) {
-    const offer = checkedPrices?.deals.find((deal) => deal.price === 0);
+    const checkedOffer = checkedPrices?.deals.find((deal) => deal.price === 0);
+    const currentOffer = checkedPrices
+      ? {
+          source: checkedPrices.source,
+          url: checkedOffer?.url,
+          store: checkedOffer
+            ? storeName(checkedOffer.storeID)
+            : checkedPrices.source === "steam"
+              ? "Steam"
+              : undefined,
+        }
+      : offer;
     return (
       <FreePriceNotice
         steamAppId={steamAppId}
         saved={
-          saved ??
-          (checkedPrices?.source !== "cheapshark" &&
-            checkedPrices?.source !== "steam")
+          currentOffer?.source === "catalog" ||
+          (saved ??
+            (currentOffer?.source !== "cheapshark" &&
+              currentOffer?.source !== "steam"))
         }
         checking={verify && check.isPending && check.fetchStatus !== "paused"}
-        url={offer?.url}
-        store={storeName(offer?.storeID)}
+        url={currentOffer?.url}
+        store={currentOffer?.store}
       />
     );
   }
   return (
-    <PriceField
-      label="Your target price (optional)"
-      ariaLabel={`Target price for ${title}`}
-      value={item.targetPrice}
-      hint={
-        currentPrice != null
-          ? `${currentLabel} ${price(currentPrice)}. Leave blank to be flagged at its lowest ever price.`
-          : "Leave blank to be flagged at its lowest ever price."
-      }
-      onSave={(targetPrice) =>
-        save({ steamAppId, title, isOwned: false, targetPrice })
-      }
-    />
+    <div className="target-prompt">
+      <p className="prompt-added">
+        <span aria-hidden="true">✓</span> Added to your wishlist
+      </p>
+      <PriceField
+        label="Your target price (optional)"
+        ariaLabel={`Target price for ${title}`}
+        value={item.targetPrice}
+        hint={
+          currentPrice != null
+            ? `${currentLabel} ${price(currentPrice)}. Leave blank to be flagged at its lowest ever price.`
+            : "Leave blank to be flagged at its lowest ever price."
+        }
+        onSave={async (targetPrice) => {
+          setStatus("saving");
+          try {
+            await save({ steamAppId, title, isOwned: false, targetPrice });
+            setStatus("saved");
+            setSaves((value) => value + 1);
+          } catch (failure) {
+            setStatus("idle");
+            throw failure;
+          }
+        }}
+      />
+      <SaveStatus state={status} count={saves}>
+        {item.targetPrice == null
+          ? "Target cleared: you’ll be flagged at its lowest ever price"
+          : `Target saved: we’ll flag ${title} at ${price(item.targetPrice)} or less`}
+      </SaveStatus>
+    </div>
   );
 }
 
@@ -203,12 +293,14 @@ export function OwnPrompt({
   // field clears it, so an unrelated success can't mask a failure.
   const [failedFields, setFailedFields] = useState<string[]>([]);
   const [status, setStatus] = useState<"idle" | "saving" | "saved">("idle");
+  const [saves, setSaves] = useState(0);
   // Counts overlapping writes; "Saved." and the parent's pending flag only
   // settle once every outstanding write has finished.
   const outstanding = useRef(0);
   const failures = useRef(new Set<string>());
   const item = items.find((value) => value.steamAppId === steamAppId);
   if (!item?.isOwned) return null;
+  const riot = isRiotGame(steamAppId);
   const fieldNames: Record<string, string> = {
     amountPaid: "amount paid",
     purchaseStore: "store",
@@ -230,6 +322,7 @@ export function OwnPrompt({
       outstanding.current -= 1;
       if (outstanding.current === 0) {
         setStatus(failures.current.size ? "idle" : "saved");
+        if (!failures.current.size) setSaves((value) => value + 1);
         onPendingChange?.(false);
       }
     }
@@ -245,13 +338,22 @@ export function OwnPrompt({
     paid != null &&
     item.amountPaid === undefined &&
     item.purchaseStore === undefined;
+  // Name what is now stored, so "Saved" is never ambiguous.
+  const summary = [
+    item.amountPaid != null &&
+      (item.amountPaid === 0
+        ? "Got it free"
+        : `Paid ${price(item.amountPaid)}`),
+    item.purchaseStore && `from ${purchaseStoreNames[item.purchaseStore]}`,
+    !riot && item.platform && `plays on ${platformNames[item.platform]}`,
+  ].filter(Boolean);
   return (
     <div className="own-prompt">
+      <p className="prompt-added">
+        <span aria-hidden="true">✓</span> Added to your library
+      </p>
       <p className="own-prompt-title">
-        Added to your library. Add purchase details (optional):{" "}
-        <span role="status" className="save-feedback">
-          {status === "saving" ? "Saving…" : status === "saved" ? "Saved." : ""}
-        </span>
+        Purchase details are optional and save as you change them.
       </p>
       {suggest && (
         <button
@@ -299,30 +401,39 @@ export function OwnPrompt({
           ))}
         </select>
       </label>
-      <label className="field-label col-span-full">
-        <span>Plays on</span>
-        <select
-          className="form-control w-full"
-          aria-label={`Launcher ${title} plays on`}
-          value={item.platform ?? ""}
-          onChange={(event) =>
-            void update({
-              platform: (event.target.value || undefined) as
-                | Platform
-                | undefined,
-            }).catch(() => undefined)
-          }
-        >
-          <option value="">
-            {`${platformNames[defaultPlatform(item.purchaseStore)]} (unconfirmed)`}
-          </option>
-          {(Object.keys(platformNames) as Platform[]).map((key) => (
-            <option key={key} value={key}>
-              {platformNames[key]}
+      {riot ? (
+        <p className="field-label col-span-full">
+          <span>Plays on</span> <span>{platformNames.riot}</span>
+        </p>
+      ) : (
+        <label className="field-label col-span-full">
+          <span>Plays on</span>
+          <select
+            className="form-control w-full"
+            aria-label={`Launcher ${title} plays on`}
+            value={item.platform ?? ""}
+            onChange={(event) =>
+              void update({
+                platform: (event.target.value || undefined) as
+                  | Platform
+                  | undefined,
+              }).catch(() => undefined)
+            }
+          >
+            <option value="">
+              {`${platformNames[defaultPlatform(item.purchaseStore, steamAppId)]} · not confirmed`}
             </option>
-          ))}
-        </select>
-      </label>
+            {(Object.keys(platformNames) as Platform[]).map((key) => (
+              <option key={key} value={key}>
+                {platformNames[key]}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <SaveStatus state={status} count={saves}>
+        {summary.length ? `Saved: ${summary.join(" · ")}` : "Saved"}
+      </SaveStatus>
       {error && (
         <p role="alert" className="field-error col-span-full">
           {error}
@@ -337,7 +448,9 @@ export function TrackActions({
   title,
   price,
   store,
-  saved = false,
+  saved,
+  offer,
+  wishlistBaseTitle,
 }: {
   steamAppId: number;
   title: string;
@@ -346,6 +459,9 @@ export function TrackActions({
   store?: PurchaseStore;
   /** The price is a saved catalog offer, not a live one. */
   saved?: boolean;
+  /** Verified offer context, retained in the wishlist follow-up. */
+  offer?: TrackingOffer;
+  wishlistBaseTitle?: string;
 }) {
   const { save, items, isLoading } = useBacklog();
   const [error, setError] = useState("");
@@ -357,7 +473,14 @@ export function TrackActions({
     setError("");
     try {
       // Ownership alone says nothing about what was paid; the prompt asks.
-      await save({ steamAppId, title, isOwned }, { claim: true });
+      await save(
+        {
+          steamAppId,
+          title: isOwned ? title : (wishlistBaseTitle ?? title),
+          isOwned,
+        },
+        { claim: true },
+      );
       setJustAdded(isOwned ? "owned" : "wishlist");
     } catch {
       setError("Couldn’t save. Please try again.");
@@ -381,9 +504,14 @@ export function TrackActions({
             <button
               className="action secondary compact"
               disabled={pending || isLoading}
+              aria-label={
+                wishlistBaseTitle
+                  ? `+ Wishlist base game ${wishlistBaseTitle}`
+                  : undefined
+              }
               onClick={() => void track(false)}
             >
-              + Wishlist
+              {wishlistBaseTitle ? "+ Wishlist base game" : "+ Wishlist"}
             </button>
           )}
           <button
@@ -398,10 +526,11 @@ export function TrackActions({
       {justAdded === "wishlist" && (
         <TargetPrompt
           steamAppId={steamAppId}
-          title={title}
-          bestPrice={price}
+          title={wishlistBaseTitle ?? title}
+          bestPrice={wishlistBaseTitle ? undefined : price}
           priceLabel={saved ? "Saved price" : "Best now"}
           saved={saved}
+          offer={wishlistBaseTitle ? undefined : offer}
         />
       )}
       {justAdded === "owned" && (
@@ -421,26 +550,55 @@ export function TrackActions({
   );
 }
 
+/**
+ * The art resolver answers 200 with a 96×64 plate when Steam has no image,
+ * so `onError` never fires; callers check the loaded size instead.
+ */
+export const isFallbackArt = (image: HTMLImageElement) =>
+  image.naturalWidth === 96 && image.naturalHeight === 64;
+
 export function GameArt({
   appId,
   title,
   src,
   priority = false,
+  onMissing,
+  onArtLoad,
 }: {
   appId?: number | null;
   title: string;
   src?: string;
   priority?: boolean;
+  /** Called when no real artwork exists (only the placeholder can show). */
+  onMissing?: () => void;
+  /** Called with the image once real artwork (not the plate) has loaded. */
+  onArtLoad?: (image: HTMLImageElement) => void;
 }) {
   const [failed, setFailed] = useState<string[]>([]);
   // A blank thumbnail string falls back to the Steam header art.
   const trimmed = src?.trim() === "" ? undefined : src?.trim();
-  const primary = trimmed ?? (appId ? headerArt(appId) : undefined);
+  const primary = trimmed ?? (appId ? wideArt(appId) : undefined);
   const resolved = [primary, appId ? headerArt(appId) : undefined].find(
     (value) => value && !failed.includes(value),
   );
+  const reject = useCallback(
+    (value: string) =>
+      setFailed((values) =>
+        values.includes(value) ? values : [...values, value],
+      ),
+    [],
+  );
+  useEffect(() => {
+    if (!resolved) onMissing?.();
+  }, [resolved, onMissing]);
   return resolved ? (
     <Image
+      ref={(image) => {
+        // Images that finish before hydration never fire onLoad.
+        if (!image?.complete || !image.naturalWidth) return;
+        if (isFallbackArt(image)) reject(resolved);
+        else onArtLoad?.(image);
+      }}
       className="game-art"
       src={resolved}
       alt={title}
@@ -449,7 +607,11 @@ export function GameArt({
       unoptimized
       priority={priority}
       loading={priority ? "eager" : "lazy"}
-      onError={() => setFailed((values) => [...values, resolved])}
+      onLoad={(event) => {
+        if (isFallbackArt(event.currentTarget)) reject(resolved);
+        else onArtLoad?.(event.currentTarget);
+      }}
+      onError={() => reject(resolved)}
     />
   ) : (
     <div className="game-art artwork-placeholder" role="img" aria-label={title}>
@@ -459,29 +621,58 @@ export function GameArt({
 }
 
 /** Wide library hero art (1920×620) and the transparent title logo. */
-export const libraryHero = (appId: number) =>
-  `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appId}/library_hero.jpg`;
+export const libraryHero = (appId: number) => `/api/art/${appId}/hero`;
 export const gameLogo = (appId: number) =>
   `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appId}/logo.png`;
 
-export const coverArt = (appId: number) =>
-  `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appId}/library_600x900.jpg`;
+export const coverArt = (appId: number) => `/api/art/${appId}/capsule`;
 
 /** Vertical library cover (2:3), falling back to the wide header art. */
 export function CoverArt({ appId, title }: { appId: number; title: string }) {
-  const [fallback, setFallback] = useState(false);
+  const [failed, setFailed] = useState<string[]>([]);
+  const resolved = [coverArt(appId), headerArt(appId)].find(
+    (value) => !failed.includes(value),
+  );
+  const reject = (value: string) =>
+    setFailed((values) =>
+      values.includes(value) ? values : [...values, value],
+    );
   return (
     <div className="cover-frame">
-      <Image
-        className={cn("cover-art", fallback && "is-header")}
-        src={fallback ? headerArt(appId) : coverArt(appId)}
-        alt={title}
-        width={300}
-        height={450}
-        unoptimized
-        loading="lazy"
-        onError={() => setFallback(true)}
-      />
+      {resolved ? (
+        <Image
+          key={resolved}
+          ref={(image) => {
+            if (
+              image?.complete &&
+              (image.naturalWidth === 0 || isFallbackArt(image))
+            )
+              reject(resolved);
+          }}
+          className={cn(
+            "cover-art",
+            resolved === headerArt(appId) && "is-header",
+          )}
+          src={resolved}
+          alt={title}
+          width={300}
+          height={450}
+          unoptimized
+          loading="lazy"
+          onLoad={(event) => {
+            if (isFallbackArt(event.currentTarget)) reject(resolved);
+          }}
+          onError={() => reject(resolved)}
+        />
+      ) : (
+        <div
+          className="cover-art artwork-placeholder"
+          role="img"
+          aria-label={title}
+        >
+          <span>{title}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -618,52 +809,179 @@ export function GameLink({
 
 function MastheadHero({ appId }: { appId: number }) {
   const [source, setSource] = useState<"hero" | "header" | "hidden">("hero");
+  const reject = () => setSource(source === "hero" ? "header" : "hidden");
+  if (source === "hidden") return null;
   return (
     <Image
+      key={source}
+      ref={(image) => {
+        if (
+          image?.complete &&
+          (image.naturalWidth === 0 || isFallbackArt(image))
+        )
+          reject();
+      }}
       className="cover-mosaic-hero"
       src={source === "hero" ? libraryHero(appId) : headerArt(appId)}
       alt=""
       width={360}
       height={240}
       sizes="(min-width: 1200px) 360px, 280px"
-      style={{ visibility: source === "hidden" ? "hidden" : undefined }}
-      onError={() => setSource(source === "hero" ? "header" : "hidden")}
+      onLoad={(event) => {
+        if (isFallbackArt(event.currentTarget)) reject();
+      }}
+      onError={reject}
     />
   );
 }
 
-/** The page's own games, composed in a separate decorative art region. */
-export function CoverMosaic({
-  appIds,
-  title,
+/** One card in a masthead deck: a Steam (or Riot) game, or a store offer. */
+export interface DeckCard {
+  steamAppId?: number | null;
+  title: string;
+  /** Offer art for editions without a Steam game (Deals). */
+  image?: string;
+}
+
+const deckKey = (card: DeckCard) =>
+  card.steamAppId != null
+    ? String(card.steamAppId)
+    : (card.image ?? card.title);
+
+/**
+ * Portrait cover first, then the wide hero cropped to the card (Riot's games
+ * and newer Steam apps have no portrait cover; the hero is logo-free and the
+ * resolver falls back to the header), then nothing. Offer art has one try.
+ */
+function useCoverFallbacks() {
+  const [stages, setStages] = useState<Record<string, number>>({});
+  const stage = (card: DeckCard) => stages[deckKey(card)] ?? 0;
+  const reject = (card: DeckCard) => {
+    const key = deckKey(card);
+    const from = stage(card);
+    setStages((values) =>
+      (values[key] ?? 0) === from ? { ...values, [key]: from + 1 } : values,
+    );
+  };
+  const source = (card: DeckCard) =>
+    card.steamAppId == null
+      ? card.image
+      : stage(card) === 0
+        ? coverArt(card.steamAppId)
+        : libraryHero(card.steamAppId);
+  const gone = (card: DeckCard) =>
+    card.steamAppId == null ? !card.image || stage(card) > 0 : stage(card) > 1;
+  return { stage, reject, source, gone };
+}
+
+/**
+ * Masthead art on every main page: the page's own games as a hand of cards.
+ * The deck fans out on hover and the card under the pointer lifts, like a
+ * card game. Hovering uses fixed, invisible hit areas (one per card, in deck
+ * order) that never move or restack, so a lifted card can't cover its
+ * neighbours' slivers and the pointer never skips a card.
+ */
+function CoverDeck({
+  cards: all,
+  label,
+  tucked = false,
 }: {
-  appIds: number[];
-  title?: string;
+  cards: DeckCard[];
+  label: string;
+  /** Run the hand under a solid toolbar that follows (Library). */
+  tucked?: boolean;
 }) {
-  const lead = appIds[0];
-  if (lead === undefined) return null;
-  const covers = appIds.slice(1, 4);
+  const covers = useCoverFallbacks();
+  const [active, setActive] = useState<string | null>(null);
+  const cards = all
+    .filter(
+      (card, index) =>
+        all.findIndex((other) => deckKey(other) === deckKey(card)) === index,
+    )
+    .slice(0, 7);
+  const lead = cards.find((card) => card.steamAppId != null)?.steamAppId;
+  const shown = cards.filter((card) => !covers.gone(card));
+  if (!shown.length) return null;
   return (
-    <div className="cover-mosaic" aria-hidden="true">
-      <MastheadHero key={lead} appId={lead} />
-      {title && <span className="cover-mosaic-word">{title}</span>}
-      <div className="cover-mosaic-track">
-        {covers.map((appId, index) => (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            key={`${appId}-${index}`}
-            src={coverArt(appId)}
-            alt=""
-            width={88}
-            height={132}
-            loading="lazy"
-            decoding="async"
-            onError={(event) => {
-              // Keep the reserved slot without showing a broken-image icon.
-              event.currentTarget.style.visibility = "hidden";
-            }}
-          />
-        ))}
+    <div className={cn("cover-mosaic is-deck", tucked && "is-tucked")}>
+      {lead != null && <MastheadHero key={lead} appId={lead} />}
+      {/* Fades the hand out as it slides under what follows. */}
+      <div className="deck-fade">
+        <div
+          className="cover-deck"
+          role="group"
+          aria-label={label}
+          style={
+            {
+              "--deck-count": shown.length,
+              "--compact-count": Math.min(shown.length, 4),
+            } as React.CSSProperties
+          }
+          onPointerLeave={() => setActive(null)}
+        >
+          {shown.map((card, index) => {
+            const key = deckKey(card);
+            const hit: React.HTMLAttributes<HTMLElement> = {
+              className: "deck-hit",
+              title: card.title,
+              onPointerEnter: (event) => {
+                if (event.pointerType === "mouse") setActive(key);
+              },
+            };
+            return (
+              <div
+                key={key}
+                className="deck-slot"
+                style={{ "--i": index } as React.CSSProperties}
+              >
+                <div
+                  className={cn("deck-card", active === key && "is-active")}
+                  aria-hidden="true"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    key={covers.stage(card)}
+                    ref={(image) => {
+                      // Cached images may finish before hydration attaches onLoad.
+                      if (
+                        image?.complete &&
+                        (image.naturalWidth === 0 ||
+                          isFallbackArt(image) ||
+                          (card.steamAppId == null &&
+                            image.naturalHeight < 200))
+                      )
+                        covers.reject(card);
+                    }}
+                    src={covers.source(card)}
+                    alt=""
+                    width={216}
+                    height={324}
+                    decoding="async"
+                    onLoad={(event) => {
+                      const image = event.currentTarget;
+                      // Store thumbnails can be tiny strips; too blurry for a card.
+                      const tooSmall =
+                        card.steamAppId == null && image.naturalHeight < 200;
+                      if (isFallbackArt(image) || tooSmall) covers.reject(card);
+                    }}
+                    onError={() => covers.reject(card)}
+                  />
+                </div>
+                {card.steamAppId != null ? (
+                  <Link
+                    {...hit}
+                    href={`/game/${card.steamAppId}`}
+                    aria-label={card.title}
+                    // Its focus ring is drawn on the sibling card (see CSS).
+                    data-focus-proxy=".deck-card"
+                  />
+                ) : (
+                  <span {...hit} aria-hidden="true" />
+                )}
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
@@ -671,14 +989,16 @@ export function CoverMosaic({
 
 /**
  * Page masthead: a display title, one live stat about this page's data,
- * and (optionally) artwork from the page's own games beside it.
+ * and (optionally) a deck or a data visual beside it.
  */
 export function PageHeading({
   title,
   children,
   actions,
   stat,
-  art,
+  deck,
+  deckTucked,
+  visual,
 }: {
   title: string;
   children?: React.ReactNode;
@@ -686,15 +1006,22 @@ export function PageHeading({
   /** One live number for this page, e.g. "5 of 18 beat Steam"; pass null
    * while it loads to keep its line reserved. */
   stat?: React.ReactNode;
-  /** Steam AppIDs whose covers form the masthead collage. */
-  art?: number[];
-}) {
+} & (
+  | {
+      /** The page's own games, most relevant first, shown as a hand of cards. */
+      deck?: DeckCard[];
+      /** Run the hand under the solid toolbar below. */
+      deckTucked?: boolean;
+      visual?: never;
+    }
+  | { visual?: React.ReactNode; deck?: never; deckTucked?: never }
+)) {
+  // The page's own games colour its background glow.
+  useAmbientPalette(
+    deck?.flatMap((card) => (card.steamAppId != null ? [card.steamAppId] : [])),
+  );
   return (
-    <header
-      className="page-heading"
-      style={{ "--word-chars": title.length } as React.CSSProperties}
-    >
-      {art && <CoverMosaic appIds={art} title={title} />}
+    <header className="page-heading">
       <div className="page-heading-content space-y-2">
         {/* null reserves the line while data loads, so nothing shifts. */}
         {stat !== undefined && <p className="page-stat">{stat ?? "\u00a0"}</p>}
@@ -702,6 +1029,12 @@ export function PageHeading({
         {children && <p className="page-description">{children}</p>}
       </div>
       {actions && <div className="page-actions">{actions}</div>}
+      {!!deck?.length && (
+        <CoverDeck cards={deck} label={`${title} games`} tucked={deckTucked} />
+      )}
+      {visual != null && typeof visual !== "boolean" && (
+        <div className="page-heading-visual">{visual}</div>
+      )}
     </header>
   );
 }
