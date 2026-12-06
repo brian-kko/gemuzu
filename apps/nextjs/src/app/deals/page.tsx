@@ -904,18 +904,24 @@ export default function DealsPage() {
   const checkedAt = upstreamTimes.length
     ? Math.min(...upstreamTimes)
     : undefined;
-  const deepestCuts = steamFallback
-    ? [...groups]
-        .filter(({ deal }) => deal.savingsPercent >= 1 && deal.steamAppId)
-        .sort((a, b) => b.deal.savingsPercent - a.deal.savingsPercent)
-        .slice(0, 3)
-    : [];
+  const deepestCuts =
+    steamFallback || cached
+      ? [...groups]
+          .filter(({ deal }) => deal.savingsPercent >= 1 && deal.steamAppId)
+          .sort((a, b) => b.deal.savingsPercent - a.deal.savingsPercent)
+          .slice(0, 3)
+      : [];
   return (
     <main className="page-shell deals-page">
       <PageHeading
         title="Deals"
         stat={
-          steamFallback && !offline ? (
+          cached && !offline ? (
+            <span className="deals-stat-coverage">
+              {savedDate ? `Saved ${savedDate}` : "Saved offers"} · stores not
+              responding
+            </span>
+          ) : steamFallback && !offline ? (
             <span className="deals-stat-coverage">
               {/* The status block names the list; this says what's missing. */}
               {steamPricesSaved
@@ -947,8 +953,28 @@ export default function DealsPage() {
           ) : cached && !offline ? (
             <div className="deals-fallback-status">
               <p className="deals-fallback-label">Saved offers</p>
-              <p>{savedDate ? `Saved ${savedDate}` : "Saved earlier"}</p>
-              <p>Live stores · not responding</p>
+              <p>
+                {plural(groups.length, "game")} ·{" "}
+                {savedDate ? `saved ${savedDate}` : "saved earlier"}
+              </p>
+              {deepestCuts.length > 0 && (
+                <ul
+                  className="deals-fallback-cuts"
+                  data-caption={`Biggest saved discounts${savedDate ? ` · ${savedDate}` : ""}`}
+                  aria-label="Biggest saved discounts"
+                >
+                  {deepestCuts.map(({ deal }) => (
+                    <li key={deal.id}>
+                      <a href={`#${offerAnchor(deal)}`}>
+                        <GameArt appId={deal.steamAppId} title={deal.title} />
+                        <span className="deals-fallback-cut">
+                          −{Math.round(deal.savingsPercent)}% saved
+                        </span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           ) : steamFallback && !offline && groups.length > 0 ? (
             // The radar has nothing to compare; say what this page is now.
@@ -970,6 +996,7 @@ export default function DealsPage() {
                 // The deepest cuts, as a visual anchor in the radar's space.
                 <ul
                   className="deals-fallback-cuts"
+                  data-caption="Deepest Steam cuts"
                   aria-label="Deepest Steam cuts"
                 >
                   {deepestCuts.map(({ deal }) => (

@@ -132,7 +132,7 @@
   }
 
   .deals-fallback-cuts::before {
-    content: "Deepest Steam cuts";
+    content: attr(data-caption);
     grid-column: 1 / -1;
     margin-bottom: -6px;
     font-family: var(--font-sans);
@@ -1278,8 +1278,10 @@
       line-height: 16px;
     }
 
+    /* Art on the ledger's left edge (no dead gutter), titles still aligned
+       with the compared rows' titles. */
     .deal-row[data-uncompared] .deal-row-art {
-      justify-self: end;
+      justify-self: start;
     }
 
     .deal-results .deal-row[data-uncompared] .deal-title {

@@ -4949,7 +4949,11 @@ test("saved offers during a store outage are labelled and never promise savings"
   );
   await expect(page.locator(".deal-ledger-header")).toHaveText("Saved offer");
   await expect(page.locator(".deals-fallback-status")).toContainText(
-    "Saved offersSaved Oct 29",
+    "Saved offers",
+  );
+  // The saved date leads the page at every width.
+  await expect(page.locator(".deals-stat-coverage")).toHaveText(
+    "Saved Oct 29 · stores not responding",
   );
   await expect(page.getByText("2026-10-29", { exact: false })).toHaveCount(0);
   const card = page.getByTestId("deal-card").first();

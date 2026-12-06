@@ -78,7 +78,13 @@ export async function mockDeals(page: Page, mode: "compared" | "saved") {
   const router = t.router({
     backlog: t.router({
       searchDeals: t.procedure.input(z.unknown()).query(() => ({
-        offers: offers(mode),
+        // The API sorts the saved catalog by discount for "Best deals".
+        offers:
+          mode === "saved"
+            ? offers(mode).sort(
+                (a, b) => Number(b.savingsPercent) - Number(a.savingsPercent),
+              )
+            : offers(mode),
         live: mode === "compared",
         coverage: mode === "compared" ? "stores" : "saved",
         snapshotAt: mode === "compared" ? null : "2026-10-29",

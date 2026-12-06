@@ -649,9 +649,20 @@ function DealOffer({
             )}
           </div>
           {compact ? (
-            showSteamQuote && (
+            showSteamQuote ? (
               <div className="steam-line deal-title-status">{steamQuote}</div>
-            )
+            ) : saved && !aged && deal.savingsPercent >= 1 ? (
+              // What the saved offer was worth, where uncompared rows show
+              // their Steam status.
+              <div className="steam-line deal-title-status deal-saved-detail">
+                <span className="deal-phone-separator" aria-hidden="true">
+                  {" "}
+                  ·{" "}
+                </span>
+                −{Math.round(deal.savingsPercent)}% · was{" "}
+                {price(deal.normalPrice)}
+              </div>
+            ) : null
           ) : (
             <div className="steam-line">
               {steamQuote || <span className="deal-steam-quote" />}
