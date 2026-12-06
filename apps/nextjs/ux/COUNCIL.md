@@ -93,6 +93,7 @@ KEEP (what must not regress)
 | 12    | 9.0 (9.31 capped) | 9.0 (9.2 capped) | astra: honesty (game-price route expiry), layout (gap vs target label), states (unfinished edition lookup) |
 | 13    | — (Opus B stand-in: 9.0, 9.28 capped) | 9.3 (9.26, no cap) | Codex out of usage: two Opus reviewers. B caps on states (aged price shown as outage); A: first round with no gate fail since round 9 |
 | 14    | 9.0 (9.35 capped) | 9.0 (9.34 capped) | Both cap on layout (target label on the gap band); astra also honesty (game-detail ledger saving after Steam expiry) and states (aged reads counted as checked) |
+| 15    | pending (Codex limit) | 9.0 (9.18 capped) | Opus: layout (Deals buy links truncate store names), states (Steam-only checks give "no hit" verdicts); first audit had CheapShark down, re-run live |
 
 ## Status and open items
 
@@ -559,4 +560,36 @@ the round-15 list fixed in this session; 1, 5, 6, 8 by `r15-chart` and 7 by
 Audit: all gates (111 captures, 89 interaction checks); e2e 152 + 3 load
 flakes that pass alone; validators 269; api 17; lint 10 known.
 Known issues and future scope: `docs/known-issues.md`.
+
+**Round 15 reviews (2026-12-06).** Opus 9.0 (9.18 weighted; layout and states
+gates): `ux/reviews/opus-r15.md`. astra hit the Codex usage limit mid-review;
+it re-runs after the reset against the re-run audit (the first round-15 audit
+ran while CheapShark was down, so Deals showed only the saved catalog). PR #9
+merged to main (`cad3763`); CI fixes in PR #10 (`7f5a0e8`).
+
+Round-16 list (Opus items; astra's to be merged in):
+1. Deals buy links truncate the store name ("Get it free at Epic Ga…",
+   "Check price at Epic Games St…") at 768–1440 (layout gate): the round-15
+   one-line fix clips. Show the full store name: shorter verb ("Buy ↗" with
+   the store on the seller line, as compared rows do) or allow two lines
+   with a fixed row height; test with the longest real store names.
+2. Steam-only verdicts (states gate), owner decision 2026-12-06: when other
+   stores fail, Steam stays the default price source, but
+   - positive verdicts stand ("Target met at Steam" is true and buyable);
+   - negative verdicts must not claim full coverage: "Steam is above your
+     target · other stores couldn't be checked · Try again" on Home,
+     Wishlist and the Deals strip; Steam-only rows do not count as fully
+     checked for "Nothing has hit your targets yet".
+3. Deals outage falls back to Steam, owner decision 2026-12-06: when
+   CheapShark is unreachable, show Steam's current specials (live) instead of
+   the month-old saved catalog, labelled "Other stores are unreachable.
+   Showing Steam's current sales."; hide the radar and the "You save vs
+   Steam" column (nothing is compared); the saved catalog stays the last
+   resort when Steam is also down. Also fixes Opus 4 (catalog ledger kept the
+   live columns; ISO date in the banner).
+4. Wishlist chart header in outage/sparse states: no empty bordered box or
+   unlabelled dashed line; no jump when sparse history lands (phone CLS
+   0.066, desktop 43 px, phone 109 px).
+5. Chart labels: "No data" belongs on its band, not the target line; today's
+   arrowhead must read as the line's end, not an icon.
 
