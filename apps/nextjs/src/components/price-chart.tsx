@@ -205,9 +205,11 @@ export function useWishlistPriceChart(
     target: chosen?.target,
     today: chosen?.today ?? mountedDay,
     history: chosen?.history?.data,
+    // Failed to load, or loaded but the snapshot store didn't answer.
     historyError:
-      (chosen?.history?.isError && !chosen.history.data) ||
-      chosen?.history?.data?.historyUnavailable === true,
+      chosen?.history?.data?.historyUnavailable === true
+        ? true
+        : Boolean(chosen?.history?.isError && !chosen.history.data),
     retryHistory: () => void chosen?.history?.refetch(),
     loading,
     view,
