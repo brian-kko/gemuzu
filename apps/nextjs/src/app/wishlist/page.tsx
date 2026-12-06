@@ -168,6 +168,20 @@ function WatchCard({
                     aria-hidden="true"
                   />
                 </span>
+              ) : !offer && state === "unavailable" ? (
+                // Fill the reserved line with the next step, not a blank.
+                <span>
+                  Stores didn’t respond ·{" "}
+                  <button
+                    type="button"
+                    className="text-link pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center pointer-coarse:py-0"
+                    aria-label={`Try again for ${watchTitle(item, prices)}`}
+                    disabled={retrying}
+                    onClick={() => void retry()}
+                  >
+                    Try again
+                  </button>
+                </span>
               ) : state === "steam-only" ? (
                 <span>
                   {source} ·{" "}
@@ -298,7 +312,11 @@ function WatchCard({
         {/* Always mounted: a failed check leaves it empty rather than pulling
             the actions up under the reader's pointer. */}
         <div className="watch-track-slot">
-          {!showHistory ? null : pending ? (
+          {!offer && state === "unavailable" ? (
+            <p className="watch-track-note">
+              The price track returns when stores respond.
+            </p>
+          ) : !showHistory ? null : pending ? (
             <div className="watch-track-placeholder" aria-hidden="true">
               <span className="watch-skeleton watch-skeleton-rail" />
               <span className="watch-skeleton watch-skeleton-legend" />
@@ -462,10 +480,13 @@ export default function WishlistPage() {
     : partial.length === rows.length
       ? "Only Steam could be checked."
       : "Only Steam could be checked for some games.";
+  const lone = unchecked.length === 1 && partial.length === 0 && unchecked[0];
   const noHits =
     checked.length === rows.length
       ? "Nothing has hit your targets yet."
-      : `No target hits among ${checked.length} of ${rows.length} games checked.`;
+      : lone
+        ? `No target hits among ${checked.length} of ${rows.length} games checked; ${watchTitle(lone.item, lone.prices)} couldn’t be checked.`
+        : `No target hits among ${checked.length} of ${rows.length} games checked.`;
   const steamSummary = `Only Steam answered for ${partial.length} of ${rows.length} ${rows.length === 1 ? "game" : "games"}${
     steamTargetsMissed
       ? partial.length === 1

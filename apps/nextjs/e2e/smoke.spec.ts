@@ -3830,7 +3830,7 @@ test("Wishlist reports partial target coverage and retries only failed checks wi
   await page.goto("/wishlist");
   const summary = page.locator(".summary-row");
   await expect(summary.locator(".summary-line")).toHaveText(
-    "No target hits among 1 of 2 games checked.",
+    "No target hits among 1 of 2 games checked; Hades couldn’t be checked.",
   );
   await expect(
     summary.getByText("Nothing has hit your targets yet."),
@@ -4098,12 +4098,15 @@ for (const scenario of [
             has: page.getByRole("heading", { name: "Hades", exact: true }),
           });
       await expect(unchecked.getByText("History unavailable")).toHaveCount(0);
-      // The track slot stays mounted (so nothing moves) but shows nothing.
-      await expect(
-        unchecked.locator(
-          ".watch-track-slot:not(:empty), .watch-buy-placeholder",
-        ),
-      ).toHaveCount(0);
+      // The track slot stays mounted (so nothing moves) and says what's
+      // missing instead of leaving a blank; the source line offers a retry.
+      await expect(unchecked.locator(".watch-track-slot")).toHaveText(
+        "The price track returns when stores respond.",
+      );
+      await expect(unchecked.locator(".watch-buy-placeholder")).toHaveCount(0);
+      await expect(unchecked.locator(".watch-source")).toContainText(
+        "Stores didn’t respond",
+      );
       await expect(unchecked.locator('[data-field="target"]')).toBeVisible();
       const own = unchecked.getByRole("button", { name: "I own this" });
       await expect(own).toHaveClass(/\bcol-span-full\b/);
