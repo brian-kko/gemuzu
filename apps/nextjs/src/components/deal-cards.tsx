@@ -388,7 +388,9 @@ export function DealCards({
     <div className="deal-results">
       {featured && render(featured)}
       {cards.length > 0 && <div className="deal-grid">{cards.map(render)}</div>}
-      {(rows.length > 0 || steam.length > 0) && (
+      {(coverage === "stores"
+        ? rows.some(({ comparison }) => hasSteamComparison(comparison))
+        : rows.length > 0 || steam.length > 0) && (
         <div className="deal-ledger-header">
           {coverage === "saved" ? (
             <span>Saved offer</span>
