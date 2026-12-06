@@ -184,6 +184,14 @@ export function biggestSaving(groups: ComparedDeal[]) {
   return leader?.key;
 }
 
+/** "Green Man Gaming" → "GMG", "GOG" → "GOG", "Fanatical" → "FAN". */
+const storeInitials = (store: string) => {
+  const words = store.split(/\s+/).filter(Boolean);
+  return (
+    words.length > 1 ? words.map((word) => word[0]).join("") : store.slice(0, 3)
+  ).toUpperCase();
+};
+
 const storeArt = (deal: Deal) =>
   deal.thumb.includes("/default_box_art") ? undefined : deal.thumb;
 
@@ -536,29 +544,37 @@ function DealOffer({
       tabIndex={-1}
     >
       <div className={cn("deal-art", !card && "deal-row-art")}>
-        <GameArt
-          key={deal.id}
-          appId={deal.steamAppId}
-          title={deal.title}
-          src={
-            steamSales || !deal.steamAppId
-              ? storeArt(deal)
-              : featured
-                ? libraryHero(deal.steamAppId)
+        {!card && !deal.steamAppId && !storeArt(deal) ? (
+          // No Steam app and no store art: the store's initials, not a
+          // generic image glyph that reads as broken.
+          <div className="deal-store-tile" aria-hidden="true">
+            {storeInitials(store)}
+          </div>
+        ) : (
+          <GameArt
+            key={deal.id}
+            appId={deal.steamAppId}
+            title={deal.title}
+            src={
+              steamSales || !deal.steamAppId
+                ? storeArt(deal)
+                : featured
+                  ? libraryHero(deal.steamAppId)
+                  : undefined
+            }
+            priority={featured}
+            onMissing={featured ? () => setNoArt(true) : undefined}
+            onArtLoad={
+              featured
+                ? (image) => {
+                    setNoArt(false);
+                    // Crop a wide hero full-bleed. Keep small headers at their own scale.
+                    setInset(!deal.steamAppId || image.naturalWidth < 800);
+                  }
                 : undefined
-          }
-          priority={featured}
-          onMissing={featured ? () => setNoArt(true) : undefined}
-          onArtLoad={
-            featured
-              ? (image) => {
-                  setNoArt(false);
-                  // Crop a wide hero full-bleed. Keep small headers at their own scale.
-                  setInset(!deal.steamAppId || image.naturalWidth < 800);
-                }
-              : undefined
-          }
-        />
+            }
+          />
+        )}
       </div>
       <div className="deal-content">
         <div className={cn("deal-heading", !card && "deal-row-heading")}>

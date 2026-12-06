@@ -121,4 +121,18 @@
       animation: none !important;
     }
   }
+
+  /* Game page news during a Steam outage: a small illustration above the
+     sentence fills the column instead of leaving it blank. */
+  .news-outage {
+    display: grid;
+    justify-items: start;
+    gap: 8px;
+  }
+
+  .news-outage .empty-art {
+    width: 160px;
+    max-width: 100%;
+    margin: 0;
+  }
 }

@@ -1,127 +1,56 @@
-# Gemini UI/UX review: Gemuzu, round 8
+# Gemini UI/UX review: Gemuzu, round 22
 
 **How to use this (for Brian):**
-1. Open the Gemini app and pick the strongest model.
-2. Attach the 10 screenshots in `review/` (they are numbered).
+1. Open the Gemini app and pick the strongest model. If it can read GitHub,
+   also point it at `brian-kko/gemuzu` (branch `main`, or the branch Claude
+   names) for source; never paste `.env` or API keys.
+2. Attach the 12 screenshots in `review/` (they are numbered).
 3. Paste everything below the line as the message.
-4. Save Gemini's reply as `apps/nextjs/ux/reviews/gemini-r8.md`, then tell
+4. Save Gemini's reply as `apps/nextjs/ux/reviews/gemini-r22.md`, then tell
    Claude "gemini review is in".
 
 ---
 
 You are a **third, independent reviewer** on a UI/UX council for Gemuzu, a
-web app. Two other reviewers (Opus and astra) score it separately; you have
-not seen their reviews, and that's intended. Your value is a fresh
-perspective, so be demanding and specific. **9.5/10 means you'd ship it as
-a polished, modern product without reservations.**
+web app for PC players: a backlog, a cross-store price watcher, a spending
+tracker and a patch-note digest. Two other reviewers (Opus and astra) score
+it separately; you haven't seen their reviews, and that's intended. Be
+demanding and specific. **9.5/10 means you'd ship it as a polished, modern
+product without reservations.** Its test for every feature: "Why Gemuzu
+instead of just Steam?"
 
 The attached screenshots are numbered:
 
 1. Home (desktop 1440px, dark)
-2. Deals (desktop, dark)
-3. Library (desktop, dark)
+2. Deals with live store comparison (desktop, dark; fixed sample data)
+3. Deals while other stores are rate-limiting us: Steam's own sales only
+   (desktop, dark; this is the real state today)
 4. Wishlist (desktop, dark)
-5. Updates (desktop, dark)
-6. A game page, for a game the user owns (desktop, dark)
-7. Deals (desktop, light theme)
-8. Deals at 1024px (a small laptop)
-9. Library at 840px (a browser window snapped to half the screen)
-10. Deals on a phone (390px)
+5. Library (desktop, dark)
+6. Updates (desktop, dark)
+7. A game page for an owned game (desktop, dark)
+8. Deals with live comparison (desktop, light theme)
+9. Deals with live comparison at 1024px (a small laptop)
+10. Deals with live comparison on a phone (390px)
+11. Wishlist at 840px (a browser window snapped to half the screen)
+12. Wishlist offline on a phone
 
 Full-page captures are tall, so scroll through each one.
 
-Below are the product brief and the scoring rubric the council uses,
-followed by the owner's open questions.
+Context you need:
+- Prices come from CheapShark (14 stores) plus Steam's own store. CheapShark
+  has been rate-limiting us all day, so several captures show the Steam-only
+  fallback: Gemuzu shows Steam's live price, says other stores couldn't be
+  checked, and gives the next check time instead of a retry that can't work.
+- Honesty rules: never present saved prices as live, never claim "lowest
+  ever" without live history, and never record a purchase price the user
+  didn't confirm.
+- Guests (signed out) see sample games; everything works without an account.
 
-# UI/UX council brief
-
-Two reviewers (Opus and astra, the Codex `gpt-6.2-astra` model) score Gemuzu
-independently against [`RUBRIC.md`](RUBRIC.md), using the latest audit
-(`pnpm --filter @acme/nextjs ux:audit` → `ux/report/`). The work ships only
-when **both** give **≥ 9.5/10**. Be demanding and specific; 9.5 means you'd
-ship it as a polished modern product without reservations.
-
-## Product and audience
-
-Gemuzu (ゲームズ, "games") is a PC game backlog, cross-store price watcher and
-patch-note digest (Next.js web app / installable PWA). It's for PC players who
-buy across stores and want to know if a deal really beats Steam, who track a
-realistic backlog, and who follow patches for games they own. It's
-desktop-first and checked on phones and tablets. The audience includes casual
-gamers, and they distrust template-looking UIs and oversold deals.
-
-## Direction from the owner
-
-- A **modern UI with a dynamic background**, inspired by a variety of popular
-  sites and trending UI-design posts (Instagram/Dribbble): cinematic
-  image-led heroes, big layered display type, numbered selectors, interactive
-  elements. Score "Visual craft & identity" and "Interaction & motion" with
-  that ambition in mind; safe but flat should not score 9.5.
-- **Design system:**
-  - olive ink/paper palette with a restrained lime accent
-  - Barlow, Barlow Condensed for display and labels, IBM Plex Mono for prices
-- **Brand moment:** a cartridge boot animation. A Gemuzu cart drops into a
-  slot, the light turns lime, and it fades into the page. It runs under 1s,
-  once per session, is skippable, never plays with reduced motion, and
-  `?boot` replays it.
-
-## Owner priorities for round 3 onward
-
-- **Browsers that aren't full-screen.** Check the `split` (840 px, a window
-  snapped to half a screen) and `laptop` (1024 px) captures as carefully as
-  phone and desktop. Cramped mid-width layouts are blocking.
-- **Free games.** Never show "$0.00". Free and free-to-play games should read
-  as free ("Free", "Get it free at Steam", "Free right now; nothing to wait
-  for"), and there's no target price to chase.
-- **Look cooler.** Borrow specific UI elements from popular modern sites and
-  apps where they make sense for gamers, and say which site each comes from.
-
-## Hard constraints
-
-- No WebGL, blur, backdrop-filter or filter effects; the owner's GPU is
-  disabled. Motion is transform/opacity only, cheap in software rendering,
-  and rests when idle. A perpetual animation that burns CPU is a defect.
-- Pricing honesty:
-  - saved prices are never shown as live
-  - "lowest ever" only with live history
-  - no unconfirmed purchase prices
-  - Steam savings compared in cents
-- Keep the `data-testid` selectors and the rules in `CLAUDE.md`.
-
-## Owner decisions (don't re-request)
-
-- The site was renamed from Backlog to **Gemuzu**. Internal identifiers (the
-  `backlog-*` storage keys, the `userBacklog` table, `Backlog*` components)
-  were kept deliberately.
-- A **pointer-following background light was removed** because it disappeared
-  behind elements and was distracting. The slow ambient drift stays.
-- The owned-game collection form stays expanded. Prices come first in the
-  layout instead.
-
-## Review output format
-
-```
-SCORE: x.x/10
-Categories: 1 x · 2 x · 3 x · 4 x · 5 x · 6 x · 7 x · 8 x
-Gates: honesty P/F · a11y P/F · layout P/F · stability P/F · states P/F · touch P/F
-  (one line of evidence each)
-BLOCKING FIXES (max 6, most important first; each cites a screenshot or
-  measurement and gives concrete values)
-KEEP (what must not regress)
-```
-
-## Score history
-
-| Round | astra | Opus | Notes                                                                                           |
-| ----- | ----- | ---- | ----------------------------------------------------------------------------------------------- |
-| 1     | 7.2   | 7.0  | Baseline; 5–6 gates failing                                                                     |
-| 2     | 8.7   | 7.8  | Gates mostly pass; Opus asked for a bolder visual direction                                     |
-| 3     | 8.7   | 8.4  | Mastheads, cinematic heroes, spotlight, Gemuzu rename, boot animation                           |
-| 4     | 9.1   | 8.7  | Codex workers: masthead art, deals billboard, wishlist cards, updates, patch reader; gate fixes |
-| 5     | 9.0 (9.2 capped) | 8.9 | All round-4 fixes in; astra capped by honesty (free follow-up store) and stability (art 404s) |
-| 6     | 9.4   | 9.1  | All gates pass; open: hashed Steam art, singleton deal card, nav/back link over hero, digest "would" bug, phone edition rows |
-
-
+Score it against the rubric below. Give: an overall score and the weighted
+score; a score per category; pass/fail per hard gate; a short list of
+blocking fixes (only what stands between this and 9.5, each with the
+screenshot number and where on it); what to keep; and nitpicks.
 
 # Backlog UI/UX review rubric
 
@@ -196,85 +125,3 @@ Constraints for fixes: no WebGL, blur, backdrop filters or heavy effects
 (the main user's GPU is disabled); transform/opacity motion only; keep the
 `data-testid` selectors and pricing rules in `CLAUDE.md`.
 
-
-## Owner question: should every page have the deck?
-
-The owner likes the card deck but wants your judgement. Does a deck on every
-page (Home, Deals, Library, Wishlist, Updates) give the app one consistent
-identity, or does it feel repetitive or redundant? On each page, does it add
-information or only decoration?
-
-Give a verdict for each page: **keep the deck**, **keep it with a change**
-(say what), or **replace it**. If you'd replace it, propose what that page's
-masthead should show instead, using something only that page's data can say.
-Examples: a price-drop timeline on Deals, a target-progress meter on
-Wishlist, a patch-activity strip on Updates. Keep each proposal cheap: no
-blur, filters or WebGL. This is advice for a later round, not a blocking
-fix, unless the repetition keeps your score under 9.5.
-
-## Owner request: quality of life and competitors' best features
-
-Separately from the score, the owner wants Gemuzu to borrow the best ideas
-from the sites and apps people already use for this. Compare against:
-- **IsThereAnyDeal**: price history, waitlist alerts, bundles and store
-  coverage;
-- **GG.deals**: key-shop vs official split, price alerts, deal badges;
-- **SteamDB**: lowest-price history, sales calendar, patch and depot
-  tracking;
-- **Backloggd / HowLongToBeat**: backlog states, time to beat, ratings,
-  journaling;
-- **Playnite / GOG Galaxy**: unified library across launchers, import,
-  playtime;
-- **Steam itself**: wishlist sort/filter, sale notifications, the Discovery
-  Queue.
-
-If you can browse the web (the Opus reviewer can), check their current
-features and cite the pages you used.
-
-Return a **ranked list of 6–10 proposals**. For each, give:
-- what it is and where it comes from;
-- why Gemuzu users want it, keeping section 0 of PLAN.md in mind ("if Steam
-  already does it as well, it shouldn't lead");
-- where it goes in Gemuzu (page and component);
-- the data source, and whether it's free and public; we have Steam,
-  CheapShark and ITAD keys, and Riot news;
-- effort: S, M or L.
-
-Separate **quality-of-life fixes** to existing flows (fewer clicks, better
-defaults, keyboard shortcuts, remembered choices, undo, empty states) from
-**new features**. Respect the hard constraints: honest pricing, no blur,
-filters or WebGL, and every route working for guests.
-
-## Owner priority: keep modernising the UI/UX
-
-The owner wants Gemuzu to feel current, not just correct. Judge it against
-the best 2025–26 product UI, e.g. Linear, Raycast, Arc, the Epic and
-PlayStation stores, Letterboxd, and Apple's Game Center and TV apps. Name
-**3–5 concrete modernisation moves**, each with:
-- what looks or feels dated now (capture and element);
-- the modern pattern to borrow and where it comes from;
-- the exact change and file.
-
-Patterns worth considering: command palette, bento layouts, view
-transitions, skeletons that match the final layout, spatial or tactile
-micro-interactions, typographic scale, density modes, sticky contextual
-actions, toasts with undo. Keep within the constraints: transform/opacity
-motion only, no blur, filters or WebGL, reduced motion respected, and
-840px/1024px windows first-class. Mark each as blocking (keeps you under
-9.5) or as a recommendation.
-
-
-## Your output
-
-1. **Score:** an overall score out of 10, and a score for each rubric
-   category.
-2. **Top 5 blocking issues:** what keeps it under 9.5, each with the
-   screenshot number, the element, what's wrong, and the exact fix.
-3. **Deck verdict for each page:** keep, change or replace.
-4. **Quality of life and competitor features:** a ranked list, as asked
-   above.
-5. **Modernisation:** 3–5 moves, as asked above.
-6. **Keep:** what's working and must not regress.
-
-Be concrete: name the screenshot, the element and the fix. Skip generic
-advice.
