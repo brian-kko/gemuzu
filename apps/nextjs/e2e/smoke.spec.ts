@@ -3749,8 +3749,10 @@ for (const width of [390, 840, 1024, 1440]) {
     await expect(
       chart.locator(".price-chart-plot .price-chart-target-only path"),
     ).toHaveAttribute("d", /\bH\s/);
+    // The amount is screen-reader text: the plot is hidden from assistive
+    // tech without observations.
     await expect(chart.locator(".price-chart-target-game")).toHaveText(
-      "Your target · Helldivers 2",
+      "Your target $25.00 · Helldivers 2",
     );
     await expect(chart.locator(".price-chart-periods")).toHaveCount(0);
     await expect(skeletons).toHaveCount(0);
@@ -4059,7 +4061,7 @@ for (const scenario of [
       );
       // The chart keeps its frame offline (no collapse), with offline copy.
       await expect(page.locator(".page-heading-visual")).toContainText(
-        "Your target · Helldivers 2",
+        "Your target $25.00 · Helldivers 2",
       );
       // Offline is said by the eyebrow, summary and cards, not the chart too.
       await expect(page.locator(".page-heading-visual")).not.toContainText(
@@ -5027,6 +5029,55 @@ test("Deals shows Steam specials during a store outage and keeps the selected st
   );
   await note.getByRole("button", { name: "Try again" }).click();
   await retry;
+});
+
+test("Deals runs the next check its banner announces, even with no offers", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 900 });
+  const now = Date.now();
+  await page.clock.install({ time: new Date(now) });
+  const pausedUntil = now + 15 * 60_000;
+  await mockDealResults(page, [], {}, true, {
+    coverage: "steam",
+    pausedUntil,
+  });
+  let searches = 0;
+  page.on("request", (request) => {
+    if (request.url().includes("backlog.searchDeals")) searches += 1;
+  });
+  await page.goto("/deals?q=nothing-here");
+  await expect(page.getByRole("note")).toContainText("Next check about");
+  const before = searches;
+  await page.clock.fastForward(15 * 60_000 - 5_000);
+  expect(searches).toBe(before);
+  await page.clock.fastForward(10_000);
+  await expect.poll(() => searches).toBe(before + 1);
+});
+
+test("a Steam-only title search counts search results, not sales", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 900 });
+  const offers = deals.slice(0, 3).map((deal, index) => ({
+    ...deal,
+    id: `steam-search-${index}`,
+    source: "steam" as const,
+    storeId: "1",
+    url: `https://store.steampowered.com/app/${deal.steamAppId}/`,
+    cheapestPrice: 24.99,
+    normalPrice: 24.99,
+    savingsPercent: 0,
+  }));
+  await mockDealResults(page, offers, {}, true, { coverage: "steam" });
+  await page.goto("/deals?q=hades");
+  const status = page.locator(".deals-fallback-status");
+  await expect(status).toContainText("Steam prices");
+  await expect(status).toContainText(/\d+ search results?/);
+  await expect(status).not.toContainText("on sale");
+  await expect(page.getByRole("note")).toContainText(
+    "Showing Steam search results.",
+  );
 });
 
 test("Deals says when it will next ask paused stores instead of offering a retry", async ({
@@ -6326,6 +6377,30 @@ test("Deals reports partial wishlist coverage and retries only the failed check"
   expect(checks.filter((id) => id === 1145360)).toHaveLength(hadesChecks);
   expect(checks.filter((id) => id === 553850)).toHaveLength(failedChecks + 1);
   expect((await strip.boundingBox())?.height).toBe(before?.height);
+});
+
+test("going offline qualifies the chart's low as previously recorded", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/wishlist");
+  const chart = page.getByRole("group", { name: "Wishlist price history" });
+  const note = chart.locator(".price-chart-low-note");
+  await expect(note).toContainText("Lowest ever $17.99");
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "onLine", {
+      configurable: true,
+      get: () => false,
+    });
+    window.dispatchEvent(new Event("offline"));
+  });
+  // The history stays drawn, but the low is what we last read.
+  await expect(chart.locator(".price-chart-line")).toHaveAttribute(
+    "d",
+    /\b[HLV]\s/,
+  );
+  await expect(note).toContainText("Previously recorded low $17.99");
+  await expect(note).not.toContainText("Lowest ever");
 });
 
 test("a failed price history offers Retry history and keeps the current price", async ({

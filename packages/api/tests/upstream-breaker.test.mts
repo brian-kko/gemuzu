@@ -224,3 +224,29 @@ test("a lower price seen today doesn't take the saved catalog low's date", async
   });
   expect(saved?.historicalLow).toBeGreaterThan(9.99);
 });
+
+test("an unconfigured history is empty; a failed configured read is an error", async () => {
+  const { getObservedPriceHistory } = await vi.importActual<
+    typeof import("../src/price-history")
+  >("../src/price-history");
+  await expect(getObservedPriceHistory(undefined, 1, 30)).resolves.toEqual({
+    points: [],
+    observedSince: null,
+  });
+  const failing = {
+    selectDistinctOn: () => {
+      throw new Error("connection refused");
+    },
+    select: () => {
+      throw new Error("connection refused");
+    },
+  } as unknown as Parameters<typeof getObservedPriceHistory>[0];
+  await expect(getObservedPriceHistory(failing, 1, 30)).rejects.toThrow(
+    "Price history unavailable",
+  );
+  vi.stubEnv("PRICE_HISTORY", "off");
+  await expect(getObservedPriceHistory(failing, 1, 30)).resolves.toEqual({
+    points: [],
+    observedSince: null,
+  });
+});

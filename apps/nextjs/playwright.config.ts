@@ -22,6 +22,9 @@ export default defineConfig({
       AUTH_DISCORD_SECRET: "playwright-discord-secret",
       AUTH_SECRET: "playwright-only-auth-secret-at-least-32-characters",
       POSTGRES_URL: "postgresql://test:test@localhost:5432/backlog_test",
+      // That database isn't provisioned for e2e: run without the snapshot
+      // store (an empty history) rather than have every history read fail.
+      PRICE_HISTORY: "off",
     },
     url: "http://localhost:3000",
     reuseExistingServer: !process.env.CI,
