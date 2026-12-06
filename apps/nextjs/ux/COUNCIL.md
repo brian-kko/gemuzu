@@ -639,3 +639,25 @@ before dispatch (`af7a53d`). Integrator fixes on top:
   price").
 - FEZ edge-tap test: the link sat under the fixed phone tab bar; the test
   now centres it and stubs the game page.
+
+**Round 16 continued (2026-12-06, owner away until ~11:00).** CheapShark
+rate-limited us (429) after three live audits; consulted astra
+(scratchpad `ratelimit/astra.md`) and shipped its plan: a CheapShark breaker
+with a single probe (`6cccc27`), `CHEAPSHARK_CONTACT` in the User-Agent,
+cached identities and batched `games?ids=` lookups (`40ba5ee`), and audit
+replay (`7d5084b`, `ux/upstream/README.md`). Codex was out of usage until
+09:56, so the integrator did these and the outstanding findings:
+- Home: What changed stacks under Price watch at ≥1024 (no gap beside Play
+  next); news leads cut at 140 characters end with "…".
+- Wishlist: the chart verdict gets its own line (768 px CLS 0.107 → 0.002);
+  outage cards say "Stores didn't respond · Try again" and why the track is
+  missing; the summary names a single unchecked game.
+- Deals: Steam-fallback layout and CLS; full store names; "Still checking
+  Steam · Retry" for a stalled lookup; re-check 30 s before the oldest
+  offer/quote expires (Steam quotes reused only within PRICE_REUSE_MS);
+  radar caption one figure per line; billboard action column fits its
+  button; phone rows reserve two ledger lines; titles wrap pretty.
+- Game detail: "Lowest recorded $17.99 · saved Oct 29"; wrapped hero buttons
+  share one width. Updates: corner count badges below 1200 px (no reserved
+  blank, no reflow). Phone tab-bar badges clear their icons. App icons in
+  the current palette. "Wishlist base game" accessible name without "+".

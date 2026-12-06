@@ -13,31 +13,15 @@ State as of round 15 of the second UI council (November–December 2026; round 1
 
 ### Open review findings
 
-The round-15 blocking items (Deals buy links truncating store names, Steam-only verdicts, the Deals outage state, the Wishlist chart header and labels) are the round-16 list in COUNCIL.md. The non-blocking findings below are from the round-14 reviews; none has been fixed yet.
+The round-15 blocking items are fixed in round 16 (see COUNCIL.md), and so are the round-14 non-blocking findings (Deals title wrapping, radar caption, phone row blank, billboard wrap, "Still checking Steam"; Wishlist outage blanks and the single unchecked game; Home excerpt ellipsis; game-detail button widths and price-only retry; phone nav badges; Updates chips; the "+ Wishlist" accessible name). Still open:
 
-- **Deals**
-  - Ledger titles use `text-wrap: balance` and break early at 1024px; `pretty` would read better.
-  - The radar caption leaves "compared" alone on its second line at 1024 and 1440, and "12 can't compare" repeats the coverage figure.
-  - Phone compared rows keep about 20px of blank space between the saving and Buy.
-  - The billboard's "Buy at Gamesplanet" wraps at 768–1024.
-  - A title still pending after three follow-ups reads "Steam check unavailable" even when Steam was only queued; "Still checking Steam · Retry" would be accurate.
-- **Wishlist**
-  - Outage cards show "Price unavailable" with about 50px of blank space twice per card.
-  - When exactly one game is unchecked, the partial-coverage line could name it ("Helldivers 2 couldn't be checked · Try again").
-- **Home**
-  - "What changed" excerpts end mid-sentence without an ellipsis (`shortExcerpt` in `news-digest.ts`).
-- **Game detail**
-  - Buttons stack at different widths at 840px.
-  - The price "Try again" also refetches news.
-- **Other**
-  - The phone nav Library badge overlaps its icon.
-  - At 840px the Updates chips reserve badge space, and "Baldur's Gate 3" wraps alone.
-  - The "+ Wishlist base game" accessible name starts with "+".
-  - The Updates masthead is still undecided (Home: deck; Deals: Price Radar; Library: cards; Wishlist: stepped arrow chart).
+- The Updates masthead is undecided (Home: deck; Deals: Price Radar; Library: cards; Wishlist: stepped arrow chart).
+- When Deals has only uncompared offers, the ledger header still shows "Offer · Steam · You save" above them.
 
 ### Pricing and data limits
 
-- **Store outages (decided 2026-12-06, ships in round 16).** Steam is the fallback price source when CheapShark fails. Today Deals falls back to the saved catalog (`steam-discovery.ts`); round 16 makes it show Steam's live specials instead, with the radar and "You save" column hidden, and keeps the catalog only for when Steam is down too. Steam-only verdicts: positive ones stand ("Target met at Steam"), negative ones say other stores couldn't be checked and offer Try again.
+- **Store outages (round 16).** Steam is the fallback price source when CheapShark fails: Deals shows Steam's live specials (no radar or "You save" column) and keeps the saved catalog only for when Steam is down too. Steam-only verdicts: positive ones stand ("Target met at Steam"), negative ones say other stores couldn't be checked and offer Try again.
+- **CheapShark rate limits.** On 2026-12-06 three live UX audits in a row got us HTTP 429 for hours. A breaker (`packages/api/src/upstream-breaker.ts`) now pauses all CheapShark calls after a 429 (Retry-After, else 15/30/60 min) with one probe after each pause; identities are cached for a day and price lookups batched (`games?ids=`, up to 25). Requests carry `CHEAPSHARK_CONTACT` in the User-Agent. The UX audit replays recorded responses by default (`apps/nextjs/ux/upstream/`). CheapShark's docs warn that automated catalog building can earn a permanent block: scope the M4 poller to watched games and ask them before polling more broadly.
 - **Coverage.** Store prices come from CheapShark plus Steam's own store API. IsThereAnyDeal is not used (its API terms forbid competing apps), so regional prices and some stores are missing.
 - **Price history is sparse.** Snapshots are recorded only when someone loads a price; there is no scheduled poller yet (M4). Charts show gaps as "No data" and longer periods stay disabled until they add coverage.
 - **Server price cache is per instance and in memory.** Reads are reused only while they have at least 90s of their 5-minute life left (`PRICE_REUSE_MS`), which raises upstream calls to roughly one per game per 3.5 minutes per instance. On serverless hosting, each instance has its own cache.
