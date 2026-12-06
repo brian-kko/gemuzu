@@ -25,6 +25,8 @@ export const PriceHistoryOutputSchema = z.object({
     })
     .nullable(),
   steps: z.array(pricePointSchema),
+  /** The snapshot store failed to answer (not an empty history). */
+  historyUnavailable: z.boolean().optional(),
 });
 
 /** Keep the first observation and subsequent price changes in date order. */

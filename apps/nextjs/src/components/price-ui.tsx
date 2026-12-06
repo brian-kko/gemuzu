@@ -659,7 +659,10 @@ export function lowQualifier(prices: Prices | null | undefined) {
   const at = prices.historicalLowAsOf
     ? Date.parse(prices.historicalLowAsOf)
     : Number.NaN;
-  return Number.isNaN(at) ? "saved" : `saved ${savedDay.format(at)}`;
+  // "Oct\u00a029": the date never breaks across lines.
+  return Number.isNaN(at)
+    ? "saved"
+    : `saved ${savedDay.format(at).replace(/\s/g, "\u00a0")}`;
 }
 
 /**
@@ -699,7 +702,9 @@ export function PriceTrack({
   return (
     <figure className="price-track" data-met={met || undefined}>
       <div className="price-track-rail" aria-hidden="true">
-        {target !== undefined && (
+        {/* No price: an unfilled track with only the target tick, so it
+            doesn't read as progress toward anything. */}
+        {target !== undefined && current != null && (
           <span
             className="price-track-zone"
             style={{ width: `${position(target)}%` }}

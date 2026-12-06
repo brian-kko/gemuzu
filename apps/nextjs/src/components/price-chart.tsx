@@ -205,7 +205,11 @@ export function useWishlistPriceChart(
     target: chosen?.target,
     today: chosen?.today ?? mountedDay,
     history: chosen?.history?.data,
-    historyError: chosen?.history?.isError && !chosen.history.data,
+    // Failed to load, or loaded but the snapshot store didn't answer.
+    historyError:
+      chosen?.history?.data?.historyUnavailable === true
+        ? true
+        : Boolean(chosen?.history?.isError && !chosen.history.data),
     retryHistory: () => void chosen?.history?.refetch(),
     loading,
     view,
@@ -828,7 +832,7 @@ function ChartPlot({
               role="img"
               aria-label={
                 retainedLow
-                  ? `Previously recorded low ${price(low.cents / 100)} · ${dayLabel.format(low.day * dayMs)}`
+                  ? `Previously recorded low ${price(low.cents / 100)} · ${dayLabel.format(low.day * dayMs)} (CheapShark)`
                   : `Lowest ever ${price(low.cents / 100)} · ${dayLabel.format(low.day * dayMs)} (CheapShark)`
               }
             />
@@ -1076,7 +1080,7 @@ export function PriceChart({
           // Offline or without a current check, the low is what we last
           // read, not a live "lowest ever".
           retained ? (
-            `Previously recorded low ${price(datedLow.price)} · ${monthLabel.format(Date.parse(datedLow.date))}`
+            `Previously recorded low ${price(datedLow.price)} · ${monthLabel.format(Date.parse(datedLow.date))} (CheapShark)`
           ) : (
             `Lowest ever ${price(datedLow.price)} · ${monthLabel.format(Date.parse(datedLow.date))} (CheapShark)`
           )

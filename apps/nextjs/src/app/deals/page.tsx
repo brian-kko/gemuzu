@@ -115,7 +115,6 @@ function writeFilters(value: Filters) {
   );
 }
 
-/** Wishlist games with a fresh price, best buys first. */
 interface DealsPage {
   offers: Deal[];
   coverage?: string;
@@ -988,7 +987,9 @@ export default function DealsPage() {
                       <a href={`#${offerAnchor(deal)}`}>
                         <GameArt appId={deal.steamAppId} title={deal.title} />
                         <span className="deals-fallback-cut">
-                          −{Math.round(deal.savingsPercent)}% saved
+                          {deal.cheapestPrice === 0
+                            ? "Free"
+                            : `−${Math.round(deal.savingsPercent)}% saved`}
                         </span>
                       </a>
                     </li>
@@ -999,13 +1000,13 @@ export default function DealsPage() {
           ) : steamFallback && !offline && groups.length > 0 ? (
             // The radar has nothing to compare; say what this page is now.
             <div className="deals-fallback-status">
+              {/* A title search returns full-price matches too, so it's
+                  "Steam prices" and "search results", not sales. The toolbar
+                  has the check time; once is enough. */}
               <p className="deals-fallback-label">
-                {/* A title search returns full-price matches too. */}
                 {filters.query ? "Steam prices" : "Steam sales"}
               </p>
-              {/* The toolbar has the check time; once is enough. */}
               <p>
-                {/* A title search returns full-price matches too. */}
                 {filters.query
                   ? plural(groups.length, "search result")
                   : `${plural(groups.length, "game")} on sale`}

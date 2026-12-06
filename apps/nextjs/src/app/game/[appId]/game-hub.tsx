@@ -582,7 +582,8 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
                   <p className="hub-price">{price(offer.price)}</p>
                   <p className="text-sm font-medium">
                     {steamDelta(prices, state, connection.now) ??
-                      `at ${offer.store}`}
+                      // Steam-only: the label already says "Steam price".
+                      (state === "steam-only" ? null : `at ${offer.store}`)}
                   </p>
                 </div>
                 {state !== "cached" &&

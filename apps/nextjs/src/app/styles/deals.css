@@ -1511,4 +1511,37 @@
       display: inline;
     }
   }
+
+  /* A tracked game's bookmark is filled in the signal colour. */
+  .track-toggle-button[data-tracked] .deal-track-icon {
+    color: var(--signal);
+  }
+
+  /* Small acknowledgements: deck cards lift under the pointer, and a game
+     just wishlisted flashes its chip once. Off with reduced motion. */
+  @media (prefers-reduced-motion: no-preference) and (pointer: fine) {
+    .deal-grid > .deal-card:not(.deal-featured) {
+      transition: transform 150ms ease-out;
+    }
+
+    .deal-grid > .deal-card:not(.deal-featured):hover {
+      transform: translateY(-2px);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .collection-chip.just-added {
+      animation: chip-flash 700ms ease-out;
+    }
+  }
+
+  @keyframes chip-flash {
+    from {
+      background: color-mix(in oklab, var(--signal) 45%, var(--muted));
+    }
+
+    to {
+      background: var(--muted);
+    }
+  }
 }

@@ -767,3 +767,17 @@ weighted; honesty and states gates): `ux/reviews/astra-r20.md`. Round 21
    (e2e: one request after the deadline, none before).
 5. Offline with no target, the chart says "Reconnect to see price history";
    a saved target's amount is in the accessible caption.
+
+**Round 21 reviews (2026-12-06).** Opus **9.5** (9.53, no blocking fixes):
+`ux/reviews/opus-r21.md`. astra hit the Codex limit; it re-runs at 20:02.
+Round 22 (Opus's polish list, so the evidence stops contradicting itself):
+a failed snapshot read keeps the CheapShark low beside Retry history
+(`historyUnavailable`); retained lows keep "(CheapShark)"; saved dates and
+times never break; a no-price track is unfilled; the compact Track bookmark
+is filled for tracked games and labelled; the audit fixture's wishlist strip
+agrees with its deals (Hades $9.99 under its $10 target); the free capsule
+reads "Free"; game detail doesn't say Steam twice; deck cards lift under the
+pointer and a just-wishlisted chip flashes once (not with reduced motion).
+e2e 193/193. The known parallel-load flake, when it appears, is "compact
+masthead decks clear the heading and wrapped navigation" (smoke.spec.ts
+~1035); it passes alone.

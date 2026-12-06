@@ -225,10 +225,20 @@ export const backlogRouter = {
       if (isRiotGame(steamAppId))
         return { points: [], observedSince: null, allTimeLow: null, steps: [] };
 
+      // A failed snapshot read mustn't take the CheapShark low down with it:
+      // return the low and say the history is unavailable.
       const [history, allTimeLow] = await Promise.all([
-        getObservedPriceHistory(ctx.db, steamAppId, days),
+        getObservedPriceHistory(ctx.db, steamAppId, days).catch(() => null),
         fetchCheapSharkAllTimeLow(steamAppId),
       ]);
+      if (!history)
+        return {
+          points: [],
+          observedSince: null,
+          allTimeLow,
+          steps: [],
+          historyUnavailable: true,
+        };
       return {
         ...history,
         allTimeLow,

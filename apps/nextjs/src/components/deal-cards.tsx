@@ -8,6 +8,7 @@ import { purchaseStoreFromDeal, toCents } from "@acme/validators";
 
 import type { Deal, DealComparison } from "./deal-comparison";
 import { useAddGame } from "./add-game";
+import { useBacklog } from "./backlog-provider";
 import {
   checkedAgo,
   hasSteamComparison,
@@ -691,6 +692,9 @@ function DealActions({ group }: { group: VisibleDeal }) {
   const openAddGame = useAddGame();
   const [open, setOpen] = useState(false);
   const appId = deal.steamMatch?.steamAppId ?? deal.steamAppId;
+  // The compact Track button shows whether the game is already tracked.
+  const { items } = useBacklog();
+  const tracked = items.find((item) => item.steamAppId === appId);
   const store = storeName(
     winner.storeId,
     winner.storeId === deal.storeId ? deal.storeName : undefined,
@@ -724,7 +728,14 @@ function DealActions({ group }: { group: VisibleDeal }) {
           <button
             type="button"
             className="action secondary track-toggle-button"
-            aria-label={`Track ${deal.title}`}
+            data-tracked={
+              tracked ? (tracked.isOwned ? "owned" : "wishlist") : undefined
+            }
+            aria-label={
+              tracked
+                ? `${deal.title} is ${tracked.isOwned ? "in your library" : "on your wishlist"}, tracking options`
+                : `Track ${deal.title}`
+            }
             aria-expanded={open}
             onClick={() => setOpen((value) => !value)}
           >
@@ -737,7 +748,7 @@ function DealActions({ group }: { group: VisibleDeal }) {
               width="20"
               height="20"
               viewBox="0 0 24 24"
-              fill="none"
+              fill={tracked ? "currentColor" : "none"}
               stroke="currentColor"
               strokeWidth="1.75"
               strokeLinejoin="round"
