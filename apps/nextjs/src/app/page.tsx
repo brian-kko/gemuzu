@@ -569,7 +569,7 @@ export default function HomePage() {
         <>
           <GuestBanner />
           <div className="dash-grid">
-            <section className="space-y-4" data-reveal>
+            <section className="dash-price space-y-4" data-reveal>
               <div className="section-heading">
                 <h2>Price watch</h2>
                 <Link className="text-link" href="/wishlist">
@@ -594,7 +594,7 @@ export default function HomePage() {
                 )}
               </div>
             </section>
-            <section className="space-y-4" data-reveal>
+            <section className="dash-play space-y-4" data-reveal>
               <div className="section-heading">
                 <h2>Play next</h2>
                 <Link className="text-link" href="/library">
@@ -603,16 +603,18 @@ export default function HomePage() {
               </div>
               <PlayNext />
             </section>
+            {/* On wide screens this fills the column under Price watch, so a
+                short watch list leaves no gap beside Play next. */}
+            <section className="dash-changed space-y-4" data-reveal>
+              <div className="section-heading">
+                <h2>What changed</h2>
+                <Link className="text-link" href="/updates">
+                  All updates
+                </Link>
+              </div>
+              <WhatChanged />
+            </section>
           </div>
-          <section className="space-y-4" data-reveal>
-            <div className="section-heading">
-              <h2>What changed</h2>
-              <Link className="text-link" href="/updates">
-                All updates
-              </Link>
-            </div>
-            <WhatChanged />
-          </section>
           <HomeSummary items={items} prices={prices} />
         </>
       )}

@@ -619,6 +619,25 @@
   .dash-grid {
     @apply grid items-start gap-10 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-12;
   }
+  /* Wide screens: Play next takes the right column; Price watch and What
+     changed stack on the left, so neither column leaves a gap. */
+  @media (width >= 64rem) {
+    .dash-grid {
+      grid-template-areas:
+        "price play"
+        "changed play";
+      grid-template-rows: auto 1fr;
+    }
+    .dash-price {
+      grid-area: price;
+    }
+    .dash-play {
+      grid-area: play;
+    }
+    .dash-changed {
+      grid-area: changed;
+    }
+  }
   /* Grid items default to their content's width; the cover shelf scrolls instead. */
   .dash-grid > * {
     min-width: 0;
