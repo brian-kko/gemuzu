@@ -6328,6 +6328,40 @@ test("a failed price history offers Retry history and keeps the current price", 
   );
 });
 
+test("while other stores are paused, game detail gives the next check time instead of a retry", async ({
+  page,
+}) => {
+  const retryAt = Date.now() + 25 * 60_000;
+  priceFixtureOverrides.set(page, (id) => {
+    const prices = fixturePrices(id);
+    return {
+      ...prices,
+      source: "steam",
+      currentPrice: 39.99,
+      steamPrice: 39.99,
+      historicalLow: null,
+      historicalLowSource: null,
+      otherStoresRetryAt: new Date(retryAt).toISOString(),
+      deals: prices.deals.slice(0, 1).map((deal) => ({
+        ...deal,
+        price: 39.99,
+        url: `https://store.steampowered.com/app/${id}/`,
+      })),
+    };
+  });
+  await page.goto("/game/553850");
+  const time = new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(retryAt);
+  await expect(page.locator(".price-source-note")).toHaveText(
+    `Other stores are rate-limiting us. Next check about ${time}.`,
+  );
+  await expect(
+    page.locator("main").getByRole("button", { name: "Try again" }),
+  ).toHaveCount(0);
+});
+
 test("while other stores are paused, Wishlist gives the next check time instead of a retry", async ({
   page,
 }) => {
