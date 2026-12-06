@@ -10,12 +10,24 @@
 
   .deals-page
     .page-heading
-    > .page-heading-visual:has(.price-radar, .deals-radar-space) {
+    > .page-heading-visual:has(
+      .price-radar,
+      .deals-radar-space,
+      .deals-fallback-status
+    ) {
     display: none;
   }
 
+  /* The radar's slot keeps one heading layout below 900px whatever fills it
+     (radar, its loading space, or the fallback's status block), so the
+     heading doesn't move when the fallback replaces the loading space. */
   @media (768px <= width < 900px) {
-    .deals-page .page-heading:has(.price-radar, .deals-radar-space) {
+    .deals-page
+      .page-heading:has(
+        .price-radar,
+        .deals-radar-space,
+        .deals-fallback-status
+      ) {
       display: block;
       padding: 0;
     }
@@ -68,13 +80,22 @@
       grid-template-columns: minmax(0, 1fr) 518px;
     }
 
-    .deals-page .page-heading:has(.price-radar, .deals-radar-space) {
+    .deals-page
+      .page-heading:has(
+        .price-radar,
+        .deals-radar-space,
+        .deals-fallback-status
+      ) {
       min-height: 252px;
     }
 
     .deals-page
       .page-heading
-      > .page-heading-visual:has(.price-radar, .deals-radar-space) {
+      > .page-heading-visual:has(
+        .price-radar,
+        .deals-radar-space,
+        .deals-fallback-status
+      ) {
       display: block;
       width: 100%;
     }

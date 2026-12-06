@@ -951,8 +951,14 @@ test("layout: Wishlist chart loading and annotations at each review width", asyn
         await expect(chart.getByRole("status")).toHaveText(
           "Price history returns when store prices load.",
         );
+        // One retry per page: the summary row owns it, not the chart.
         await expect(
           chart.getByRole("button", { name: "Try again" }),
+        ).toHaveCount(0);
+        await expect(
+          page
+            .locator(".checked-at")
+            .getByRole("button", { name: "Try again" }),
         ).toBeVisible();
         await expect(
           chart.locator(".price-chart-periods, .price-chart-target path"),
