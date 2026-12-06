@@ -6038,10 +6038,12 @@ test("Wishlist with only aged prices gives no verdict and backs off after a fail
 
   // A failing re-check is retried a minute later, not every second.
   failing = true;
+  const beforeClick = checks;
   await page.getByRole("button", { name: "Check prices now" }).click();
-  await expect.poll(() => checks).toBeGreaterThan(0);
+  // Both wishlist games re-check; wait for both failures before counting.
+  await expect.poll(() => checks).toBeGreaterThanOrEqual(beforeClick + 2);
   await expect(
-    page.getByRole("button", { name: /Try again|Check prices now/ }),
+    page.getByRole("button", { name: "Try again", exact: true }),
   ).toBeEnabled();
   const afterFailure = checks;
   for (let step = 0; step < 10; step += 1) await page.clock.fastForward(2_000);
