@@ -497,7 +497,14 @@ export function TrackActions({
       ) : existing?.isOwned ? null : (
         <div className="flex w-full flex-wrap items-center gap-2">
           {existing ? (
-            <Link className="collection-chip" href="/wishlist">
+            <Link
+              className={cn(
+                "collection-chip",
+                // Acknowledge the wishlisting the way target edits are.
+                justAdded === "wishlist" && "just-added",
+              )}
+              href="/wishlist"
+            >
               <span aria-hidden="true">♥</span>{" "}
               <span className="chip-label-full">On your wishlist</span>
               <span className="chip-label-short">Wishlisted</span>

@@ -337,6 +337,8 @@ const wishlistHistoryFixtures = new WeakMap<
 >();
 /** Pages whose next price-history request fails (one failure each). */
 const failingHistory = new WeakSet<Page>();
+/** Pages whose history reads report the snapshot store unavailable. */
+const historyUnavailable = new WeakSet<Page>();
 
 // Browser integration uses the actual tRPC serialization protocol with deterministic
 // upstream results, so tests do not depend on credentials, PostgreSQL, or live sales.
@@ -564,6 +566,23 @@ test.beforeEach(async ({ page }) => {
             failingHistory.delete(page);
             throw new Error("Price history unavailable");
           }
+          if (historyUnavailable.has(page))
+            return {
+              points: [],
+              steps: [],
+              observedSince: null,
+              allTimeLow:
+                input.steamAppId === 553850
+                  ? {
+                      price: 17.99,
+                      date: new Date(
+                        Date.now() - 105 * 86_400_000,
+                      ).toISOString(),
+                      source: "cheapshark" as const,
+                    }
+                  : null,
+              historyUnavailable: true,
+            };
           const date = (ago: number) =>
             new Date(Date.now() - ago * 86_400_000).toISOString();
           const observations = wishlistHistoryFixtures.get(page) ?? [
@@ -6401,6 +6420,74 @@ test("going offline qualifies the chart's low as previously recorded", async ({
   );
   await expect(note).toContainText("Previously recorded low $17.99");
   await expect(note).not.toContainText("Lowest ever");
+});
+
+test("offline with no target, the chart says what's missing", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "backlog-guest-v1",
+      JSON.stringify({
+        version: 1,
+        exportedAt: "2026-10-22T12:00:00.000Z",
+        items: [{ steamAppId: 553850, title: "Helldivers 2", isOwned: false }],
+      }),
+    );
+  });
+  await page.goto("/wishlist");
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "onLine", {
+      configurable: true,
+      get: () => false,
+    });
+    window.dispatchEvent(new Event("offline"));
+  });
+  await page.reload();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "onLine", {
+      configurable: true,
+      get: () => false,
+    });
+    window.dispatchEvent(new Event("offline"));
+  });
+  const chart = page.locator(".price-chart");
+  await expect(chart).toContainText("Reconnect to see price history");
+  await expect(chart).not.toContainText("Your target");
+});
+
+test("a failed history read keeps the CheapShark low beside Retry history", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  historyUnavailable.add(page);
+  await page.goto("/wishlist");
+  const chart = page.getByRole("group", { name: "Wishlist price history" });
+  await expect(
+    chart.getByRole("button", { name: "Retry history" }),
+  ).toBeVisible();
+  await expect(chart.locator(".price-chart-low-note")).toContainText(
+    "Lowest ever $17.99",
+  );
+});
+
+test("the audit fixture's wishlist strip shows the deal that meets a target", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockDeals(page, "compared");
+  await page.goto("/deals");
+  const strip = page.locator(".wishlist-strip");
+  await expect(strip).toContainText("Hades");
+  await expect(strip).toContainText("$9.99");
+  // A tracked game's compact bookmark says so.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(
+    page.getByRole("button", {
+      name: "Hades is on your wishlist, tracking options",
+    }),
+  ).toBeAttached();
 });
 
 test("a failed price history offers Retry history and keeps the current price", async ({

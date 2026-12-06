@@ -101,34 +101,57 @@ export async function mockDeals(page: Page, mode: "compared" | "saved") {
       getSteamEditionMatch: t.procedure
         .input(z.unknown())
         .query(() => ({ steamLookupStatus: "none" as const })),
-      // The wishlist strip: a live price above target, so it stays quiet.
-      getGamePrices: t.procedure.input(z.unknown()).query(() => {
-        const at = new Date().toISOString();
-        return {
-          prices: {
-            title: "Game",
-            currentPrice: 39.99,
-            historicalLow: 19.99,
-            historicalLowSource: "cheapshark",
-            steamPrice: 39.99,
-            source: "cheapshark",
-            verifiedAt: at,
-            offersCheckedAt: at,
-            steamCheckedAt: at,
-            otherStoresRetryAt: null,
-            deals: [
-              {
-                storeID: "1",
-                dealID: "steam",
-                price: 39.99,
-                retailPrice: 39.99,
-                savings: 0,
-                url: "https://store.steampowered.com/",
-              },
-            ],
-          },
-        };
-      }),
+      // The wishlist strip, consistent with the deals above: Hades is $9.99
+      // at GameBillet (under its $10 target); Helldivers 2 is above $25.
+      getGamePrices: t.procedure
+        .input(z.object({ steamAppId: z.number() }).passthrough())
+        .query(({ input }) => {
+          const at = new Date().toISOString();
+          const offer = games.find(([id]) => id === input.steamAppId);
+          const [, title, steam, current, store] = offer ?? [
+            input.steamAppId,
+            "Game",
+            39.99,
+            39.99,
+            "1",
+          ];
+          return {
+            prices: {
+              title,
+              currentPrice: current,
+              historicalLow: current,
+              historicalLowSource: "cheapshark",
+              steamPrice: steam,
+              source: "cheapshark",
+              verifiedAt: at,
+              offersCheckedAt: at,
+              steamCheckedAt: at,
+              otherStoresRetryAt: null,
+              deals: [
+                {
+                  storeID: store,
+                  dealID: `wish-${input.steamAppId}`,
+                  price: current,
+                  retailPrice: steam,
+                  savings: Math.round((1 - current / steam) * 100),
+                  url: "https://www.cheapshark.com/",
+                },
+                ...(store === "1"
+                  ? []
+                  : [
+                      {
+                        storeID: "1",
+                        dealID: `wish-steam-${input.steamAppId}`,
+                        price: steam,
+                        retailPrice: steam,
+                        savings: 0,
+                        url: "https://store.steampowered.com/",
+                      },
+                    ]),
+              ],
+            },
+          };
+        }),
       getCollectionFeed: t.procedure
         .input(z.unknown())
         .query(() => ({ items: [], unavailable: [] })),
