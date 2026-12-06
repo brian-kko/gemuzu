@@ -94,7 +94,7 @@ KEEP (what must not regress)
 | 13    | — (Opus B stand-in: 9.0, 9.28 capped) | 9.3 (9.26, no cap) | Codex out of usage: two Opus reviewers. B caps on states (aged price shown as outage); A: first round with no gate fail since round 9 |
 | 14    | 9.0 (9.35 capped) | 9.0 (9.34 capped) | Both cap on layout (target label on the gap band); astra also honesty (game-detail ledger saving after Steam expiry) and states (aged reads counted as checked) |
 | 15    | 9.0 (9.28 capped) | 9.0 (9.18 capped) | astra: honesty (game detail saving from an expired Steam read; Deals checked only the older timestamp), layout, states, touch (short phone titles < 44 px). Opus: layout (Deals buy links truncate store names), states (Steam-only checks give "no hit" verdicts) |
-| 16    | pending (Codex limit until 09:56) | 9.3 (9.26, no gate failed) | Opus: outage stated 4–6 times with futile retries while CheapShark is paused; offline cards blame stores; phone fallback Buy floats; desktop fallback half-finished; happy path not captured |
+| 16    | 9.0 (9.29 capped) | 9.3 (9.26, no gate failed) | astra: honesty (catalog low took a new price's date), layout (edition suffix clipped at 768/paired), states (search labelled sales, history-only failure had no retry, futile retries). Opus: outage stated 4–6 times with futile retries while CheapShark is paused; offline cards blame stores; phone fallback Buy floats; desktop fallback half-finished; happy path not captured |
 
 ## Status and open items
 
@@ -694,3 +694,16 @@ Nitpicks done: fallback "Searching Steam only" for a search; fallback sorts
 by discount; no lone Steam baseline row on game detail in Steam-only;
 loading label "Lowest"; "Tracking since today"; roomier sparse note;
 Steam-only cards drop the blank tail.
+
+**astra round 16 (2026-12-06):** 9.0 (9.29 weighted; honesty, layout and
+states gates): `ux/reviews/astra-r16.md`. All in round 17:
+1. A dated catalog low keeps its own value; a lower price seen today no longer
+   inherits "saved Oct 29" (API test).
+2. Uncompared titles allow three lines; edition suffixes fit at 768–1440 (e2e
+   asserts fit at six widths).
+3. Fallback title searches read "Steam prices" / "Showing Steam search
+   results"; "Steam sales" only for the specials feed.
+4. Deals listings are reused only within PRICE_REUSE_MS, so the 30 s early
+   re-check gets a newer read.
+5. A history-only failure offers "Retry history" (refetches the history only).
+6. One recovery control / next check time / offline copy: done with Opus 1–2.
