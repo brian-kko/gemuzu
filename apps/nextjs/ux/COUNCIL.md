@@ -707,3 +707,18 @@ states gates): `ux/reviews/astra-r16.md`. All in round 17:
    re-check gets a newer read.
 5. A history-only failure offers "Retry history" (refetches the history only).
 6. One recovery control / next check time / offline copy: done with Opus 1–2.
+
+**Round 17 reviews (2026-12-06).** Opus 9.3 (9.33 weighted, all gates
+pass): `ux/reviews/opus-r17.md`. astra hit the Codex limit; it re-runs at
+15:00. Round 18 (integrator):
+1. Game detail gives the next check time instead of a retry while paused;
+   coarse inline retries don't grow their line (e2e).
+2. Phone Deals rows lead with a 16 px offer price (Steam amount and saving
+   12 px, store name quiet); the phone billboard keeps its full label; the
+   free short label is "Get free".
+3. Outage/offline Wishlist: the chart draws the saved target across its frame
+   ("$25.00 target"); cards show a target-only track and one "Offline ·
+   price unavailable" line; the global offline toast stays off Wishlist.
+4. Steam-fallback masthead: eyebrow "Other stores unreachable", next check
+   only in the status block at ≥900 px, and the deepest Steam cuts as three
+   capsules filling the band.
