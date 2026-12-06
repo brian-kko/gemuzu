@@ -7,11 +7,14 @@ import {
   fetchGamePrices,
   fetchSteamFeed,
 } from "../../../packages/api/src/steam-discovery";
+import { resetCheapSharkBreaker } from "../../../packages/api/src/upstream-breaker";
 
 // Expire module-local response caches between tests without production reset APIs.
 const realNow = Date.now;
 let timeOffset = 0;
 test.beforeEach(() => {
+  // A 429 in one test would otherwise pause CheapShark for the next.
+  resetCheapSharkBreaker();
   timeOffset += 10 * 60 * 1000;
   Date.now = () => realNow() + timeOffset;
 });
@@ -286,7 +289,9 @@ test("rate limits, invalid JSON and network failures use Steam then verified cat
   const original = globalThis.fetch;
   let steamOnline = true;
   globalThis.fetch = (input, init) => {
-    expect(new Headers(init?.headers).get("User-Agent")).toBe("GemuzuApp/1.0");
+    expect(new Headers(init?.headers).get("User-Agent")).toMatch(
+      /^GemuzuApp\/1\.0 \(.+\)$/,
+    );
     expect(init?.signal).toBeInstanceOf(AbortSignal);
     const url = new URL(
       input instanceof Request ? input.url : input.toString(),

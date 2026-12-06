@@ -25,6 +25,12 @@ import {
 import { catalogVerifiedAt, curatedGames } from "./curated-games";
 import { recordPriceSnapshots } from "./price-history";
 import { fetchRiotFeed, riotMetadata } from "./riot-discovery";
+import {
+  admitCheapShark,
+  isCheapShark,
+  settleCheapShark,
+  upstreamUserAgent,
+} from "./upstream-breaker";
 
 interface JsonRead {
   value: unknown;
@@ -66,17 +72,26 @@ async function readJson(
   const pending = pendingJson.get(url);
   if (pending) return pending;
 
+  // While CheapShark is rate limiting us, don't ask again: callers fall back
+  // to Steam. After the cool-down, one request probes (upstream-breaker.ts).
+  const admitted = isCheapShark(url) ? admitCheapShark() : undefined;
+  if (admitted === false) return null;
+
   const request = (async () => {
     const controller = new AbortController();
     // A cold first connection (DNS + TLS) can take over 3s on some hosts,
     // e.g. WSL; later requests reuse it and take ~150ms.
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    let status = 0;
+    let retryAfter: string | null = null;
     try {
       const response = await fetch(url, {
         cache: "no-store",
         signal: controller.signal,
-        headers: { "User-Agent": "GemuzuApp/1.0" },
+        headers: { "User-Agent": upstreamUserAgent() },
       });
+      status = response.status;
+      retryAfter = response.headers.get("Retry-After");
       if (!response.ok) return null;
       const value: unknown = await response.json();
       const checkedAt = Date.now();
@@ -84,10 +99,13 @@ async function readJson(
       if (ttlMs > 0) jsonCache.set(url, read);
       return read;
     } catch {
-      // Do not cache failures, so the next call can recover immediately.
+      // Do not cache failures, so the next call can recover immediately
+      // (rate limits are the exception: see the breaker above).
+      if (status >= 200 && status < 300) status = 0;
       return null;
     } finally {
       clearTimeout(timeout);
+      if (admitted) settleCheapShark(admitted, status, retryAfter);
     }
   })();
   pendingJson.set(url, request);
