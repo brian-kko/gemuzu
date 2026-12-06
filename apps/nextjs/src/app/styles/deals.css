@@ -716,9 +716,9 @@
     }
   }
 
-  @media (768px <= width < 1280px) {
+  @media (width >= 768px) {
     /* The action column grows to its button: "Buy at Epic Games Store" and
-       "Buy at Green Man Gaming" wrapped in a fixed 176px column. */
+       "Get at Green Man Gaming" wrapped in a fixed-width column. */
     .deal-results .deal-featured .deal-content {
       grid-template-columns: minmax(0, 1fr) minmax(176px, max-content);
     }
@@ -1385,7 +1385,7 @@
   /* Phones: Buy is a real button filling the row beside Track, aligned with
      the price above, not a text link floating in its cell. */
   @media (width < 768px) {
-    .deal-results .deal-row[data-steam-sale] .deal-buy {
+    .deal-results .deal-row:is([data-steam-sale], [data-uncompared]) .deal-buy {
       justify-content: center;
       justify-self: stretch;
       width: 100%;
