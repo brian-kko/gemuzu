@@ -749,3 +749,21 @@ price-font check measures a shown price only.
    1024 px (e2e at 768/840/1024).
 3. The Home alert tile's caption doesn't repeat its value's "at Steam"
    ("other stores paused" / "other stores didn't respond"; e2e).
+
+**Round 20 reviews (2026-12-06).** Opus **9.5** (9.51 weighted, no gate
+fails, no blocking fixes): `ux/reviews/opus-r20.md`. astra 9.0 (9.39
+weighted; honesty and states gates): `ux/reviews/astra-r20.md`. Round 21
+(astra's list):
+1. Offline or without a current check, the chart's low reads "Previously
+   recorded low $17.99 · Nov 2026" (caption and marker); e2e for a warm
+   online → offline transition.
+2. Steam title searches count "N search results", not "on sale" (e2e at
+   1024 px).
+3. A failed configured history read is an error (the client shows Retry
+   history); an unconfigured store stays an empty history.
+   `PRICE_HISTORY=off` runs without the snapshot store; the UX audit and the
+   e2e server use it (no local or e2e database).
+4. Deals schedules the "next check" its banner announces even with no offers
+   (e2e: one request after the deadline, none before).
+5. Offline with no target, the chart says "Reconnect to see price history";
+   a saved target's amount is in the accessible caption.
