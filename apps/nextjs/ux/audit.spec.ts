@@ -429,7 +429,10 @@ async function auditPage(
       ].find((value) => value && value.length > 0);
       return (name ?? "").trim().replace(/\s+/g, " ");
     };
-    const price = document.querySelector(".watch-current-price, .deal-price");
+    // A shown price, not a "Price unavailable" message in the price slot.
+    const price = [
+      ...document.querySelectorAll(".watch-current-price, .deal-price"),
+    ].find((element) => /\$\d|Free/.test(element.textContent));
     const heading = document.querySelector(".page-heading h1");
     const backLink = [...document.querySelectorAll("a.back-link")].find(
       visible,
