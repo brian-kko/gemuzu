@@ -614,3 +614,28 @@ Round-16 list (Opus 1–5, astra A1–A6 merged in):
 10. Chart loading vs outage (astra 6): "Loading price history…" while
     pending; after failure keep the axis and saved target, hide the empty
     control outline, keep Try again (with item 4).
+
+**Round 16 integration (2026-12-06).** Three Codex workers (`r16-deals`,
+`r16-verdicts`, `r16-chart`) covered items 1–5 and 7–10; item 6 landed
+before dispatch (`af7a53d`). Integrator fixes on top:
+- The branch was cut from a stale local `main`; PR #10's two test fixes were
+  carried over.
+- Paired uncompared rows (≥ 1280) wrapped "Buy at Green Man Gaming": they
+  now drop the verb ("Green Man Gaming ↗"; the accessible name keeps it)
+  and give the price a fixed 56 px track so prices align.
+- The worker turned an aged live offer (kept after a failed re-check) into
+  a "Saved Dec 6" catalog tag; it keeps "Last checked N min ago" again. The
+  dated tag is for the saved catalog only.
+- The sparse chart note collided with today's mark at 768/840 (chart gate):
+  it now tries the two-line, three-line and short ("1 price observed so
+  far") layouts in three bands (centre, above and below the target) and
+  falls back to the caption.
+- Live Steam fallback (CheapShark rate-limited the audit with 429s) showed
+  Deals CLS 0.335/0.414 at 768/840: the subtitle vanished and the store
+  filter note wrapped onto a new row. The subtitle stays, and the note is
+  "Stores: Steam only" (sr-only "until other stores respond"); CLS is now
+  0.028/0/0.035 at 768/840/1440. Steam-sale rows get their own layout
+  (normal titles, price · was-price · discount on one line under "Steam
+  price").
+- FEZ edge-tap test: the link sat under the fixed phone tab bar; the test
+  now centres it and stubs the game page.
