@@ -180,7 +180,11 @@ function WatchCard({
                 price(offer.price)
               ) : (
                 // A dash alone reads as a broken card.
-                <span className="watch-price-missing">Price unavailable</span>
+                <span className="watch-price-missing">
+                  {offline
+                    ? "Offline · price unavailable"
+                    : "Price unavailable"}
+                </span>
               )}
             </p>
             <p className="watch-source" role="status">
@@ -196,9 +200,8 @@ function WatchCard({
                     aria-hidden="true"
                   />
                 </span>
-              ) : offline && !offer ? (
-                "Offline"
-              ) : !offer && state === "unavailable" ? (
+              ) : offline && !offer ? null : !offer &&
+                state === "unavailable" ? (
                 // The page says it once when no game could be checked; a
                 // single failed game gets its own next step.
                 pageCoverage ? null : (
@@ -329,10 +332,14 @@ function WatchCard({
         {/* Always mounted: a failed check leaves it empty rather than pulling
             the actions up under the reader's pointer. */}
         <div className="watch-track-slot">
-          {!offer && state === "unavailable" && !pageCoverage && !offline ? (
-            <p className="watch-track-note">
-              The price track returns when stores respond.
-            </p>
+          {!offer && !pending ? (
+            // No price: the target-only track keeps the reserved space
+            // meaningful, and nothing moves when prices return.
+            <PriceTrack
+              current={null}
+              target={free ? undefined : item.targetPrice}
+              low={null}
+            />
           ) : !showHistory ? null : pending ? (
             <div className="watch-track-placeholder" aria-hidden="true">
               <span className="watch-skeleton watch-skeleton-rail" />

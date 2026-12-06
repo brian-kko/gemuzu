@@ -672,11 +672,12 @@ export function PriceTrack({
   target: number | undefined;
   low: number | null | undefined;
 }) {
-  if (current == null) return null;
+  // No current price: a target-only track still shows the one fact we have.
+  if (current == null && target === undefined) return null;
   const marks = [
     { key: "low", value: low ?? null, label: "Lowest ever" },
     { key: "target", value: target ?? null, label: "Your target" },
-    { key: "now", value: current, label: "Now" },
+    { key: "now", value: current ?? null, label: "Now" },
   ].filter(
     (mark): mark is { key: string; value: number; label: string } =>
       mark.value != null,
@@ -688,6 +689,7 @@ export function PriceTrack({
   const position = (value: number) =>
     max === min ? 50 : 6 + ((value - min) / span) * 88;
   const met =
+    current != null &&
     target !== undefined &&
     compareToSteam(current, target)?.kind !== "steam-cheaper";
   return (

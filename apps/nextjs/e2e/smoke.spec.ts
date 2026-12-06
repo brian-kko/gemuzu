@@ -3739,15 +3739,16 @@ for (const width of [390, 840, 1024, 1440]) {
       "Price history returns when store prices load.",
     );
     await expect(chart.locator(".price-chart-axis")).toBeVisible();
+    // No price scale: the saved target is drawn across the frame's middle,
+    // labelled, and the caption names whose target it is.
     await expect(
-      chart.locator(".price-chart-plot .price-chart-target"),
-    ).toHaveCount(0);
-    await expect(chart.locator(".price-chart-target-note")).toHaveText(
-      "Your target $25.00 · Helldivers 2",
-    );
-    await expect(chart.locator(".price-chart-target-note path")).toHaveCSS(
-      "stroke-dasharray",
-      "4px, 3px",
+      chart.locator(".price-chart-plot .price-chart-target-only text"),
+    ).toHaveText("$25.00 target");
+    await expect(
+      chart.locator(".price-chart-plot .price-chart-target-only path"),
+    ).toHaveAttribute("d", /\bH\s/);
+    await expect(chart.locator(".price-chart-target-game")).toHaveText(
+      "Your target · Helldivers 2",
     );
     await expect(chart.locator(".price-chart-periods")).toHaveCount(0);
     await expect(skeletons).toHaveCount(0);
@@ -4070,7 +4071,9 @@ for (const scenario of [
       await expect(watch).not.toContainText(
         /try checking|Couldn’t check|Stores didn’t respond/i,
       );
-      await expect(watch.locator(".watch-source")).toHaveText("Offline");
+      await expect(watch.locator(".watch-current-price")).toHaveText(
+        "Offline · price unavailable",
+      );
       await expect(page.locator(".summary-line")).toHaveText(
         "You’re offline. Your targets are saved.",
       );
@@ -4127,16 +4130,19 @@ for (const scenario of [
       // be checked the page says so once; a single failed game gets its own
       // note and retry.
       await expect(unchecked.locator(".watch-buy-placeholder")).toHaveCount(0);
+      // No price: a target-only track fills the reserved slot.
+      await expect(
+        unchecked.locator('.watch-track-slot [data-mark="target"]').first(),
+      ).toBeAttached();
+      await expect(
+        unchecked.locator('.watch-track-slot [data-mark="now"]'),
+      ).toHaveCount(0);
       if (outage) {
-        await expect(unchecked.locator(".watch-track-slot")).toBeEmpty();
         await expect(unchecked.locator(".watch-source")).toBeEmpty();
         await expect(
           page.getByRole("button", { name: /^Try again/ }),
         ).toHaveCount(1);
       } else {
-        await expect(unchecked.locator(".watch-track-slot")).toHaveText(
-          "The price track returns when stores respond.",
-        );
         await expect(unchecked.locator(".watch-source")).toContainText(
           "Stores didn’t respond",
         );
