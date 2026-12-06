@@ -750,7 +750,10 @@
       grid-column: 1 / -1;
       grid-row: 2;
       align-self: center;
-      min-height: 54px;
+      /* Two lines (price · Steam, then the saving); a third grows the row.
+         Three reserved lines left ~20px of blank above Buy. 38px, not 36:
+         the saving line's box is a pixel taller than a mono line. */
+      min-height: 38px;
       color: var(--muted-foreground);
       font-family: var(--font-mono);
       font-size: 12px;
