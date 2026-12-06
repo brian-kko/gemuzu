@@ -665,12 +665,15 @@
   }
 
   @media (768px <= width < 1280px) {
+    /* The action column grows to its button: "Buy at Epic Games Store" and
+       "Buy at Green Man Gaming" wrapped in a fixed 176px column. */
     .deal-results .deal-featured .deal-content {
-      grid-template-columns: minmax(0, 1fr) minmax(176px, 24%);
+      grid-template-columns: minmax(0, 1fr) minmax(176px, max-content);
     }
 
     .deal-results .deal-featured .deal-buy {
-      padding-inline: 10px;
+      padding-inline: 14px;
+      white-space: nowrap;
     }
   }
 

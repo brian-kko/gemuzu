@@ -267,8 +267,12 @@ export function PriceRadar({
         </ul>
       </div>
       <figcaption className="price-radar-caption">
+        {/* One figure per line: a run-on string wrapped mid-phrase in the
+            narrow caption column ("… · 2 of 11 / compared"). */}
         <span className="price-radar-coverage">
-          {beatSteam} beat Steam · {comparisonCoverage}
+          <span className="price-radar-stat">{beatSteam} beat Steam</span>
+          <span className="sr-only">{" · "}</span>
+          <span className="price-radar-stat">{comparisonCoverage}</span>
         </span>
         <span>
           {[
@@ -278,8 +282,13 @@ export function PriceRadar({
               `${steamSales} Steam ${steamSales === 1 ? "sale" : "sales"}`,
             cantCompare > 0 && `${cantCompare} can’t compare`,
           ]
-            .filter(Boolean)
-            .join(" · ")}
+            .filter((value): value is string => Boolean(value))
+            .map((value, index) => (
+              <span key={value} className="price-radar-stat">
+                {index > 0 && <span className="sr-only">{" · "}</span>}
+                {value}
+              </span>
+            ))}
         </span>
         <span
           className="price-radar-detail"
