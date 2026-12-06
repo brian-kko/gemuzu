@@ -162,9 +162,14 @@
     padding: 12px;
   }
 
-  /* Keep the next row in place when a watch resolves with fewer price details. */
-  .game-card.watch-card[data-price-watch] {
-    min-height: 416px;
+  /* Keep the next row in place when a watch resolves with fewer price details.
+     Only side-by-side cards need it: a one-column phone stack sizes each card
+     to its content (a fixed 416px left 60–80px tails). While a card is still
+     checking it keeps the reserve so the skeleton doesn't collapse. */
+  @media (width < 640px) {
+    .game-card.watch-card[data-price-watch][aria-busy="true"] {
+      min-height: 416px;
+    }
   }
 
   /* Wider cards wrap less; this matches a live card, so no blank tail. */

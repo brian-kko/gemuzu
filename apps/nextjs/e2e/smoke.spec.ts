@@ -6355,6 +6355,33 @@ test("a failed price history offers Retry history and keeps the current price", 
   );
 });
 
+test("while other stores are paused, Home's alert tile says so once", async ({
+  page,
+}) => {
+  const retryAt = Date.now() + 25 * 60_000;
+  priceFixtureOverrides.set(page, (id) => {
+    const prices = fixturePrices(id);
+    return {
+      ...prices,
+      source: "steam",
+      currentPrice: 39.99,
+      steamPrice: 39.99,
+      historicalLow: null,
+      historicalLowSource: null,
+      otherStoresRetryAt: new Date(retryAt).toISOString(),
+      deals: prices.deals.slice(0, 1).map((deal) => ({
+        ...deal,
+        price: 39.99,
+        url: `https://store.steampowered.com/app/${id}/`,
+      })),
+    };
+  });
+  await page.goto("/");
+  const tile = page.locator(".metric-card").filter({ hasText: "Price alerts" });
+  await expect(tile.locator("dd").first()).toHaveText("0 at Steam");
+  await expect(tile.locator(".metric-note")).toHaveText("other stores paused");
+});
+
 test("while other stores are paused, game detail gives the next check time instead of a retry", async ({
   page,
 }) => {
@@ -6462,9 +6489,14 @@ test("Steam-only wishlist checks qualify misses and keep confirmed target hits",
     "Above target on Steam",
     "Above target on Steam",
   ]);
-  await expect(
-    page.locator(".metric-card").filter({ hasText: "Price alerts" }),
-  ).toContainText("Steam only · other stores didn't respond");
+  // The value names Steam; the caption only adds the other stores' status.
+  const alertTile = page
+    .locator(".metric-card")
+    .filter({ hasText: "Price alerts" });
+  await expect(alertTile.locator("dd").first()).toHaveText("0 at Steam");
+  await expect(alertTile.locator(".metric-note")).toHaveText(
+    "other stores didn't respond",
+  );
   await expect(page.locator(".page-description")).toContainText(
     "When stores respond, Gemuzu checks prices from",
   );
