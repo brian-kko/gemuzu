@@ -4055,8 +4055,18 @@ for (const scenario of [
       );
       // The chart keeps its frame offline (no collapse), with offline copy.
       await expect(page.locator(".page-heading-visual")).toContainText(
-        "Price history returns when you reconnect.",
+        "Your target · Helldivers 2",
       );
+      // Offline is said by the eyebrow, summary and cards, not the chart too.
+      await expect(page.locator(".page-heading-visual")).not.toContainText(
+        "reconnect",
+      );
+      // The missing-price message is one compact line.
+      const missing = await cards
+        .first()
+        .locator(".watch-current-price")
+        .boundingBox();
+      expect(missing?.height ?? 0).toBeLessThanOrEqual(22);
       await expect(
         page.getByRole("button", { name: /^(Check prices now|Try again)/ }),
       ).toHaveCount(0);

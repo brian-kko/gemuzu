@@ -29,6 +29,7 @@ import {
   bestOffer,
   lastChecked,
   LegacyWatchNotice,
+  lowQualifier,
   nextCheckLabel,
   ONLY_STEAM,
   otherStoresPausedUntil,
@@ -168,7 +169,11 @@ function WatchCard({
           <LegacyWatchNotice item={item} prices={prices} />
         </div>
         <div className="watch-price-group">
-          <div className="watch-current">
+          <div
+            className="watch-current"
+            // No price to show: one line across the row, no empty cells.
+            data-missing={(!offer && !pending) || undefined}
+          >
             <span className="sr-only">{priceLabel(state)}</span>
             <p className="watch-current-price">
               {pending ? (
@@ -219,7 +224,7 @@ function WatchCard({
           </div>
           <p
             className="watch-steam-comparison"
-            hidden={onlySteam || state === "steam-only"}
+            hidden={onlySteam || state === "steam-only" || (!offer && !pending)}
           >
             {pending ? (
               <span
@@ -315,12 +320,11 @@ function WatchCard({
                         </span>
                       )}
                     {prices.historicalLowSource === "catalog" && (
-                      <span
-                        className="watch-history-note"
-                        title={`Saved ${prices.historicalLowAsOf ?? "catalog data"}`}
-                      >
+                      // Dated, as on game detail: "· saved Oct 29", never a
+                      // bare "· saved" that reads like "you saved".
+                      <span className="watch-history-note">
                         {" "}
-                        · saved
+                        · {lowQualifier(prices)}
                       </span>
                     )}
                   </>

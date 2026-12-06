@@ -237,6 +237,26 @@
     color: var(--foreground);
   }
 
+  /* No price: the message takes the whole row on one line, and an empty
+     source cell doesn't keep its 40px. */
+  .watch-card .watch-current[data-missing] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    min-height: 0;
+  }
+
+  .watch-card .watch-current[data-missing] .watch-current-price {
+    min-height: 0;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 20px;
+    white-space: nowrap;
+  }
+
+  .watch-card .watch-current[data-missing] .watch-source:empty {
+    display: none;
+  }
+
   .watch-card .watch-source {
     display: flex;
     align-items: center;

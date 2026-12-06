@@ -710,15 +710,18 @@ export function PriceTrack({
           />
         ))}
       </div>
-      <figcaption className="price-track-legend">
-        {marks.map((mark) => (
-          <span key={mark.key} data-mark={mark.key}>
-            <span className="price-track-key" aria-hidden="true" />
-            {mark.label}
-            <span className="sr-only"> {price(mark.value)}</span>
-          </span>
-        ))}
-      </figcaption>
+      {/* A lone target tick needs no key: the card names the target above. */}
+      {marks.length > 1 && (
+        <figcaption className="price-track-legend">
+          {marks.map((mark) => (
+            <span key={mark.key} data-mark={mark.key}>
+              <span className="price-track-key" aria-hidden="true" />
+              {mark.label}
+              <span className="sr-only"> {price(mark.value)}</span>
+            </span>
+          ))}
+        </figcaption>
+      )}
     </figure>
   );
 }
