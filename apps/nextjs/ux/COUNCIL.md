@@ -722,3 +722,18 @@ pass): `ux/reviews/opus-r17.md`. astra hit the Codex limit; it re-runs at
 4. Steam-fallback masthead: eyebrow "Other stores unreachable", next check
    only in the status block at ≥900 px, and the deepest Steam cuts as three
    capsules filling the band.
+
+**Round 18 review (2026-12-06).** Opus 9.4 (9.41 weighted, all gates pass):
+`ux/reviews/opus-r18.md`. Round 19 (integrator):
+1. Offline/outage Wishlist cards: the missing-price message is one line
+   across the row; no empty source cell or comparison slot; no legend under
+   a lone target tick; the offline chart caption names the target only.
+2. Saved catalog: dated eyebrow at every width ("Saved Oct 29 · stores not
+   responding"), saved discounts as capsules in the masthead, catalog sorted
+   by discount, each row shows "−65% · was $69.99"; uncompared art sits on
+   the ledger's left edge (titles still aligned with compared rows).
+3. Catalog lows read "· saved Oct 29" on Wishlist (as on game detail); the
+   Home tile says "at Steam · other stores paused" while paused.
+Also: the UX audit builds into `.next-ux` (it had been replacing the files
+of a running `next start` on `.next`, giving 500s on :3100), and its
+price-font check measures a shown price only.
