@@ -11,12 +11,19 @@ interface PriceObservation {
   source: (typeof priceSnapshots.$inferInsert)["source"];
 }
 
+/**
+ * PRICE_HISTORY=off runs without the snapshot store (as if no database were
+ * configured): writes are skipped and reads are an honest empty history. The
+ * UX audit uses it when no scratch database is available.
+ */
+const historyOff = () => process.env.PRICE_HISTORY === "off";
+
 export async function recordPriceSnapshots(
   steamAppId: number,
   verifiedAt: string,
   observations: readonly PriceObservation[],
 ) {
-  if (!process.env.POSTGRES_URL || !observations.length) return;
+  if (!process.env.POSTGRES_URL || historyOff() || !observations.length) return;
 
   try {
     const { db } = await import("@acme/db/client");
@@ -66,7 +73,8 @@ export async function getObservedPriceHistory(
   days: number,
 ): Promise<{ points: PriceHistoryPoint[]; observedSince: string | null }> {
   const empty = { points: [], observedSince: null };
-  if (!db) return empty;
+  // No store configured: a genuinely empty history, not a failure.
+  if (!db || historyOff()) return empty;
 
   const start = new Date();
   const today = start.toISOString().slice(0, 10);
@@ -100,7 +108,9 @@ export async function getObservedPriceHistory(
       points: rows.map((row) => ({ ...row, price: Number(row.price) })),
       observedSince: first?.date ?? rows[0]?.date ?? null,
     };
-  } catch {
-    return empty;
+  } catch (error) {
+    // A configured store that fails to answer is not "no history": let the
+    // client say history is unavailable and offer Retry history.
+    throw new Error("Price history unavailable", { cause: error });
   }
 }

@@ -21,10 +21,12 @@ const serverEnv = [
   `UX_UPSTREAM=${upstream}`,
   `UX_UPSTREAM_SCENARIO=${process.env.UX_UPSTREAM_SCENARIO ?? "healthy"}`,
   upstream === "live" ? "" : `NODE_OPTIONS=--import=${transport}`,
-  // Price checks write history snapshots; point them at a scratch database.
+  // Price history needs a database: a scratch one when given, otherwise run
+  // without the snapshot store (an honest empty history) rather than show
+  // every capture's history as unavailable because no local Postgres runs.
   process.env.UX_POSTGRES_URL
     ? `POSTGRES_URL=${process.env.UX_POSTGRES_URL}`
-    : "",
+    : "PRICE_HISTORY=off",
 ]
   .filter(Boolean)
   .join(" ");

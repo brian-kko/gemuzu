@@ -53,6 +53,7 @@
     "AUTH_SECRET",
     "CHEAPSHARK_CONTACT",
     "NEXT_DIST_DIR",
+    "PRICE_HISTORY",
     "PORT"
   ],
   "globalPassThroughEnv": [

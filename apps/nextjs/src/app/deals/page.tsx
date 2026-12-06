@@ -116,17 +116,37 @@ function writeFilters(value: Filters) {
 }
 
 /** Wishlist games with a fresh price, best buys first. */
+interface DealsPage {
+  offers: Deal[];
+  coverage?: string;
+  otherStoresRetryAt?: string | null;
+}
 /** Deals re-check 30 s before their oldest live offer or quote read expires. */
-const dealsExpiryOptions = readsExpiryOptions(
-  (data: { offers: Deal[]; coverage?: string }) =>
-    data.coverage === "saved"
-      ? []
-      : data.offers.flatMap((offer) =>
-          [offer.checkedAt, offer.steamQuote?.checkedAt].filter(
-            (at): at is number => at != null,
-          ),
+const readsExpiry = readsExpiryOptions((data: DealsPage) =>
+  data.coverage === "saved"
+    ? []
+    : data.offers.flatMap((offer) =>
+        [offer.checkedAt, offer.steamQuote?.checkedAt].filter(
+          (at): at is number => at != null,
         ),
+      ),
 );
+/**
+ * …and when the banner says "Next check about 1:05 PM", that check runs,
+ * even with no offers to age out (a search with no Steam results).
+ */
+const dealsExpiryOptions = {
+  refetchInterval: (
+    query: Parameters<typeof readsExpiry.refetchInterval>[0],
+  ) => {
+    const base = readsExpiry.refetchInterval(query);
+    const pause = Date.parse(query.state.data?.otherStoresRetryAt ?? "");
+    const resume = pause - Date.now();
+    if (!Number.isFinite(resume) || resume <= 0) return base;
+    const atResume = resume + 2_000;
+    return base === false ? atResume : Math.min(base, atResume);
+  },
+};
 const steamQuotesExpiryOptions = readsExpiryOptions(
   (data: Record<string, SteamQuote | undefined>) =>
     Object.values(data).flatMap((quote) => (quote ? [quote.checkedAt] : [])),
@@ -984,7 +1004,12 @@ export default function DealsPage() {
                 {filters.query ? "Steam prices" : "Steam sales"}
               </p>
               {/* The toolbar has the check time; once is enough. */}
-              <p>{plural(groups.length, "game")} on sale</p>
+              <p>
+                {/* A title search returns full-price matches too. */}
+                {filters.query
+                  ? plural(groups.length, "search result")
+                  : `${plural(groups.length, "game")} on sale`}
+              </p>
               <p>
                 Other stores ·{" "}
                 {dealsPausedUntil

@@ -359,6 +359,7 @@ function ChartPlot({
   onRetry,
   showRetry,
   onRetryHistory,
+  retainedLow = false,
 }: {
   observations: ChartPoint[];
   drawable: boolean;
@@ -376,6 +377,8 @@ function ChartPlot({
   showRetry: boolean;
   /** Only the history failed: retry just that, keeping the current price. */
   onRetryHistory: (() => void) | undefined;
+  /** The low comes from an earlier read (offline, or no current check). */
+  retainedLow?: boolean;
 }) {
   const clipId = useId();
   const svg = useRef<SVGSVGElement>(null);
@@ -823,7 +826,11 @@ function ChartPlot({
               cy={y(low.cents)}
               r="3"
               role="img"
-              aria-label={`Lowest ever ${price(low.cents / 100)} · ${dayLabel.format(low.day * dayMs)} (CheapShark)`}
+              aria-label={
+                retainedLow
+                  ? `Previously recorded low ${price(low.cents / 100)} · ${dayLabel.format(low.day * dayMs)}`
+                  : `Lowest ever ${price(low.cents / 100)} · ${dayLabel.format(low.day * dayMs)} (CheapShark)`
+              }
             />
           </g>
         )}
@@ -832,7 +839,12 @@ function ChartPlot({
         {onRetry && targetText && (
           // The line is drawn above; the caption names whose target it is.
           <p className="price-chart-target-game">
-            {gameTitle ? `Your target · ${gameTitle}` : "Your target"}
+            Your target
+            {/* The plot is hidden from assistive tech without observations. */}
+            {targetCents !== undefined && (
+              <span className="sr-only"> {price(targetCents / 100)}</span>
+            )}
+            {gameTitle ? ` · ${gameTitle}` : ""}
           </p>
         )}
         <div className={onRetry ? "price-chart-outage" : undefined}>
@@ -932,13 +944,17 @@ export function PriceChart({
   const busy = pending || (loading && !unavailable);
   const drawable = drawChart && !busy;
   const outage = !busy && unavailable && !drawable && !current;
+  const retained = offline || (unavailable && !current);
   const status = busy
     ? "Loading price history…"
     : outage
       ? offline
-        ? // The eyebrow and summary already say it; the caption names the
-          // target the frame shows.
-          undefined
+        ? // With a target the frame shows it and the caption names it (the
+          // eyebrow and summary already say we're offline); without one, say
+          // what's missing rather than leave a bare frame.
+          target === undefined
+          ? "Reconnect to see price history"
+          : undefined
         : "Price history returns when store prices load."
       : historyError
         ? "Price history unavailable"
@@ -1043,6 +1059,7 @@ export function PriceChart({
         status={status}
         onRetry={outage ? onRetry : undefined}
         showRetry={showRetry && !offline}
+        retainedLow={retained}
         onRetryHistory={
           historyError && !outage && !busy && !offline
             ? retryHistory
@@ -1056,7 +1073,13 @@ export function PriceChart({
         {busy ? (
           <span className="price-chart-skeleton-low" />
         ) : datedLow && !outage ? (
-          `Lowest ever ${price(datedLow.price)} · ${monthLabel.format(Date.parse(datedLow.date))} (CheapShark)`
+          // Offline or without a current check, the low is what we last
+          // read, not a live "lowest ever".
+          retained ? (
+            `Previously recorded low ${price(datedLow.price)} · ${monthLabel.format(Date.parse(datedLow.date))}`
+          ) : (
+            `Lowest ever ${price(datedLow.price)} · ${monthLabel.format(Date.parse(datedLow.date))} (CheapShark)`
+          )
         ) : null}
       </p>
     </figure>
