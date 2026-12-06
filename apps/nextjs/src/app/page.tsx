@@ -470,7 +470,13 @@ function HomeSummary({
           ) : (
             <dd>
               <Link href="/wishlist">
-                {prices.pending ? "…" : prices.alerts.length}
+                {prices.pending
+                  ? "…"
+                  : !prices.alerts.length && steamOnly
+                    ? // A lone 0 from a Steam-only check reads as "no deals
+                      // anywhere".
+                      "0 at Steam"
+                    : prices.alerts.length}
               </Link>
             </dd>
           )}

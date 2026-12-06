@@ -983,9 +983,8 @@ export default function DealsPage() {
                 {/* A title search returns full-price matches too. */}
                 {filters.query ? "Steam prices" : "Steam sales"}
               </p>
-              <p>
-                {plural(groups.length, "game")} · {checkedAgo(checkedAt, now)}
-              </p>
+              {/* The toolbar has the check time; once is enough. */}
+              <p>{plural(groups.length, "game")} on sale</p>
               <p>
                 Other stores ·{" "}
                 {dealsPausedUntil

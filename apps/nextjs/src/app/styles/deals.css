@@ -1462,11 +1462,22 @@
     .deal-results .deal-row[data-steam-sale] .deal-buy {
       white-space: nowrap;
     }
+
+    /* As wide as the compared rows' Track. */
+    .deal-results .deal-row[data-steam-sale] .track-toggle-button {
+      min-width: 96px;
+    }
   }
 
   /* Phones: Buy is a real button filling the row beside Track, aligned with
      the price above, not a text link floating in its cell. */
   @media (width < 768px) {
+    /* "Steam" before the struck-through price read like the Steam baseline;
+       the button already says "Buy at Steam". */
+    .deal-results .deal-row[data-steam-sale] .deal-price-store {
+      display: none;
+    }
+
     .deal-results .deal-row:is([data-steam-sale], [data-uncompared]) .deal-buy {
       justify-content: center;
       justify-self: stretch;
