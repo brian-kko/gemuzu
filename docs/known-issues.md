@@ -62,6 +62,7 @@ The round-15 blocking items (Deals buy links truncating store names, Steam-only 
 The product roadmap is in [`PLAN.md`](../PLAN.md) §2. Summary of what is next:
 
 - **Finish the UI council:** build round 16, fix what remains, repeat until both reviewers give 9.5; then decide the Updates masthead and build the planned cartridge boot animation.
+- **New logo (owner, 2026-12-06):** replace the three-bar mark. It should follow the brand motif (cards and the deck lead; game motifs welcome; the cartridge is only the boot intro) and work at 16 px (favicon, nav), as an app icon and as a circular avatar. Then regenerate `public/icons/*` (still the old mint palette) and the project avatar.
 - **M3, accounts and import:** Steam OpenID linking and `GetOwnedGames` import (also public-profile import for guests), "cost per hour" once playtime exists, Google sign-in.
 - **M4, alerts that reach you:** a cron price poller (`/api/cron/sync-backlog`, `CRON_SECRET`) storing snapshots, which also fills the price history; delivery by web push, email digest and Discord webhook; a weekly "since your last visit" digest; patch keyword alerts.
 - **M5, beyond Steam:** library entries without a Steam AppID (GOG, Epic, itch.io, console, manual), which needs an internal game ID; wider store coverage and regional prices; collection news beyond 24 games.
