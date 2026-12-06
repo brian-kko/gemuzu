@@ -16,7 +16,6 @@ State as of round 15 of the second UI council (November–December 2026; round 1
 The round-15 blocking items are fixed in round 16 (see COUNCIL.md), and so are the round-14 non-blocking findings (Deals title wrapping, radar caption, phone row blank, billboard wrap, "Still checking Steam"; Wishlist outage blanks and the single unchecked game; Home excerpt ellipsis; game-detail button widths and price-only retry; phone nav badges; Updates chips; the "+ Wishlist" accessible name). Still open:
 
 - The Updates masthead is undecided (Home: deck; Deals: Price Radar; Library: cards; Wishlist: stepped arrow chart).
-- When Deals has only uncompared offers, the ledger header still shows "Offer · Steam · You save" above them.
 
 ### Pricing and data limits
 
