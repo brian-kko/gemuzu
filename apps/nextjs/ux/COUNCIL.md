@@ -807,3 +807,14 @@ history refresh with data on screen keeps the series, says "Couldn't
 refresh price history" and offers Retry history. Audit (cheapshark-429
 replay): 124 captures, 96 interaction checks, all gates pass, 0 live
 calls. e2e 195/195.
+
+**Round 24 astra review and round 25 fix (2026-12-06).** astra **9.0**
+(9.51 weighted; capped by the pricing-honesty gate): `ux/reviews/astra-r24.md`.
+Both round-22 blockers verified fixed. One remaining case: a fresh offer with
+a history read past its 5-minute freshness still said "Lowest ever". Round
+25: the low reads "Previously recorded low … (CheapShark)" (caption and
+marker) when the charted game's history read is stale or its fresh offer is
+below the recorded low; when the offer is rechecked after a stale history
+read, the chart re-reads the history, and "Lowest ever" returns once that
+read lands. e2e covers both (the aged-history test fails without the fix);
+197/197.

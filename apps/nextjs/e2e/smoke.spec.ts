@@ -339,6 +339,8 @@ const wishlistHistoryFixtures = new WeakMap<
 const failingHistory = new WeakSet<Page>();
 /** Pages whose history reads report the snapshot store unavailable. */
 const historyUnavailable = new WeakSet<Page>();
+/** Pages whose history reads wait until the promise settles. */
+const heldHistory = new WeakMap<Page, Promise<void>>();
 
 // Browser integration uses the actual tRPC serialization protocol with deterministic
 // upstream results, so tests do not depend on credentials, PostgreSQL, or live sales.
@@ -561,7 +563,8 @@ test.beforeEach(async ({ page }) => {
         })),
       getPriceHistory: t.procedure
         .input(PriceHistoryInputSchema)
-        .query(({ input }) => {
+        .query(async ({ input }) => {
+          await heldHistory.get(page);
           if (failingHistory.has(page)) {
             failingHistory.delete(page);
             throw new Error("Price history unavailable");
@@ -1926,7 +1929,7 @@ test("Deals reports Steam statuses and retries only the unavailable quote", asyn
 test("Deals recovers a pending edition by title and holds its row after interaction", async ({
   page,
 }) => {
-  let release = () => undefined as void;
+  let release: () => void = () => undefined;
   const ready = new Promise<void>((resolve) => {
     release = resolve;
   });
@@ -3926,7 +3929,7 @@ test("wishlist shows skeleton cards in title order and fills them in place", asy
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  let release = () => undefined as void;
+  let release: () => void = () => undefined;
   const held = new Promise<void>((resolve) => (release = resolve));
   let releaseHistory = () => undefined as void;
   const historyHeld = new Promise<void>(
@@ -4891,7 +4894,7 @@ test.describe("phone layout", () => {
   test("phone Deals reserves the row height during a Steam check", async ({
     page,
   }) => {
-    let release = () => undefined as void;
+    let release: () => void = () => undefined;
     const ready = new Promise<void>((resolve) => {
       release = resolve;
     });
@@ -5184,7 +5187,7 @@ test("wishlist moves stay coherent while saves are slow or fail", async ({
   await expect(page.getByTestId("nav-wishlist")).toContainText("1");
   await page.getByTestId("nav-wishlist").click();
   // Hold the next save open until the test releases it.
-  let release = () => undefined as void;
+  let release: () => void = () => undefined;
   const held = new Promise<void>((resolve) => (release = resolve));
   await page.route("**/api/trpc/**upsertBacklogItem**", async (route) => {
     await held;
@@ -6530,6 +6533,75 @@ test("the chart qualifies the low by the charted game's own check", async ({
   await expect(chart.locator(".price-chart-low-note")).not.toContainText(
     "Lowest ever",
   );
+});
+
+test("an aged-out history read qualifies the low until it is read again", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.install();
+  // History old enough that the chart shows a year, so the low (105 days
+  // ago) is marked on it.
+  wishlistHistoryFixtures.set(page, [
+    { ago: 110, price: 24.99, storeId: "1" },
+    { ago: 109, price: 22.99, storeId: "1" },
+  ]);
+  // Offers are stamped with the browser's (fast-forwarded) time.
+  let offset = 0;
+  priceFixtureOverrides.set(page, (id) =>
+    fixturePrices(id, Date.now() + offset),
+  );
+  await page.goto("/wishlist");
+  const chart = page.getByRole("group", { name: "Wishlist price history" });
+  const note = chart.locator(".price-chart-low-note");
+  const marker = chart.locator(".price-chart-low circle");
+  await expect(note).toContainText("Lowest ever $17.99");
+  await expect(marker).toHaveAttribute("aria-label", /^Lowest ever \$17\.99/);
+  // Past the history's 5-minute freshness the offer rechecks on its own
+  // timer; the history re-read is held, so only the offer is fresh.
+  let release: () => void = () => undefined;
+  heldHistory.set(
+    page,
+    new Promise<void>((resolve) => {
+      release = resolve;
+    }),
+  );
+  offset = 6 * 60_000;
+  const offerRecheck = page.waitForResponse((response) =>
+    response.url().includes("getGamePrices"),
+  );
+  await page.clock.fastForward(6 * 60_000);
+  await offerRecheck;
+  await expect(chart.locator(".price-chart-today")).toBeVisible();
+  await expect(note).toContainText("Previously recorded low $17.99");
+  await expect(note).not.toContainText("Lowest ever");
+  await expect(marker).toHaveAttribute(
+    "aria-label",
+    /^Previously recorded low \$17\.99/,
+  );
+  // The fresh offer prompted a history re-read; once it lands, the low is
+  // current again.
+  release();
+  heldHistory.delete(page);
+  await expect(note).toContainText("Lowest ever $17.99");
+  await expect(marker).toHaveAttribute("aria-label", /^Lowest ever \$17\.99/);
+});
+
+test("a fresh offer below the recorded low doesn't call the old low the lowest ever", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const now = Date.now();
+  // Helldivers 2 is $4.99 now, under its recorded $17.99 low.
+  priceFixtureOverrides.set(page, (id) =>
+    id === 553850 ? watchPriceReads(id, now, now) : fixturePrices(id),
+  );
+  await page.goto("/wishlist");
+  const chart = page.getByRole("group", { name: "Wishlist price history" });
+  await expect(chart.locator(".price-chart-game-select")).toHaveValue("553850");
+  const note = chart.locator(".price-chart-low-note");
+  await expect(note).toContainText("Previously recorded low $17.99");
+  await expect(note).not.toContainText("Lowest ever");
 });
 
 test("a failed history refresh keeps the series, says so, and Retry history clears it", async ({

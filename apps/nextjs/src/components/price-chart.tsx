@@ -190,6 +190,35 @@ export function useWishlistPriceChart(
         }
       : undefined;
   const gap = chosen?.gap;
+  // Offers recheck on their own timer; when the charted game's offer was
+  // checked after its history was read and that read has gone stale, read
+  // the history again so the low and the offer describe the same moment.
+  const chosenHistory = chosen?.history;
+  const offerCheckedAt = chosen?.current?.checkedAt;
+  const historyReadAt = chosenHistory?.dataUpdatedAt ?? 0;
+  const historyStale = Boolean(chosenHistory?.data && chosenHistory.isStale);
+  const refetchChosenHistory = chosenHistory?.refetch;
+  const historyFetching = Boolean(chosenHistory?.isFetching);
+  useEffect(() => {
+    if (
+      offline ||
+      pending ||
+      !historyStale ||
+      historyFetching ||
+      offerCheckedAt === undefined ||
+      offerCheckedAt <= historyReadAt
+    )
+      return;
+    void refetchChosenHistory?.();
+  }, [
+    offline,
+    pending,
+    historyStale,
+    historyFetching,
+    offerCheckedAt,
+    historyReadAt,
+    refetchChosenHistory,
+  ]);
 
   return {
     game: chosen?.game,
@@ -214,6 +243,8 @@ export function useWishlistPriceChart(
     historyRefreshFailed: Boolean(
       chosen?.history?.isError && chosen.history.data,
     ),
+    // The history read has aged out: its low is what we last read.
+    historyStale,
     retryHistory: () => void chosen?.history?.refetch(),
     loading,
     view,
@@ -931,6 +962,7 @@ export function PriceChart({
   history,
   historyError,
   historyRefreshFailed,
+  historyStale,
   retryHistory,
   pending,
   loading,
@@ -954,9 +986,18 @@ export function PriceChart({
   const drawable = drawChart && !busy;
   const outage = !busy && unavailable && !drawable && !current;
   // The charted game's own checks decide the wording: no current check for
-  // it (even if other games have one), or a failed history refresh, means
-  // the low is what we last read.
-  const retained = offline || !current || historyRefreshFailed;
+  // it (even if other games have one), a failed or aged-out history read, or
+  // a current offer below the recorded low means the low is what we last
+  // read, not a live "lowest ever".
+  const allTimeLowCents = history?.allTimeLow
+    ? toCents(history.allTimeLow.price)
+    : undefined;
+  const retained =
+    offline ||
+    !current ||
+    historyRefreshFailed ||
+    historyStale ||
+    (allTimeLowCents !== undefined && current.cents < allTimeLowCents);
   const status = busy
     ? "Loading price history…"
     : outage
