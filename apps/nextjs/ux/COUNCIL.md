@@ -818,3 +818,15 @@ below the recorded low; when the offer is rechecked after a stale history
 read, the chart re-reads the history, and "Lowest ever" returns once that
 read lands. e2e covers both (the aged-history test fails without the fix);
 197/197.
+
+**Round 25 astra re-check and round 26 fixes (2026-12-06).** astra **9.0**
+(9.51 weighted; pricing-honesty gate): `ux/reviews/astra-r25.md`. The
+round-24 case is verified fixed. Round 26, its two items:
+1. The CheapShark low carries its own read time (`allTimeLow.checkedAt`,
+   kept through server reuse); the chart qualifies the low ("Previously
+   recorded low … (CheapShark)", caption and marker) once that read is
+   5 minutes old, even when our history read is fresh (API and e2e tests).
+2. The automatic history re-read runs once per offer check (game and offer
+   time); a failing read leaves Retry history instead of looping (e2e: one
+   read where the old code made 53).
+e2e 199/199; api 41; validators 269.

@@ -1061,9 +1061,16 @@ async function fetchCheapSharkPriceData(steamAppId: number) {
 }
 
 export async function fetchCheapSharkAllTimeLow(steamAppId: number) {
-  const low = (await fetchCheapSharkPriceData(steamAppId))?.cheapestPriceEver;
-  return low?.date
-    ? { price: low.price, date: low.date, source: "cheapshark" as const }
+  const data = await fetchCheapSharkPriceData(steamAppId);
+  const low = data?.cheapestPriceEver;
+  return data && low?.date
+    ? {
+        price: low.price,
+        date: low.date,
+        source: "cheapshark" as const,
+        // A reused read can be minutes old: the claim ages from here.
+        checkedAt: new Date(data.checkedAt).toISOString(),
+      }
     : null;
 }
 
