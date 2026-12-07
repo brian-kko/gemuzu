@@ -6509,6 +6509,81 @@ test("the audit fixture's wishlist strip shows the deal that meets a target", as
   ).toBeAttached();
 });
 
+test("the chart qualifies the low by the charted game's own check", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // Hades has a current check; Helldivers 2 (charted for its history) only
+  // has an aged one, so no current check.
+  const now = Date.now();
+  priceFixtureOverrides.set(page, (id) =>
+    id === 553850
+      ? watchPriceReads(id, now - 9 * 60_000, now - 9 * 60_000)
+      : fixturePrices(id),
+  );
+  await page.goto("/wishlist");
+  const chart = page.getByRole("group", { name: "Wishlist price history" });
+  await expect(chart.locator(".price-chart-game-select")).toHaveValue("553850");
+  await expect(chart.locator(".price-chart-low-note")).toContainText(
+    "Previously recorded low $17.99",
+  );
+  await expect(chart.locator(".price-chart-low-note")).not.toContainText(
+    "Lowest ever",
+  );
+});
+
+test("a failed history refresh keeps the series, says so, and Retry history clears it", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.install();
+  await page.goto("/wishlist");
+  const chart = page.getByRole("group", { name: "Wishlist price history" });
+  await expect(chart.locator(".price-chart-line")).toHaveAttribute(
+    "d",
+    /\b[HLV]\s/,
+  );
+  failingHistory.add(page);
+  // Past the history's 5-minute freshness, a reconnect refetches it.
+  await page.clock.fastForward(6 * 60_000);
+  await page.evaluate(() => {
+    const set = (online: boolean) => {
+      Object.defineProperty(navigator, "onLine", {
+        configurable: true,
+        get: () => online,
+      });
+      window.dispatchEvent(new Event(online ? "online" : "offline"));
+    };
+    set(false);
+    set(true);
+  });
+  await expect(chart.getByRole("status")).toHaveText(
+    "Couldn’t refresh price history",
+  );
+  await expect(chart.locator(".price-chart-line")).toHaveAttribute(
+    "d",
+    /\b[HLV]\s/,
+  );
+  await expect(chart.locator(".price-chart-low-note")).toContainText(
+    "Previously recorded low",
+  );
+  await chart.getByRole("button", { name: "Retry history" }).click();
+  await expect(
+    chart.getByRole("button", { name: "Retry history" }),
+  ).toHaveCount(0);
+  await expect(chart.getByRole("status")).not.toHaveText(
+    "Couldn’t refresh price history",
+  );
+  const errors = browserErrors.get(page) ?? [];
+  errors.splice(
+    0,
+    errors.length,
+    ...errors.filter(
+      (text) => !/Price history unavailable|getPriceHistory/.test(text),
+    ),
+  );
+});
+
 test("a failed price history offers Retry history and keeps the current price", async ({
   page,
 }) => {
