@@ -563,7 +563,31 @@ export function PatchReader({
         )}
       </section>
 
-      <div role="tablist" aria-label="Reading mode" className="tab-bar">
+      <div
+        role="tablist"
+        aria-label="Reading mode"
+        className="tab-bar"
+        // Arrow keys, Home and End move between tabs (roving tabindex), as
+        // in the news tabs.
+        onKeyDown={(event) => {
+          const order = ["summary", "notes"] as const;
+          const index = order.indexOf(view);
+          const next =
+            event.key === "ArrowRight"
+              ? order[(index + 1) % order.length]
+              : event.key === "ArrowLeft"
+                ? order[(index + order.length - 1) % order.length]
+                : event.key === "Home"
+                  ? order[0]
+                  : event.key === "End"
+                    ? order[order.length - 1]
+                    : undefined;
+          if (!next) return;
+          event.preventDefault();
+          setView(next);
+          document.getElementById(`tab-${next}-view`)?.focus();
+        }}
+      >
         {(
           [
             ["summary", "Quick read"],
@@ -576,6 +600,7 @@ export function PatchReader({
             id={`tab-${value}-view`}
             aria-selected={view === value}
             aria-controls={`panel-${value}-view`}
+            tabIndex={view === value ? 0 : -1}
             className="tab"
             onClick={() => setView(value)}
           >

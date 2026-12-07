@@ -496,7 +496,7 @@ function HomeSummary({
           [
             ["Total spent", "/library", total, null],
             [
-              "Paid, never played",
+              "Spent on unplayed",
               "/library?status=backlog",
               unplayedSpend,
               `across ${plural(unplayed.length, "unplayed game")}`,

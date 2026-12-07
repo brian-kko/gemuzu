@@ -781,3 +781,19 @@ pointer and a just-wishlisted chip flashes once (not with reduced motion).
 e2e 193/193. The known parallel-load flake, when it appears, is "compact
 masthead decks clear the heading and wrapped navigation" (smoke.spec.ts
 ~1035); it passes alone.
+
+**Round 23 (2026-12-06): Gemini's audit quick wins and owner decisions.**
+Gemini's UI/UX and conversion audit is `docs/ux-conversion-audit-2026-12.md`.
+Owner: hide the boot intro for now (plays only with `?boot`); add Google
+sign-in (shown in a Sign in menu when `AUTH_GOOGLE_ID`/`AUTH_GOOGLE_SECRET`
+are set; Discord-only otherwise, named on phones); brand focus is video-game
+motifs (the card deck is just the Library widget); the Wishlist chart and the
+repeated decks are up for redesign (Gemini is drafting masthead directions).
+Quick wins shipped: light `--subtle` 4.74:1 on muted; Track options close on
+Escape/outside click; the Wishlist badge always counts games (alerts get a
+dot); "Save target" button in the wishlist prompt; Deals count says "from N
+offers" only when grouped; "Stores · Steam" pill in the fallback; sort menus
+and table cells don't wrap; opaque phone tab bar; 24 px radar/chart hit
+areas; patch reader tabs with arrow keys; game description Read more; "Spent
+on unplayed". Not reproduced: "/" typing into the search (a real key press
+leaves it empty).

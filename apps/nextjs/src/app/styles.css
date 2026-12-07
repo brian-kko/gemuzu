@@ -31,7 +31,7 @@
   --popover-foreground: #20241c;
   --muted: #eaece3;
   --muted-foreground: #596150;
-  --subtle: #68715f;
+  --subtle: #616a59; /* 4.74:1 on --muted, 5.09:1 on --background */
   --border: #dcdfd3;
   --input: #7b856f;
   --primary: #3c5e16;
@@ -441,6 +441,19 @@
   .money-input {
     @apply relative;
   }
+  /* With a save button: the input takes the row, the button sits after it. */
+  .money-input:has(> button) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .money-input:has(> button) > .form-control {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .money-input > button {
+    flex: none;
+  }
   .money-input > span {
     @apply text-muted-foreground pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm;
   }
@@ -588,7 +601,7 @@
 
     @apply text-sm font-semibold tracking-[0.1em] uppercase;
   }
-  /* Where labels can wrap ("Paid for, never played"), reserve two lines so
+  /* Where labels can wrap ("Spent on unplayed games"), reserve two lines so
      the values in a row stay aligned. */
   @media (max-width: 1279px) {
     .metric-card dt {
@@ -827,6 +840,23 @@
   .popover-picker summary::after {
     content: "▾";
     @apply text-muted-foreground text-xs;
+  }
+  /* Steam-only fallback: the Stores control as a fixed, non-interactive pill
+     (same shape as the picker it replaces), not stray text. */
+  .store-picker-static {
+    @apply text-muted-foreground flex min-h-9 items-center gap-2 rounded-full border px-3.5 text-sm font-medium;
+    border-color: var(--border);
+    border-style: dashed;
+  }
+  /* Sign in: a button-shaped summary and a small menu of providers. */
+  .sign-in-picker summary {
+    @apply min-h-10 rounded-md px-4;
+  }
+  .sign-in-picker .picker-menu {
+    @apply bg-popover absolute top-full right-0 z-30 mt-2 grid w-60 max-w-[calc(100vw-2rem)] gap-2 rounded-lg border p-3 shadow-xl;
+  }
+  .sign-in-picker .picker-menu .action {
+    @apply w-full justify-center;
   }
   .picker-value {
     @apply bg-muted rounded-full px-1.5 text-xs;
@@ -1181,6 +1211,11 @@
   .collection-search input {
     @apply sm:w-72;
   }
+  /* Sort menus fit their longest option instead of wrapping it. */
+  .collection-search select {
+    min-width: max-content;
+    white-space: nowrap;
+  }
   .collection-search .segmented {
     @apply col-span-full justify-self-start;
   }
@@ -1386,6 +1421,12 @@
   .ledger-table th,
   .ledger-table td {
     @apply border-b px-4 py-3 text-left align-middle;
+  }
+  /* Short values ("Not set", "Steam · not confirmed") stay on one line. */
+  .ledger-table th,
+  .ledger-table td > button,
+  .ledger-table td .cell-edit {
+    white-space: nowrap;
   }
   .ledger-table thead th {
     @apply text-muted-foreground text-xs font-medium;
@@ -2012,7 +2053,8 @@
 
   /* Bottom tab bar on phones (also used by the installed PWA). */
   .nav-links {
-    @apply bg-background/97 fixed inset-x-0 bottom-0 z-30 grid h-auto grid-cols-5 border-t;
+    /* Opaque: scrolled text must not show through the tab bar. */
+    @apply bg-background fixed inset-x-0 bottom-0 z-30 grid h-auto grid-cols-5 border-t;
     padding-bottom: env(safe-area-inset-bottom);
   }
   .nav-link {
@@ -2042,6 +2084,12 @@
   .nav-dot {
     @apply absolute top-2;
     left: calc(50% + 10px);
+  }
+  /* The Wishlist alert dot sits on the icon's other corner, clear of the
+     count badge. */
+  .nav-dot.nav-alert-dot {
+    left: auto;
+    right: calc(50% + 12px);
   }
   .view-toggle {
     display: none;

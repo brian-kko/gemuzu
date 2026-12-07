@@ -791,7 +791,7 @@ function ChartPlot({
               onPointerLeave={() => setHovered(undefined)}
               onPointerDown={(event) => event.currentTarget.focus()}
             >
-              <circle className="price-visual-hit" cx={cx} cy={cy} r="7" />
+              <circle className="price-visual-hit" cx={cx} cy={cy} r="12" />
               {isToday ? (
                 <polygon
                   className="price-chart-arrow"

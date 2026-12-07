@@ -242,6 +242,7 @@ export function TargetPrompt({
         label="Your target price (optional)"
         ariaLabel={`Target price for ${title}`}
         value={item.targetPrice}
+        saveLabel="Save target"
         hint={
           currentPrice != null
             ? `${currentLabel} ${price(currentPrice)}. Leave blank to be flagged at its lowest ever price.`
@@ -693,6 +694,7 @@ export function PriceField({
   onSave,
   disabled = false,
   hint,
+  saveLabel,
 }: {
   label: string;
   ariaLabel?: string;
@@ -700,6 +702,11 @@ export function PriceField({
   onSave: (value: number | undefined) => Promise<void>;
   disabled?: boolean;
   hint?: string;
+  /**
+   * A visible save button for places with no other way to confirm. Saving
+   * still happens on blur/Enter; clicking it just takes focus off the input.
+   */
+  saveLabel?: string;
 }) {
   const [error, setError] = useState("");
   const id = useId();
@@ -748,6 +755,17 @@ export function PriceField({
               );
           }}
         />
+        {saveLabel && (
+          <button
+            type="button"
+            className="action secondary compact"
+            disabled={disabled}
+            // Focus moving here blurs the input, which saves it.
+            onClick={(event) => event.currentTarget.blur()}
+          >
+            {saveLabel}
+          </button>
+        )}
       </div>
       {hint && (
         <span id={`${id}-hint`} className="field-hint">

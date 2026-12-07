@@ -711,7 +711,7 @@ test("guest dashboard previews and persistent navigation cover all main routes",
   await expect(
     page.getByText("You’re exploring with sample games"),
   ).toBeVisible();
-  for (const metric of ["Price alerts", "Total spent", "Paid, never played"])
+  for (const metric of ["Price alerts", "Total spent", "Spent on unplayed"])
     await expect(
       page.locator(".metric-card dt").getByText(metric, { exact: true }),
     ).toBeVisible();
@@ -3173,8 +3173,13 @@ test("wishlist targets persist in guest mode and drive alerts", async ({
   await expect(watch.locator(".price-track")).toBeVisible();
   await expect(page.getByText("1 of 2 at your price")).toBeVisible();
   await expect(page.getByText("1 game worth buying now.")).toBeVisible();
-  // The nav shows the alert count, not the list size, while alerts exist.
-  await expect(page.getByTestId("nav-wishlist")).toContainText("1 price alert");
+  // The badge keeps counting games; the alert is a separate dot.
+  await expect(page.getByTestId("nav-wishlist")).toContainText(
+    "2 wishlisted games, 1 price alert",
+  );
+  await expect(
+    page.getByTestId("nav-wishlist").locator(".nav-alert-dot"),
+  ).toBeVisible();
   await expect(watch.locator('[data-field="target"]')).toContainText("$25.00");
   await page
     .getByRole("button", { name: "Edit target price for Helldivers 2" })
@@ -3193,6 +3198,9 @@ test("wishlist targets persist in guest mode and drive alerts", async ({
   await expect(page.getByTestId("nav-wishlist")).toContainText(
     "2 wishlisted games",
   );
+  await expect(
+    page.getByTestId("nav-wishlist").locator(".nav-alert-dot"),
+  ).toHaveCount(0);
   await page.reload();
   await expect(watch.locator('[data-field="target"]')).toContainText("$5.00");
   await expect(page.getByRole("switch")).toHaveCount(0);
@@ -4591,7 +4599,7 @@ test("Game Hub ownership, completion and prices persist across pages with live n
   ).toContainText("$99.98");
   await expect(page.locator(".collection-counts")).toContainText("0 playing");
   await expect(
-    page.locator(".metric-card").filter({ hasText: "Paid, never played" }),
+    page.locator(".metric-card").filter({ hasText: "Spent on unplayed" }),
   ).toContainText("1 unplayed game");
 });
 
@@ -4619,7 +4627,7 @@ test("Home and Library share purchase-price coverage and count a recorded zero",
   const spent = page.locator(".metric-card").filter({ hasText: "Total spent" });
   const unplayed = page
     .locator(".metric-card")
-    .filter({ hasText: /Paid.*never played/ });
+    .filter({ hasText: /Spent on unplayed/ });
   for (const destination of ["nav-home", "nav-library"]) {
     await page.getByTestId(destination).click();
     for (const metric of [spent, unplayed]) {
@@ -4713,7 +4721,7 @@ test("deal filters survive refresh and more batches load on demand", async ({
   ).not.toBeChecked();
   await expect(page.getByTestId("deal-card")).toHaveCount(12);
   await page.getByLabel("Offers per page", { exact: true }).selectOption("12");
-  await expect(page.getByText("12 games from 12 offers")).toBeVisible();
+  await expect(page.getByText("12 games", { exact: true })).toBeVisible();
   // The wider request already found the end of the fixture catalog.
   await expect(
     page.getByRole("button", { name: "Load more deals", exact: true }),
@@ -5033,9 +5041,7 @@ test("Deals shows Steam specials during a store outage and keeps the selected st
     hasText: "Other stores are unreachable. Showing Steam's current sales.",
   });
   await expect(note).toBeVisible();
-  await expect(
-    page.getByText("Stores: Steam only until other stores respond"),
-  ).toBeVisible();
+  await expect(page.locator(".store-picker-static")).toBeVisible();
   await expect(page).toHaveURL(/stores=25/);
   await expect(page.locator(".store-picker")).toHaveCount(0);
   await expect(page.locator(".deals-stat-coverage")).toHaveText(

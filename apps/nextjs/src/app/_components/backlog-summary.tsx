@@ -84,7 +84,7 @@ export function BacklogSummary({ ledger = false }: { ledger?: boolean }) {
           essential: Boolean(total.coverage),
         },
         {
-          label: "Paid for, never played",
+          label: "Spent on unplayed games",
           value: unplayedSpend.value,
           href: "/library?status=backlog",
           note: unplayedNote,
@@ -130,7 +130,7 @@ export function BacklogSummary({ ledger = false }: { ledger?: boolean }) {
           essential: Boolean(total.coverage),
         },
         {
-          label: "Paid, never played",
+          label: "Spent on unplayed",
           value: unplayedSpend.value,
           href: "/library?status=backlog",
           note: unplayedNote,

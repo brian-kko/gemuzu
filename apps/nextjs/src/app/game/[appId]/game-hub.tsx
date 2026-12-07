@@ -393,6 +393,7 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
     prices?.historicalLowSource === "cheapshark" && prices.historicalLowDate
       ? `${lowDateLabel.format(new Date(prices.historicalLowDate))} (CheapShark)`
       : null;
+  const [descriptionOpen, setDescriptionOpen] = useState(false);
   const description = game.data?.metadata?.short_description
     ?.replace(/<[^>]*>/g, "")
     .trim();
@@ -494,9 +495,27 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
               )}
             >
               {description ? (
-                <p className="hero-description">
-                  {sentenceCase(description, title)}
-                </p>
+                <>
+                  <p
+                    className="hero-description"
+                    id="hero-description"
+                    data-expanded={descriptionOpen || undefined}
+                  >
+                    {sentenceCase(description, title)}
+                  </p>
+                  {/* The description is clamped to two lines; let it open. */}
+                  {description.length > 140 && (
+                    <button
+                      type="button"
+                      className="text-link hero-description-toggle"
+                      aria-expanded={descriptionOpen}
+                      aria-controls="hero-description"
+                      onClick={() => setDescriptionOpen((open) => !open)}
+                    >
+                      {descriptionOpen ? "Show less" : "Read more"}
+                    </button>
+                  )}
+                </>
               ) : detailsFailed && !combinedOutage ? (
                 <p role="alert">
                   Steam details didn’t load.{" "}
