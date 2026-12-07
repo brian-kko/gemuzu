@@ -63,7 +63,7 @@ function subscribePriceClock(onChange: () => void) {
   };
 }
 
-function usePriceClock() {
+export function usePriceClock() {
   return useSyncExternalStore(
     subscribePriceClock,
     () => priceTime,

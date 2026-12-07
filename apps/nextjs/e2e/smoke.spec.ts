@@ -341,6 +341,12 @@ const failingHistory = new WeakSet<Page>();
 const historyUnavailable = new WeakSet<Page>();
 /** Pages whose history reads wait until the promise settles. */
 const heldHistory = new WeakMap<Page, Promise<void>>();
+/** Pages whose history reads keep failing until removed. */
+const brokenHistory = new WeakSet<Page>();
+/** Per page: how many history reads each game received. */
+const historyReads = new WeakMap<Page, Map<number, number>>();
+/** Per page: when CheapShark's low was read (epoch ms), if reported. */
+const historyLowCheckedAt = new WeakMap<Page, () => number>();
 
 // Browser integration uses the actual tRPC serialization protocol with deterministic
 // upstream results, so tests do not depend on credentials, PostgreSQL, or live sales.
@@ -564,7 +570,12 @@ test.beforeEach(async ({ page }) => {
       getPriceHistory: t.procedure
         .input(PriceHistoryInputSchema)
         .query(async ({ input }) => {
+          const reads = historyReads.get(page) ?? new Map<number, number>();
+          historyReads.set(page, reads);
+          reads.set(input.steamAppId, (reads.get(input.steamAppId) ?? 0) + 1);
           await heldHistory.get(page);
+          if (brokenHistory.has(page))
+            throw new Error("Price history unavailable");
           if (failingHistory.has(page)) {
             failingHistory.delete(page);
             throw new Error("Price history unavailable");
@@ -616,6 +627,13 @@ test.beforeEach(async ({ page }) => {
                     price: 17.99,
                     date: date(105),
                     source: "cheapshark" as const,
+                    ...(historyLowCheckedAt.has(page)
+                      ? {
+                          checkedAt: new Date(
+                            historyLowCheckedAt.get(page)?.() ?? Date.now(),
+                          ).toISOString(),
+                        }
+                      : {}),
                   }
                 : null,
           };
@@ -6585,6 +6603,90 @@ test("an aged-out history read qualifies the low until it is read again", async 
   heldHistory.delete(page);
   await expect(note).toContainText("Lowest ever $17.99");
   await expect(marker).toHaveAttribute("aria-label", /^Lowest ever \$17\.99/);
+});
+
+test("a low from a reused CheapShark read is qualified when that read ages out", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.install();
+  wishlistHistoryFixtures.set(page, [
+    { ago: 110, price: 24.99, storeId: "1" },
+    { ago: 109, price: 22.99, storeId: "1" },
+  ]);
+  // The server reuses a CheapShark read from 4 minutes before the page
+  // loads, so our history read is fresh but the low has a minute left.
+  const loadedAt = Date.now();
+  let lowCheckedAt = loadedAt - 4 * 60_000;
+  historyLowCheckedAt.set(page, () => lowCheckedAt);
+  await page.goto("/wishlist");
+  const chart = page.getByRole("group", { name: "Wishlist price history" });
+  const note = chart.locator(".price-chart-low-note");
+  const marker = chart.locator(".price-chart-low circle");
+  await expect(note).toContainText("Lowest ever $17.99");
+  let release: () => void = () => undefined;
+  heldHistory.set(
+    page,
+    new Promise<void>((resolve) => {
+      release = resolve;
+    }),
+  );
+  await page.clock.fastForward(90_000);
+  await expect(note).toContainText("Previously recorded low $17.99");
+  await expect(marker).toHaveAttribute(
+    "aria-label",
+    /^Previously recorded low \$17\.99/,
+  );
+  // The offer was checked after that CheapShark read, so the chart reads
+  // the history again; a fresh read brings the claim back.
+  lowCheckedAt = loadedAt + 90_000;
+  release();
+  heldHistory.delete(page);
+  await expect(note).toContainText("Lowest ever $17.99");
+  await expect(marker).toHaveAttribute("aria-label", /^Lowest ever \$17\.99/);
+});
+
+test("a failing history re-read is tried once per offer check and leaves Retry history", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.install();
+  let offset = 0;
+  priceFixtureOverrides.set(page, (id) =>
+    fixturePrices(id, Date.now() + offset),
+  );
+  await page.goto("/wishlist");
+  const chart = page.getByRole("group", { name: "Wishlist price history" });
+  await expect(chart.locator(".price-chart-line")).toHaveAttribute(
+    "d",
+    /\b[HLV]\s/,
+  );
+  const readsBefore = historyReads.get(page)?.get(553850) ?? 0;
+  brokenHistory.add(page);
+  offset = 6 * 60_000;
+  const offerRecheck = page.waitForResponse((response) =>
+    response.url().includes("getGamePrices"),
+  );
+  await page.clock.fastForward(6 * 60_000);
+  await offerRecheck;
+  await expect(chart.getByRole("status")).toHaveText(
+    "Couldn’t refresh price history",
+  );
+  await expect(
+    chart.getByRole("button", { name: "Retry history" }),
+  ).toBeVisible();
+  // Give a retry loop time to show itself: still one automatic read.
+  await page.clock.runFor(5_000);
+  await page.waitForTimeout(500);
+  expect((historyReads.get(page)?.get(553850) ?? 0) - readsBefore).toBe(1);
+  const errors = browserErrors.get(page) ?? [];
+  errors.splice(
+    0,
+    errors.length,
+    ...errors.filter(
+      (text) => !/Price history unavailable|getPriceHistory/.test(text),
+    ),
+  );
 });
 
 test("a fresh offer below the recorded low doesn't call the old low the lowest ever", async ({

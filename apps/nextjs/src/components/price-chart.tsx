@@ -13,13 +13,19 @@ import type { RouterOutputs } from "@acme/api";
 import {
   compareToSteam,
   needsBaseGameTargetConfirmation,
+  PRICE_CACHE_TTL_MS,
   toCents,
 } from "@acme/validators";
 
 import type { useWishlistPrices } from "./price-ui";
 import { useTRPC } from "~/trpc/react";
 import { plural, price, storeName } from "./game-ui";
-import { useRelativeTime, watchTitle } from "./price-ui";
+import {
+  usePriceClock,
+  usePriceDeadline,
+  useRelativeTime,
+  watchTitle,
+} from "./price-ui";
 
 type WatchRows = ReturnType<typeof useWishlistPrices>["rows"];
 type History = RouterOutputs["backlog"]["getPriceHistory"];
@@ -190,13 +196,35 @@ export function useWishlistPriceChart(
         }
       : undefined;
   const gap = chosen?.gap;
-  // Offers recheck on their own timer; when the charted game's offer was
-  // checked after its history was read and that read has gone stale, read
-  // the history again so the low and the offer describe the same moment.
+  // The low is only current while both our history read and CheapShark's
+  // own read behind it are fresh (the server can reuse a read for minutes).
   const chosenHistory = chosen?.history;
-  const offerCheckedAt = chosen?.current?.checkedAt;
+  const lowCheckedAt = Date.parse(
+    chosenHistory?.data?.allTimeLow?.checkedAt ?? "",
+  );
+  const lowExpiresAt = Number.isFinite(lowCheckedAt)
+    ? lowCheckedAt + PRICE_CACHE_TTL_MS
+    : undefined;
+  usePriceDeadline(lowExpiresAt);
+  const now = usePriceClock();
+  const lowExpired = lowExpiresAt !== undefined && now >= lowExpiresAt;
   const historyReadAt = chosenHistory?.dataUpdatedAt ?? 0;
-  const historyStale = Boolean(chosenHistory?.data && chosenHistory.isStale);
+  const historyStale = Boolean(
+    chosenHistory?.data && (chosenHistory.isStale || lowExpired),
+  );
+  // Offers recheck on their own timer; when the charted game's offer was
+  // checked after the stale reads, read the history again (once per offer
+  // check, so a failing read waits for Retry history or the next check).
+  const offerCheckedAt = chosen?.current?.checkedAt;
+  const readAt = Math.min(
+    historyReadAt,
+    Number.isFinite(lowCheckedAt) ? lowCheckedAt : historyReadAt,
+  );
+  const rereadKey =
+    chosen && offerCheckedAt !== undefined
+      ? `${chosen.game.steamAppId}:${offerCheckedAt}`
+      : undefined;
+  const reread = useRef<string>(undefined);
   const refetchChosenHistory = chosenHistory?.refetch;
   const historyFetching = Boolean(chosenHistory?.isFetching);
   useEffect(() => {
@@ -205,18 +233,22 @@ export function useWishlistPriceChart(
       pending ||
       !historyStale ||
       historyFetching ||
+      rereadKey === undefined ||
+      reread.current === rereadKey ||
       offerCheckedAt === undefined ||
-      offerCheckedAt <= historyReadAt
+      offerCheckedAt <= readAt
     )
       return;
+    reread.current = rereadKey;
     void refetchChosenHistory?.();
   }, [
     offline,
     pending,
     historyStale,
     historyFetching,
+    rereadKey,
     offerCheckedAt,
-    historyReadAt,
+    readAt,
     refetchChosenHistory,
   ]);
 

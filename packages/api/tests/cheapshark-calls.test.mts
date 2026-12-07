@@ -18,7 +18,7 @@ afterEach(() => {
 
 const prices = (gameID: string, price = "4.99") => ({
   info: { title: `Game ${gameID}` },
-  cheapestPriceEver: { price: "1.99" },
+  cheapestPriceEver: { price: "1.99", date: 1_700_000_000 },
   deals: [
     {
       storeID: "7",
@@ -195,4 +195,21 @@ test("after a 429 no identity or batch calls go out until the probe", async () =
   vi.setSystemTime(start + 15 * 60_000);
   const recovered = await fetchGamePrices(1);
   expect(recovered?.deals.some((deal) => deal.dealID === "deal-g1")).toBe(true);
+});
+
+test("an all-time low carries the CheapShark read time, also when the read is reused", async () => {
+  cheapShark();
+  const { fetchCheapSharkAllTimeLow, PRICE_REUSE_MS } = await import(
+    "../src/steam-discovery"
+  );
+  const first = await fetchCheapSharkAllTimeLow(1);
+  expect(first).toMatchObject({
+    price: 1.99,
+    source: "cheapshark",
+    checkedAt: new Date(start).toISOString(),
+  });
+  vi.setSystemTime(start + PRICE_REUSE_MS - 1);
+  const reused = await fetchCheapSharkAllTimeLow(1);
+  // The low ages from CheapShark's read, not from this response.
+  expect(reused?.checkedAt).toBe(new Date(start).toISOString());
 });
