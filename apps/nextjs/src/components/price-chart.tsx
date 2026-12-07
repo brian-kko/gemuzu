@@ -220,11 +220,10 @@ export function useWishlistPriceChart(
     historyReadAt,
     Number.isFinite(lowCheckedAt) ? lowCheckedAt : historyReadAt,
   );
-  const rereadKey =
-    chosen && offerCheckedAt !== undefined
-      ? `${chosen.game.steamAppId}:${offerCheckedAt}`
-      : undefined;
-  const reread = useRef<string>(undefined);
+  const chosenAppId = chosen?.game.steamAppId;
+  // The last offer check each game re-read its history for, so switching
+  // games and back doesn't retry the same check again.
+  const reread = useRef(new Map<number, number>());
   const refetchChosenHistory = chosenHistory?.refetch;
   const historyFetching = Boolean(chosenHistory?.isFetching);
   useEffect(() => {
@@ -233,20 +232,20 @@ export function useWishlistPriceChart(
       pending ||
       !historyStale ||
       historyFetching ||
-      rereadKey === undefined ||
-      reread.current === rereadKey ||
+      chosenAppId === undefined ||
       offerCheckedAt === undefined ||
+      reread.current.get(chosenAppId) === offerCheckedAt ||
       offerCheckedAt <= readAt
     )
       return;
-    reread.current = rereadKey;
+    reread.current.set(chosenAppId, offerCheckedAt);
     void refetchChosenHistory?.();
   }, [
     offline,
     pending,
     historyStale,
     historyFetching,
-    rereadKey,
+    chosenAppId,
     offerCheckedAt,
     readAt,
     refetchChosenHistory,

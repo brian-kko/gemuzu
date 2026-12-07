@@ -830,3 +830,14 @@ round-24 case is verified fixed. Round 26, its two items:
    time); a failing read leaves Retry history instead of looping (e2e: one
    read where the old code made 53).
 e2e 199/199; api 41; validators 269.
+
+**Round 26 astra re-check and round 27 fix (2026-12-06).** astra **9.0**
+(9.51 weighted; pricing-honesty gate): `ux/reviews/astra-r26.md`. Both
+round-26 fixes verified. Owner: fix item 2 only. Round 27: the automatic
+history re-read remembers the last offer check per game, so switching games
+and back doesn't retry the same check (e2e extended: one read per game; the
+previous code made two). Item 1 (qualify a fresh CheapShark low while the
+snapshot history is unavailable) is not adopted for now: that low is a fresh
+CheapShark read, and Opus's round-21 polish asked to keep it beside Retry
+history. Nitpick (require `allTimeLow.checkedAt`) is open.
+e2e 199/199.

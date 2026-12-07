@@ -6679,6 +6679,21 @@ test("a failing history re-read is tried once per offer check and leaves Retry h
   await page.clock.runFor(5_000);
   await page.waitForTimeout(500);
   expect((historyReads.get(page)?.get(553850) ?? 0) - readsBefore).toBe(1);
+  // Switching to another game and back doesn't retry the same offer check.
+  const hadesBefore = historyReads.get(page)?.get(1145360) ?? 0;
+  const select = chart.locator(".price-chart-game-select");
+  await select.selectOption("1145360");
+  await expect
+    .poll(() => (historyReads.get(page)?.get(1145360) ?? 0) - hadesBefore)
+    .toBe(1);
+  await select.selectOption("553850");
+  await expect(
+    chart.getByRole("button", { name: "Retry history" }),
+  ).toBeVisible();
+  await page.clock.runFor(5_000);
+  await page.waitForTimeout(500);
+  expect((historyReads.get(page)?.get(553850) ?? 0) - readsBefore).toBe(1);
+  expect((historyReads.get(page)?.get(1145360) ?? 0) - hadesBefore).toBe(1);
   const errors = browserErrors.get(page) ?? [];
   errors.splice(
     0,
