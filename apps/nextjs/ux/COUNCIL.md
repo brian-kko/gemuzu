@@ -797,3 +797,13 @@ and table cells don't wrap; opaque phone tab bar; 24 px radar/chart hit
 areas; patch reader tabs with arrow keys; game description Read more; "Spent
 on unplayed". Not reproduced: "/" typing into the search (a real key press
 leaves it empty).
+
+**Round 22 astra review and round 24 fixes (2026-12-06).** astra **9.0**
+(9.46; honesty and states gates): `ux/reviews/astra-r22.md`. Its two
+blockers are fixed: the chart qualifies a low by the charted game's own
+price check (a retained low says "Previously recorded low … (CheapShark)"
+only when that game's check is stale, offline or failed), and a failed
+history refresh with data on screen keeps the series, says "Couldn't
+refresh price history" and offers Retry history. Audit (cheapshark-429
+replay): 124 captures, 96 interaction checks, all gates pass, 0 live
+calls. e2e 195/195.

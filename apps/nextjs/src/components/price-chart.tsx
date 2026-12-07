@@ -210,6 +210,10 @@ export function useWishlistPriceChart(
       chosen?.history?.data?.historyUnavailable === true
         ? true
         : Boolean(chosen?.history?.isError && !chosen.history.data),
+    // A refresh failed but an earlier series is kept: say so, offer a retry.
+    historyRefreshFailed: Boolean(
+      chosen?.history?.isError && chosen.history.data,
+    ),
     retryHistory: () => void chosen?.history?.refetch(),
     loading,
     view,
@@ -926,6 +930,7 @@ export function PriceChart({
   changePeriod,
   history,
   historyError,
+  historyRefreshFailed,
   retryHistory,
   pending,
   loading,
@@ -948,7 +953,10 @@ export function PriceChart({
   const busy = pending || (loading && !unavailable);
   const drawable = drawChart && !busy;
   const outage = !busy && unavailable && !drawable && !current;
-  const retained = offline || (unavailable && !current);
+  // The charted game's own checks decide the wording: no current check for
+  // it (even if other games have one), or a failed history refresh, means
+  // the low is what we last read.
+  const retained = offline || !current || historyRefreshFailed;
   const status = busy
     ? "Loading price history…"
     : outage
@@ -962,9 +970,11 @@ export function PriceChart({
         : "Price history returns when store prices load."
       : historyError
         ? "Price history unavailable"
-        : points.length === 0
-          ? "No prices observed yet"
-          : undefined;
+        : historyRefreshFailed
+          ? "Couldn’t refresh price history"
+          : points.length === 0
+            ? "No prices observed yet"
+            : undefined;
   const datedLow = history?.allTimeLow;
   const lowDay = datedLow ? dayNumber(datedLow.date) : null;
   const lowInChart =
@@ -1065,7 +1075,7 @@ export function PriceChart({
         showRetry={showRetry && !offline}
         retainedLow={retained}
         onRetryHistory={
-          historyError && !outage && !busy && !offline
+          (historyError || historyRefreshFailed) && !outage && !busy && !offline
             ? retryHistory
             : undefined
         }
