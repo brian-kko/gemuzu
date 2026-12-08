@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 450">
+  <rect width="1200" height="450" fill="#121411" />
+
+  <!-- TOP BLOCK: Drag-to-Set Target Rail (Wishlist & + Add Game Modal) -->
+  <g transform="translate(24 24)">
+    <rect width="1152" height="202" rx="12" fill="#171a15" stroke="#2c3227" />
+    <text x="28" y="38" fill="#c8ed78" font-family="'IBM Plex Mono', monospace" font-size="12" font-weight="600">IDEA 05 · INTERACTIVE TARGET PIN + EXPLICIT SAVE CONFIRMATION</text>
+    <text x="1124" y="38" text-anchor="end" fill="#e7b96a" font-family="'IBM Plex Mono', monospace" font-size="12" font-weight="600">LIVE COMPARE · HADES II</text>
+
+    <!-- Target Control Row -->
+    <g transform="translate(28 60)">
+      <text x="0" y="16" fill="#8f9885" font-family="'IBM Plex Mono', monospace" font-size="12">$0 FREE</text>
+      <text x="740" y="16" text-anchor="end" fill="#b6bcad" font-family="'IBM Plex Mono', monospace" font-size="12">STEAM BASELINE $29.99</text>
+
+      <!-- Track & Active Zone -->
+      <rect x="0" y="30" width="740" height="14" rx="7" fill="#252a22" />
+      <rect x="0" y="30" width="370" height="14" rx="7" fill="#c8ed78" fill-opacity="0.35" />
+
+      <!-- Recorded Low Marker ($12.49 -> 41.6% = 308) -->
+      <g transform="translate(308 37) rotate(45)">
+        <rect x="-6" y="-6" width="12" height="12" fill="#171a15" stroke="#b6bcad" stroke-width="2" />
+      </g>
+      <text x="308" y="70" text-anchor="middle" fill="#b6bcad" font-family="'IBM Plex Mono', monospace" font-size="11">◇ Low $12.49</text>
+
+      <!-- Interactive Draggable Target Pin ($15.00 -> 50% = 370) -->
+      <circle cx="370" cy="37" r="13" fill="#c8ed78" stroke="#121411" stroke-width="2.5" />
+      <text x="370" y="12" text-anchor="middle" fill="#c8ed78" font-family="'IBM Plex Mono', monospace" font-size="12" font-weight="700">◀ TARGET $15.00 ▶</text>
+
+      <!-- Best Live Store Offer ($14.99 at Fanatical -> 49.9% ~ 396 offset visually so both read clearly) -->
+      <circle cx="436" cy="37" r="7" fill="#f2f4eb" stroke="#121411" stroke-width="2" />
+      <text x="436" y="70" text-anchor="middle" fill="#f2f4eb" font-family="'IBM Plex Mono', monospace" font-size="11">NOW $14.99 (Fanatical)</text>
+
+      <!-- Right Manual Stepper + Explicit Save Target Button -->
+      <g transform="translate(772 8)">
+        <rect width="40" height="44" rx="6" fill="#121411" stroke="#77816c" />
+        <text x="20" y="27" text-anchor="middle" fill="#f2f4eb" font-family="'IBM Plex Mono', monospace" font-size="15">−$1</text>
+
+        <rect x="48" width="94" height="44" rx="6" fill="#121411" stroke="#c8ed78" />
+        <text x="95" y="27" text-anchor="middle" fill="#f2f4eb" font-family="'IBM Plex Mono', monospace" font-size="15" font-weight="700">$15.00</text>
+
+        <rect x="150" width="40" height="44" rx="6" fill="#121411" stroke="#77816c" />
+        <text x="170" y="27" text-anchor="middle" fill="#f2f4eb" font-family="'IBM Plex Mono', monospace" font-size="15">+$1</text>
+
+        <rect x="200" width="124" height="44" rx="6" fill="#c8ed78" />
+        <text x="262" y="27" text-anchor="middle" fill="#141a0c" font-family="'Barlow', system-ui, sans-serif" font-size="14" font-weight="700">Save target</text>
+      </g>
+    </g>
+
+    <text x="28" y="176" fill="#b6bcad" font-family="'Barlow', system-ui, sans-serif" font-size="14">
+      Live preview while dragging: <tspan fill="#c8ed78" font-weight="600">At $15.00, Fanatical ($14.99) triggers an alert right now.</tspan> Nothing saves until "Save target" or Enter.
+    </text>
+  </g>
+
+  <!-- BOTTOM BLOCK: Checkout Loadout Sandbox ("What if I buy these today?") -->
+  <g transform="translate(24 244)">
+    <rect width="1152" height="182" rx="12" fill="#171a15" stroke="#2c3227" />
+    <text x="28" y="38" fill="#c8ed78" font-family="'IBM Plex Mono', monospace" font-size="12" font-weight="600">IDEA 12 · SALE BUDGET SANDBOX ("WHAT IF I BUY THESE TODAY?")</text>
+    <text x="28" y="72" fill="#f2f4eb" font-family="'Barlow Condensed', sans-serif" font-size="28" font-weight="700">CHECKOUT LOADOUT · COMPARE A MULTI-STORE HAUL BEFORE BUYING</text>
+
+    <!-- Selected Checkboxes on left -->
+    <g transform="translate(28 92)" font-family="'Barlow', system-ui, sans-serif" font-size="14">
+      <rect width="268" height="62" rx="8" fill="#121411" stroke="#c8ed78" />
+      <text x="16" y="26" fill="#c8ed78" font-weight="700">☑ Hades</text>
+      <text x="16" y="48" fill="#b6bcad" font-family="'IBM Plex Mono', monospace" font-size="12">Fanatical $8.49 (Steam $24.99)</text>
+
+      <rect x="284" width="268" height="62" rx="8" fill="#121411" stroke="#c8ed78" />
+      <text x="300" y="26" fill="#c8ed78" font-weight="700">☑ Hollow Knight</text>
+      <text x="300" y="48" fill="#b6bcad" font-family="'IBM Plex Mono', monospace" font-size="12">GOG $7.49 (Steam $14.99)</text>
+
+      <!-- Live Total Readout on Right -->
+      <rect x="576" width="520" height="62" rx="8" fill="#1d2419" stroke="#3c5e16" />
+      <text x="596" y="26" fill="#f2f4eb" font-family="'IBM Plex Mono', monospace" font-size="13">2 SELECTED · BEST COMBINED: <tspan fill="#c8ed78" font-weight="700">$15.98</tspan> vs $39.98 STEAM</text>
+      <text x="596" y="48" fill="#c8ed78" font-family="'IBM Plex Mono', monospace" font-size="12" font-weight="600">YOU SAVE $24.00 (−60%) · OPEN 2 VERIFIED STORE LINKS ↗</text>
+    </g>
+  </g>
+</svg>

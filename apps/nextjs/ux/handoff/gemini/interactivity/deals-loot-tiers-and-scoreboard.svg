@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420">
+  <rect width="1200" height="420" fill="#121411" />
+
+  <!-- LEFT: Healthy Live Rarity Tiers (/deals & /wishlist) -->
+  <g transform="translate(24 24)">
+    <rect width="744" height="264" rx="12" fill="#171a15" stroke="#2c3227" />
+    <text x="28" y="38" fill="#c8ed78" font-family="'IBM Plex Mono', monospace" font-size="12" font-weight="600">IDEA 04 · DEAL LOOT RARITY TIERS (SHAPES + TEXT + REAL DOLLARS)</text>
+    <text x="28" y="74" fill="#f2f4eb" font-family="'Barlow Condensed', sans-serif" font-size="30" font-weight="700">VERIFIED VALUE TIERS · LIVE MULTI-STORE</text>
+
+    <!-- Legendary -->
+    <rect x="28" y="96" width="688" height="46" rx="8" fill="#1f2818" stroke="#c8ed78" stroke-width="1.5" />
+    <rect x="42" y="106" width="164" height="26" rx="4" fill="#c8ed78" />
+    <text x="124" y="124" text-anchor="middle" fill="#141a0c" font-family="'IBM Plex Mono', monospace" font-size="11" font-weight="700">★★★ LEGENDARY · LOW</text>
+    <text x="224" y="124" fill="#f2f4eb" font-family="'Barlow', sans-serif" font-size="14" font-weight="600">Matches recorded low &amp; beats Steam</text>
+    <text x="698" y="124" text-anchor="end" fill="#c8ed78" font-family="'IBM Plex Mono', monospace" font-size="13" font-weight="700">$11.49 · SAVE $18.50</text>
+
+    <!-- Epic -->
+    <rect x="28" y="150" width="688" height="46" rx="8" fill="#141713" stroke="#e7b96a" stroke-width="1.2" />
+    <rect x="42" y="160" width="164" height="26" rx="4" fill="#2d2619" stroke="#e7b96a" />
+    <text x="124" y="178" text-anchor="middle" fill="#e7b96a" font-family="'IBM Plex Mono', monospace" font-size="11" font-weight="700">★★ EPIC · &gt;50% + BEAT</text>
+    <text x="224" y="178" fill="#f2f4eb" font-family="'Barlow', sans-serif" font-size="14" font-weight="600">50%+ off retail &amp; $5+ under Steam</text>
+    <text x="698" y="178" text-anchor="end" fill="#e7b96a" font-family="'IBM Plex Mono', monospace" font-size="13" font-weight="700">$14.99 · SAVE $9.00</text>
+
+    <!-- Rare -->
+    <rect x="28" y="204" width="688" height="46" rx="8" fill="#141713" stroke="#77816c" />
+    <rect x="42" y="214" width="164" height="26" rx="4" fill="#252a22" stroke="#b6bcad" />
+    <text x="124" y="232" text-anchor="middle" fill="#b6bcad" font-family="'IBM Plex Mono', monospace" font-size="11" font-weight="700">★ RARE · BEATS STEAM</text>
+    <text x="224" y="232" fill="#b6bcad" font-family="'Barlow', sans-serif" font-size="14">Cheaper than Steam across 14 stores</text>
+    <text x="698" y="232" text-anchor="end" fill="#b6bcad" font-family="'IBM Plex Mono', monospace" font-size="13">$22.49 · SAVE $2.50</text>
+  </g>
+
+  <!-- RIGHT: Honest Suppression During CheapShark Rate-Limit -->
+  <g transform="translate(788 24)">
+    <rect width="388" height="264" rx="12" fill="#171a15" stroke="#e7b96a" stroke-dasharray="4 3" />
+    <text x="24" y="38" fill="#e7b96a" font-family="'IBM Plex Mono', monospace" font-size="12" font-weight="600">HONESTY GUARD · OUTAGE RULE</text>
+    <text x="24" y="74" fill="#f2f4eb" font-family="'Barlow Condensed', sans-serif" font-size="28" font-weight="700">NEVER FAKE RARITY ON STEAM-ONLY</text>
+    <text x="24" y="106" fill="#b6bcad" font-family="'Barlow', sans-serif" font-size="14">
+      When CheapShark pauses (HTTP 429) or history is missing:
+    </text>
+    <rect x="24" y="128" width="340" height="48" rx="6" fill="#252a22" />
+    <text x="40" y="157" fill="#e7b96a" font-family="'IBM Plex Mono', monospace" font-size="12">STEAM SPECIAL −56% · Tiers paused</text>
+    <text x="24" y="204" fill="#8f9885" font-family="'Barlow', sans-serif" font-size="13">
+      • "Legendary / Lowest Ever" hides cleanly.
+    </text>
+    <text x="24" y="226" fill="#8f9885" font-family="'Barlow', sans-serif" font-size="13">
+      • Saved catalog deals show amber date stamp.
+    </text>
+    <text x="24" y="248" fill="#8f9885" font-family="'Barlow', sans-serif" font-size="13">
+      • Stars (★★★) ensure zero color-only meaning.
+    </text>
+  </g>
+
+  <!-- BOTTOM: Light Theme Polarity Preview (#f4f3ed / #3c5e16) -->
+  <g transform="translate(24 304)">
+    <rect width="1152" height="92" rx="10" fill="#f4f3ed" stroke="#c8cdc0" />
+    <text x="28" y="36" fill="#3c5e16" font-family="'IBM Plex Mono', monospace" font-size="12" font-weight="700">LIGHT THEME TOKENS (#f4f3ed GROUND · #3c5e16 DEEP OLIVE · WCAG AA CONTRAST)</text>
+
+    <rect x="28" y="48" width="188" height="30" rx="5" fill="#e4f2be" stroke="#3c5e16" />
+    <text x="122" y="68" text-anchor="middle" fill="#263c0d" font-family="'IBM Plex Mono', monospace" font-size="11" font-weight="700">★★★ LEGENDARY · LOW</text>
+
+    <rect x="232" y="48" width="180" height="30" rx="5" fill="#eaece3" stroke="#596150" />
+    <text x="322" y="68" text-anchor="middle" fill="#2b3126" font-family="'IBM Plex Mono', monospace" font-size="11" font-weight="700">★ RARE · BEATS STEAM</text>
+
+    <text x="436" y="68" fill="#596150" font-family="'Barlow', sans-serif" font-size="14">
+      Lime text swaps cleanly to #3c5e16 ink on light backgrounds while #e4f2be tint highlights active badges.
+    </text>
+  </g>
+</svg>

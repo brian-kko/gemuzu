@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420">
+  <rect width="1200" height="420" fill="#121411" />
+
+  <!-- LEFT PANEL: Wishlist Spring Pruner Stack (Combats 200-item bloat) -->
+  <g transform="translate(24 24)">
+    <rect width="564" height="372" rx="12" fill="#171a15" stroke="#2c3227" />
+    <text x="28" y="40" fill="#c8ed78" font-family="'IBM Plex Mono', monospace" font-size="12" font-weight="600">IDEA 10 · WISHLIST SPRING PRUNER (TACKLE BLOAT)</text>
+    <text x="28" y="76" fill="#f2f4eb" font-family="'Barlow Condensed', sans-serif" font-size="30" font-weight="700">TRIAGE ITEMS WITHOUT TARGETS (1 OF 3)</text>
+
+    <rect x="28" y="96" width="508" height="248" rx="10" fill="#121411" stroke="#77816c" />
+    <text x="50" y="130" fill="#e7b96a" font-family="'IBM Plex Mono', monospace" font-size="12" font-weight="600">NO TARGET SET · STEAM $59.99 (BEST NOW $44.99 AT GMG)</text>
+    <text x="50" y="168" fill="#f2f4eb" font-family="'Barlow Condensed', sans-serif" font-size="34" font-weight="700">BALDUR’S GATE 3</text>
+    <text x="50" y="196" fill="#b6bcad" font-family="'Barlow', sans-serif" font-size="14">
+      Decide what belongs on your buy watch so alerts stay meaningful.
+    </text>
+
+    <!-- 2x2 Tactile 44px keyboard-safe decision buttons (never passive swipe-only) -->
+    <g transform="translate(50 220)" font-family="'Barlow', sans-serif" font-size="13" font-weight="600">
+      <rect width="226" height="44" rx="6" fill="#c8ed78" />
+      <text x="113" y="27" text-anchor="middle" fill="#141a0c">Set quick target ($30)</text>
+
+      <rect x="242" width="222" height="44" rx="6" fill="#20251d" stroke="#77816c" />
+      <text x="353" y="27" text-anchor="middle" fill="#f2f4eb">✓ I already own it</text>
+
+      <rect y="56" width="226" height="44" rx="6" fill="#20251d" stroke="#2c3227" />
+      <text x="113" y="83" text-anchor="middle" fill="#b6bcad">Keep at lowest-ever only</text>
+
+      <rect x="242" y="56" width="222" height="44" rx="6" fill="#201818" stroke="#6a3b3b" />
+      <text x="353" y="83" text-anchor="middle" fill="#f0b6b6">Drop from wishlist (Undo)</text>
+    </g>
+  </g>
+
+  <!-- RIGHT PANEL: /updates Patch Topic Filter & Caught-Up Pulse -->
+  <g transform="translate(612 24)">
+    <rect width="564" height="372" rx="12" fill="#171a15" stroke="#2c3227" />
+    <text x="28" y="40" fill="#c8ed78" font-family="'IBM Plex Mono', monospace" font-size="12" font-weight="600">IDEA 11 · PATCH TOPIC CHIPS + CAUGHT-UP CHECK (/UPDATES)</text>
+    <text x="28" y="76" fill="#f2f4eb" font-family="'Barlow Condensed', sans-serif" font-size="30" font-weight="700">READ BY WHAT ACTUALLY CHANGED</text>
+
+    <!-- Topic Chips (derived from patch text/summary keywords) -->
+    <g transform="translate(28 96)" font-family="'IBM Plex Mono', monospace" font-size="12" font-weight="600">
+      <rect width="68" height="34" rx="6" fill="#20251d" stroke="#2c3227" />
+      <text x="34" y="22" text-anchor="middle" fill="#b6bcad">All (12)</text>
+
+      <rect x="78" width="128" height="34" rx="6" fill="#c8ed78" />
+      <text x="142" y="22" text-anchor="middle" fill="#141a0c">● Balance (4)</text>
+
+      <rect x="216" width="118" height="34" rx="6" fill="#20251d" stroke="#77816c" />
+      <text x="275" y="22" text-anchor="middle" fill="#f2f4eb">Bugfixes (5)</text>
+
+      <rect x="344" width="164" height="34" rx="6" fill="#20251d" stroke="#77816c" />
+      <text x="426" y="22" text-anchor="middle" fill="#f2f4eb">Deck / Perf (3)</text>
+    </g>
+
+    <!-- Patch Digest Card with Caught-Up Triage & Unplayed Wakeup -->
+    <rect x="28" y="148" width="508" height="196" rx="10" fill="#121411" stroke="#2c3227" />
+    <text x="48" y="178" fill="#c8ed78" font-family="'IBM Plex Mono', monospace" font-size="12" font-weight="600">CYBERPUNK 2077 · PLAYING · PATCH NOTE · 2 DAYS AGO</text>
+    <text x="48" y="212" fill="#f2f4eb" font-family="'Barlow Condensed', sans-serif" font-size="26" font-weight="700">UPDATE 2.21 · PHOTO MODE &amp; DLSS 4 PERFORMANCE</text>
+    <text x="48" y="242" fill="#b6bcad" font-family="'Barlow', sans-serif" font-size="14">
+      Topic highlights: Vehicle customization fix · Steam Deck frame-pacing improvement.
+    </text>
+
+    <rect x="48" y="272" width="158" height="44" rx="6" fill="#c8ed78" />
+    <text x="127" y="299" text-anchor="middle" fill="#141a0c" font-family="'Barlow', sans-serif" font-size="14" font-weight="700">Open Quick Read</text>
+
+    <rect x="218" y="272" width="188" height="44" rx="6" fill="#1a1d18" stroke="#77816c" />
+    <text x="312" y="299" text-anchor="middle" fill="#f2f4eb" font-family="'Barlow', sans-serif" font-size="13" font-weight="600">✓ Mark game caught up</text>
+  </g>
+</svg>

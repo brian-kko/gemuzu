@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 360">
+  <defs>
+    <linearGradient id="heroBackdrop" x1="0" y1="0" x2="1" y2="0.4">
+      <stop offset="0%" stop-color="#121411" />
+      <stop offset="55%" stop-color="#1f281a" />
+      <stop offset="100%" stop-color="#2c3a20" />
+    </linearGradient>
+    <linearGradient id="heroVignette" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0%" stop-color="#121411" stop-opacity="1" />
+      <stop offset="55%" stop-color="#121411" stop-opacity="0.6" />
+      <stop offset="100%" stop-color="#121411" stop-opacity="0.2" />
+    </linearGradient>
+  </defs>
+
+  <rect width="1440" height="360" fill="url(#heroBackdrop)" />
+  <!-- Subtle atmospheric art hint on right -->
+  <circle cx="1140" cy="140" r="190" fill="#c8ed78" fill-opacity="0.08" />
+  <rect width="1440" height="360" fill="url(#heroVignette)" />
+  <line x1="0" y1="359" x2="1440" y2="359" stroke="#2c3227" stroke-width="1" />
+
+  <!-- Back link -->
+  <text x="136" y="54" fill="#c3c9ba" font-family="'Barlow', system-ui, sans-serif" font-size="14" font-weight="500">← Library</text>
+
+  <!-- Title / logo lockup -->
+  <text x="136" y="152" fill="#d8f08a" font-family="'Barlow Condensed', 'Arial Narrow', sans-serif" font-size="14" font-weight="600" letter-spacing="2">PLAYING · STEAM</text>
+  <text x="136" y="218" fill="#f2f4eb" font-family="'Barlow Condensed', 'Arial Narrow', sans-serif" font-size="60" font-weight="700">CYBERPUNK 2077</text>
+
+  <!-- 2-column heroDetails row -->
+  <g transform="translate(136 248)">
+    <!-- Actions -->
+    <rect width="166" height="44" rx="6" fill="#c8ed78" />
+    <text x="83" y="27" text-anchor="middle" fill="#141a0c" font-family="'Barlow', system-ui, sans-serif" font-size="14" font-weight="700">▶ Launch in Steam</text>
+
+    <rect x="178" width="166" height="44" rx="6" fill="none" stroke="#77816c" />
+    <text x="261" y="27" text-anchor="middle" fill="#f2f4eb" font-family="'Barlow', system-ui, sans-serif" font-size="14" font-weight="600">Steam store page ↗</text>
+
+    <text x="0" y="70" fill="#c3c9ba" font-family="'Barlow', system-ui, sans-serif" font-size="12">Plays on Steam · Owned · Paid $29.99</text>
+
+    <!-- Description + explicit Read more -->
+    <text x="384" y="16" fill="#c3c9ba" font-family="'Barlow', system-ui, sans-serif" font-size="15">
+      Cyberpunk 2077 is an open-world, action-adventure RPG set in the dark future of
+    </text>
+    <text x="384" y="40" fill="#c3c9ba" font-family="'Barlow', system-ui, sans-serif" font-size="15">
+      Night City — a dangerous megalopolis obsessed with power, glamour, and...
+      <tspan fill="#f2f4eb" font-weight="600" text-decoration="underline"> Read more</tspan>
+    </text>
+  </g>
+</svg>

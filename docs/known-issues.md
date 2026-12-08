@@ -44,8 +44,8 @@ The round-15 blocking items are fixed in round 16 (see COUNCIL.md), and so are t
 
 The product roadmap is in [`PLAN.md`](../PLAN.md) §2. Summary of what is next:
 
-- **Finish the UI council:** build round 16, fix what remains, repeat until both reviewers give 9.5; then decide the Updates masthead and build the planned cartridge boot animation.
-- **New logo (owner, 2026-12-06):** replace the three-bar mark. It should follow the brand motif (cards and the deck lead; game motifs welcome; the cartridge is only the boot intro) and work at 16 px (favicon, nav), as an app icon and as a circular avatar. Then regenerate `public/icons/*` (still the old mint palette) and the project avatar.
+- **UI council: 9.5 reached (2026-12-08):** Opus 9.5 (round 28) and astra 9.5 (round 27). 9.5 is now a floor checked at milestones; improvements climb measurable metrics (layout shift, guideline findings, speed). Next: the masthead redesign (`docs/masthead-directions.md`, reviewed in `docs/gemini-output-review.md`) and the cartridge launch animation.
+- **New logo: done 2026-12-08.** The cartridge mark with a "G" label (Gemini's `05-cartridge-v2-b`) replaced the three-bar mark in the navbar, the tab icon and the app icons. Sources and the regeneration script are in `apps/nextjs/brand/` (`pnpm --filter @acme/nextjs brand:icons`). Still open: a new profile avatar from the mark, and the launch animation (see the logo README's sketches).
 - **M3, accounts and import:** Steam OpenID linking and `GetOwnedGames` import (also public-profile import for guests), "cost per hour" once playtime exists, Google sign-in.
 - **M4, alerts that reach you:** a cron price poller (`/api/cron/sync-backlog`, `CRON_SECRET`) storing snapshots, which also fills the price history; delivery by web push, email digest and Discord webhook; a weekly "since your last visit" digest; patch keyword alerts.
 - **M5, beyond Steam:** library entries without a Steam AppID (GOG, Epic, itch.io, console, manual), which needs an internal game ID; wider store coverage and regional prices; collection news beyond 24 games.

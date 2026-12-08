@@ -69,18 +69,18 @@ Back link, hero (title and description de-shouted), **Launch in Steam** (`data-t
 - [x] **M1**: `backlogRouter` and validators.
 - [x] **M2 / M2.5**: multi-page app, live deals, Steam news, `steam://` launcher, usability pass ([review](docs/usability-review.md)).
 - [x] **M2.6: Product and UX council pass** ([summary](docs/ux-council-2026-11.md)). Both reviewers reached 9.5 after 10 rounds: astra 6.7 → 9.5, Opus 6.4 → 9.5. Removed the Expo app, `apps/tanstack-start`, template Post code, the companion badge, fake notification toggles, invented targets and redundant filters. Added any-game search, the merged news digest, Steam-baseline pricing everywhere, price confidence states, Bought from / Plays on, spending insight, per-item samples with guest-to-account transfer, and the PWA.
-- [ ] **M2.7: Second UI council** ([log](apps/nextjs/ux/COUNCIL.md), [known issues and future scope](docs/known-issues.md)). Page mastheads (deck, Price Radar, cards, stepped price chart), Steam edition matching, price history, honest freshness (upstream read times, expiry, re-checks). Last scored round 14: astra 9.0, Opus 9.0; round 15 merged, review pending; target 9.5.
+- [ ] **M2.7: Second UI council** ([log](apps/nextjs/ux/COUNCIL.md), [known issues and future scope](docs/known-issues.md)). Page mastheads (deck, Price Radar, cards, stepped price chart), Steam edition matching, price history, honest freshness (upstream read times, expiry, re-checks), CheapShark rate-limit protection and audit replay, the Steam outage fallback, the cartridge logo. **9.5 reached (2026-12-08):** Opus 9.5 (round 28), astra 9.5 (round 27); a same-build confirmation closes it. From here 9.5 is a floor checked at milestones.
 - [ ] **M3: Accounts and import**
   - Steam OpenID linking plus `GetOwnedGames` import (owned games and playtime). Public-profile import by SteamID or vanity URL also works for guests.
   - "Cost per hour" once playtime exists.
-  - Google sign-in alongside Discord.
+  - Google sign-in alongside Discord (coded 2026-12-06; needs Google OAuth credentials and the callback URL configured). Email sign-in later (needs an email sender).
 - [ ] **M4: Alerts that reach you**
   - Cron price poller (`/api/cron/sync-backlog`, protected by `CRON_SECRET`) storing price snapshots, which gives Gemuzu its own price history and dated "lowest ever".
   - Delivery by web push (PWA), email digest and an optional Discord webhook. Per-game notification preferences come back here, now that they would actually work.
   - Weekly "since your last visit" digest of patches and price drops.
 - [ ] **M5: Beyond Steam**
   - Library entries without a Steam AppID (GOG, Epic, itch.io, console or manual); schema change from `steamAppId`-keyed items to an internal game ID plus optional store IDs.
-  - IsThereAnyDeal (`ITAD_API_KEY`) for wider store coverage, regional prices and better history.
+  - Wider store coverage and regional prices from a source whose terms allow it (not IsThereAnyDeal: its API terms forbid competing apps; see `docs/known-issues.md`). History comes from our own snapshots (M4).
   - Collection-wide news batching beyond 24 games.
 - [ ] **M6: Desktop companion (Tauri v2, `apps/desktop`)**: detect installed games (Steam `.vdf`, GOG, Epic), launch non-Steam games, track playtime locally.
 

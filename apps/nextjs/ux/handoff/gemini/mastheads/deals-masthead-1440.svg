@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 220">
+  <rect width="1440" height="220" fill="#121411" />
+  <line x1="136" y1="219" x2="1304" y2="219" stroke="#2c3227" stroke-width="1" />
+
+  <!-- Left: Masthead title & live comparison coverage -->
+  <text x="136" y="42" fill="#b6bcad" font-family="'IBM Plex Mono', monospace" font-size="13">
+    <tspan fill="#c8ed78" font-weight="600">18</tspan> beat Steam · 24 of 24 compared
+  </text>
+  <text x="136" y="106" fill="#f2f4eb" font-family="'Barlow Condensed', 'Arial Narrow', sans-serif" font-size="64" font-weight="700" letter-spacing="0.5">DEALS</text>
+  <text x="136" y="138" fill="#b6bcad" font-family="'Barlow', system-ui, sans-serif" font-size="16">
+    Compare PC game prices across Steam and 14 other stores.
+  </text>
+  <text x="136" y="172" fill="#8f9885" font-family="'IBM Plex Mono', monospace" font-size="12">
+    Click any store bar to filter · Steam-only fallback hides scorebars cleanly
+  </text>
+
+  <!-- Right: Store Scoreboard Strip (replaces polar Price Radar) -->
+  <g transform="translate(764 24)">
+    <rect width="540" height="170" rx="10" fill="#1a1d18" stroke="#2c3227" stroke-width="1" />
+    <text x="20" y="27" fill="#8f9885" font-family="'Barlow Condensed', 'Arial Narrow', sans-serif" font-size="13" font-weight="600" letter-spacing="1.4">STORES BEATING STEAM IN THIS BATCH</text>
+    <text x="520" y="27" text-anchor="end" fill="#b6bcad" font-family="'IBM Plex Mono', monospace" font-size="11">LIVE · 1 MIN AGO</text>
+
+    <!-- Interactive store scorebars -->
+    <g font-family="'Barlow', system-ui, sans-serif" font-size="13">
+      <text x="20" y="54" fill="#f2f4eb" font-weight="600">Fanatical</text>
+      <rect x="164" y="43" width="286" height="12" rx="3" fill="#252a22" />
+      <rect x="164" y="43" width="234" height="12" rx="3" fill="#c8ed78" />
+      <text x="520" y="54" text-anchor="end" fill="#c8ed78" font-family="'IBM Plex Mono', monospace" font-size="12" font-weight="600">6 deals</text>
+
+      <text x="20" y="78" fill="#f2f4eb" font-weight="600">Green Man Gaming</text>
+      <rect x="164" y="67" width="286" height="12" rx="3" fill="#252a22" />
+      <rect x="164" y="67" width="195" height="12" rx="3" fill="#c8ed78" />
+      <text x="520" y="78" text-anchor="end" fill="#c8ed78" font-family="'IBM Plex Mono', monospace" font-size="12" font-weight="600">5 deals</text>
+
+      <text x="20" y="102" fill="#b6bcad">GOG</text>
+      <rect x="164" y="91" width="286" height="12" rx="3" fill="#252a22" />
+      <rect x="164" y="91" width="156" height="12" rx="3" fill="#b6bcad" />
+      <text x="520" y="102" text-anchor="end" fill="#b6bcad" font-family="'IBM Plex Mono', monospace" font-size="12">4 deals</text>
+
+      <text x="20" y="126" fill="#b6bcad">Humble Store</text>
+      <rect x="164" y="115" width="286" height="12" rx="3" fill="#252a22" />
+      <rect x="164" y="115" width="117" height="12" rx="3" fill="#77816c" />
+      <text x="520" y="126" text-anchor="end" fill="#b6bcad" font-family="'IBM Plex Mono', monospace" font-size="12">3 deals</text>
+    </g>
+
+    <!-- Biggest gap callout -->
+    <line x1="20" y1="140" x2="520" y2="140" stroke="#2c3227" stroke-width="1" />
+    <text x="20" y="158" fill="#b6bcad" font-family="'IBM Plex Mono', monospace" font-size="12">
+      BIGGEST SAVING <tspan fill="#c8ed78" font-weight="600">−$18.50</tspan> · Cyberpunk 2077 ($11.49 vs $29.99 Steam)
+    </text>
+  </g>
+</svg>
