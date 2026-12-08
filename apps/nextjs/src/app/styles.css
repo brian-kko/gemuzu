@@ -2362,7 +2362,8 @@
   width: 6px;
   height: 6px;
   border-radius: 9999px;
-  background: var(--signal);
+  /* The button's own ink: lime on the lime primary button would vanish. */
+  background: currentColor;
   opacity: 0;
 }
 .launch-link[data-launching] .launch-led {
