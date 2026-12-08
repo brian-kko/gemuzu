@@ -69,6 +69,21 @@ export function LaunchLink({
   testId?: string;
   secondary?: boolean;
 }) {
+  const [launching, setLaunching] = useState(false);
+  const feedback = useRef<{
+    timer: number;
+    clearStatus: () => void;
+  } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (feedback.current) {
+        window.clearTimeout(feedback.current.timer);
+        feedback.current.clearStatus();
+      }
+    };
+  }, []);
+
   return (
     <a
       className={cn("action launch-link", secondary && "secondary")}
@@ -76,15 +91,67 @@ export function LaunchLink({
       aria-label={`${typeof children === "string" && children !== "Launch in Steam" ? children : "Launch"} ${title} in Steam`}
       title="Opens the Steam app on this computer"
       data-testid={testId}
+      data-launching={launching ? "true" : undefined}
       onClick={(event) => {
         event.preventDefault();
         void launchGame(steamAppId);
+        setLaunching(true);
+        window.clearTimeout(feedback.current?.timer);
+
+        const status = document.getElementById("launch-status");
+        if (status) status.textContent = `Opening Steam to launch ${title}`;
+        const message = status?.firstChild;
+        const clearStatus = () => {
+          // A newer launch may have replaced the shared announcement.
+          if (status && status.firstChild === message) status.textContent = "";
+        };
+
+        feedback.current = {
+          clearStatus,
+          timer: window.setTimeout(() => {
+            setLaunching(false);
+            clearStatus();
+            feedback.current = null;
+          }, 2400),
+        };
       }}
     >
-      <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-        <path d="M7 4v16l13-8z" fill="currentColor" />
-      </svg>
+      <span className="launch-icon">
+        <svg
+          className="launch-play"
+          viewBox="0 0 24 24"
+          width="14"
+          height="14"
+          aria-hidden="true"
+        >
+          <path d="M7 4v16l13-8z" fill="currentColor" />
+        </svg>
+        <svg
+          className="launch-cart-mark"
+          viewBox="6.5 4 19 24"
+          width="11"
+          height="14"
+          fill="currentColor"
+          aria-hidden="true"
+        >
+          <g className="launch-cart">
+            <path
+              fillRule="evenodd"
+              d="M9 4.5h14a2 2 0 0 1 2 2v14l-2.5 3.5h-.5v1.2H10V24h-.5L7 20.5v-14a2 2 0 0 1 2-2ZM10 6v1h12V6H10Zm0 2v1h12V8H10Zm0 2.7a1 1 0 0 0-1 1v8.8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8.8a1 1 0 0 0-1-1H10Z"
+              opacity=".68"
+            />
+            <path
+              fillRule="evenodd"
+              d="M10.4 11.2h11.2a1 1 0 0 1 1 1v7.6a1 1 0 0 1-1 1H10.4a1 1 0 0 1-1-1v-7.6a1 1 0 0 1 1-1Zm3.2 1-1.4 1.4v6.2h7.4v-4.2h-3.8v1.5h2.1v1.1H14v-4.4h3.9v.5h1.7v-2.1h-6Z"
+            />
+            {[10.5, 13.5, 16.5, 19.5].map((x) => (
+              <rect key={x} x={x} y="24" width="2" height="3.6" rx=".6" />
+            ))}
+          </g>
+        </svg>
+      </span>
       {children}
+      <span className="launch-led" aria-hidden="true" />
     </a>
   );
 }
