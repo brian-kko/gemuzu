@@ -6,7 +6,7 @@ import { reactConfig } from "@acme/eslint-config/react";
 
 export default defineConfig(
   {
-    ignores: [".next/**", ".next-ux/**", "public/**"],
+    ignores: [".next/**", ".next-ux/**", ".next-dev/**", "public/**"],
   },
   baseConfig,
   reactConfig,

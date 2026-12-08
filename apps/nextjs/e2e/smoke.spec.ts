@@ -2791,6 +2791,47 @@ test("dynamic game hub displays prices, news, tracking and desktop launch", asyn
   ).toBeVisible();
 });
 
+test("launching shows the cartridge seat, the light and a status, then settles", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    window.__TAURI__ = {
+      core: {
+        invoke: (command, args) => {
+          sessionStorage.setItem("launch", JSON.stringify({ command, args }));
+          return Promise.resolve();
+        },
+      },
+    };
+  });
+  await page.goto("/game/1091500");
+  await expect(page.getByText("Desktop Connected")).toBeVisible();
+  const link = page.getByTestId("launch-game-btn");
+  const led = link.locator(".launch-led");
+  const status = page.locator("#launch-status");
+  await expect(link).toBeVisible();
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+  const before = await link.boundingBox();
+  expect(before).not.toBeNull();
+
+  await link.click();
+  await expect(link).toHaveAttribute("data-launching", "true");
+  await expect(status).toHaveText("Opening Steam to launch Cyberpunk 2077");
+  await expect
+    .poll(() => led.evaluate((element) => getComputedStyle(element).opacity))
+    .toBe("1");
+  const after = await link.boundingBox();
+  expect(after?.width).toBe(before?.width);
+  expect(after?.height).toBe(before?.height);
+
+  await page.clock.fastForward(2500);
+  await expect(link).not.toHaveAttribute("data-launching");
+  await expect(status).toBeEmpty();
+});
+
 test("game store prices compare whole cents and show a free historical low", async ({
   page,
 }) => {

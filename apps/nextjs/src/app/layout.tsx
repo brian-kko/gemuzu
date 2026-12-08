@@ -114,6 +114,12 @@ export default async function RootLayout(props: { children: React.ReactNode }) {
                 <div id="main" tabIndex={-1} className="outline-none">
                   {props.children}
                 </div>
+                <div
+                  id="launch-status"
+                  role="status"
+                  aria-live="polite"
+                  className="sr-only"
+                />
                 <footer className="site-footer">
                   <span>Gemuzu · not affiliated with Valve or any store</span>
                   <InstallButton />

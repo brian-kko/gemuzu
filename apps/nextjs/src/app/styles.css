@@ -2313,6 +2313,71 @@
     @apply grid-cols-1 gap-1;
   }
 }
+.launch-link .launch-icon {
+  display: inline-grid;
+  width: 14px;
+  height: 14px;
+  place-items: center;
+}
+.launch-link .launch-icon > svg {
+  grid-area: 1 / 1;
+}
+.launch-link .launch-icon .launch-cart-mark {
+  opacity: 0;
+}
+.launch-link[data-launching] .launch-icon .launch-play {
+  opacity: 0;
+}
+.launch-link[data-launching] .launch-icon .launch-cart-mark {
+  opacity: 1;
+}
+/* The cartridge drops into its slot... */
+.launch-link[data-launching] .launch-cart {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: launch-seat 220ms var(--ease-out) both;
+}
+@keyframes launch-seat {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+/* ...the button clicks in as it seats... */
+.launch-link[data-launching] {
+  animation: launch-press 160ms var(--ease-out) 180ms;
+}
+@keyframes launch-press {
+  50% {
+    transform: scale(0.97);
+  }
+}
+/* ...and the light comes on. */
+.launch-link .launch-led {
+  margin-left: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  /* The button's own ink: lime on the lime primary button would vanish. */
+  background: currentColor;
+  opacity: 0;
+}
+.launch-link[data-launching] .launch-led {
+  animation: launch-led 120ms var(--ease-out) 260ms both;
+}
+@keyframes launch-led {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 /* No desktop Steam client to launch on touch-first devices. */
 @media (pointer: coarse) {
   .launch-link {
