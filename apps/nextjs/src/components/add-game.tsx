@@ -257,6 +257,9 @@ export function AddGameProvider({ children }: { children: React.ReactNode }) {
             </p>
             <input
               type="search"
+              name="game-search"
+              autoComplete="off"
+              spellCheck={false}
               className="form-control w-full"
               aria-label="Search games"
               placeholder="Search by title…"
