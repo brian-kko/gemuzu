@@ -23,7 +23,7 @@ export const PriceHistoryOutputSchema = z.object({
       date: z.iso.datetime(),
       source: z.literal("cheapshark"),
       /** When CheapShark was read (the low can be from a reused read). */
-      checkedAt: z.iso.datetime().optional(),
+      checkedAt: z.iso.datetime(),
     })
     .nullable(),
   steps: z.array(pricePointSchema),

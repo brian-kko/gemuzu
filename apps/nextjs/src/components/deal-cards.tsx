@@ -779,7 +779,23 @@ function DealActions({ group }: { group: VisibleDeal }) {
             aria-expanded={open}
             onClick={() => setOpen((value) => !value)}
           >
-            <span className="deal-track-label">Track</span>
+            {/* Same words as the deal cards: a tracked game says so. */}
+            <span className="deal-track-label">
+              {tracked ? (
+                tracked.isOwned ? (
+                  "In library"
+                ) : (
+                  <>
+                    <span className="deal-track-heart" aria-hidden="true">
+                      ♥
+                    </span>{" "}
+                    Wishlisted
+                  </>
+                )
+              ) : (
+                "Track"
+              )}
+            </span>
             <span className="deal-track-chevron" aria-hidden="true">
               {open ? "▴" : "▾"}
             </span>

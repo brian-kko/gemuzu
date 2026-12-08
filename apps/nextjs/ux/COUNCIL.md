@@ -841,3 +841,21 @@ snapshot history is unavailable) is not adopted for now: that low is a fresh
 CheapShark read, and Opus's round-21 polish asked to keep it beside Retry
 history. Nitpick (require `allTimeLow.checkedAt`) is open.
 e2e 199/199.
+
+**Round 27 reviews (2026-12-08).** astra **9.5** (9.51, all gates pass, no
+blocking fixes): `ux/reviews/astra-r27.md`; it withdrew round-26 item 1 (a
+fresh, dated CheapShark low beside a failed snapshot read is honest). Opus
+**9.4** (9.44, all gates pass, 3 blocking fixes): `ux/reviews/opus-r27.md`.
+Round 28 (Opus's list):
+1. The Deals wishlist strip leads with target hits and fits two games at
+   768–1023 px (the third is "+1 more on Wishlist", not a hidden scroll);
+   e2e checks every strip price stays inside the strip at 768/840/1000.
+2. Tracked ledger rows say "♥ Wishlisted ▾" / "In library ▾", like the deal
+   cards; the 1024–1279 actions column widens to 216 px (Steam column 116 px)
+   so the label fits; e2e checks the fit at 1024/1280/1440.
+3. Home's What changed names the posts it leaves out ("1 more patch note on
+   Updates") instead of "Nothing else in the last 30 days" (e2e fails on the
+   old code).
+Also: the Sign in menu closes on Escape/outside click on every page (picker
+hook moved to the navbar); `allTimeLow.checkedAt` is required; "saved" and
+its date never split. e2e 200/200; audit all gates.

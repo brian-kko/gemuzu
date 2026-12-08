@@ -68,10 +68,26 @@ describe("PriceHistoryOutputSchema", () => {
           price: 8,
           date: "2026-08-08T00:00:00.000Z",
           source: "cheapshark",
+          checkedAt: "2026-11-08T12:00:00.000Z",
         },
         steps: [point],
       }).success,
     ).toBe(true);
+  });
+
+  it("requires the CheapShark read time on an all-time low", () => {
+    expect(
+      PriceHistoryOutputSchema.safeParse({
+        points: [],
+        observedSince: null,
+        allTimeLow: {
+          price: 8,
+          date: "2026-08-08T00:00:00.000Z",
+          source: "cheapshark",
+        },
+        steps: [],
+      }).success,
+    ).toBe(false);
   });
 
   it("rejects a saved catalog low as all-time history", () => {

@@ -659,10 +659,10 @@ export function lowQualifier(prices: Prices | null | undefined) {
   const at = prices.historicalLowAsOf
     ? Date.parse(prices.historicalLowAsOf)
     : Number.NaN;
-  // "Oct\u00a029": the date never breaks across lines.
+  // "saved\u00a0Oct\u00a029": the qualifier never breaks across lines.
   return Number.isNaN(at)
     ? "saved"
-    : `saved ${savedDay.format(at).replace(/\s/g, "\u00a0")}`;
+    : `saved\u00a0${savedDay.format(at).replace(/\s/g, "\u00a0")}`;
 }
 
 /**

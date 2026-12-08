@@ -345,7 +345,7 @@ const heldHistory = new WeakMap<Page, Promise<void>>();
 const brokenHistory = new WeakSet<Page>();
 /** Per page: how many history reads each game received. */
 const historyReads = new WeakMap<Page, Map<number, number>>();
-/** Per page: when CheapShark's low was read (epoch ms), if reported. */
+/** Per page: when CheapShark's low was read (epoch ms; default now). */
 const historyLowCheckedAt = new WeakMap<Page, () => number>();
 
 // Browser integration uses the actual tRPC serialization protocol with deterministic
@@ -593,6 +593,9 @@ test.beforeEach(async ({ page }) => {
                         Date.now() - 105 * 86_400_000,
                       ).toISOString(),
                       source: "cheapshark" as const,
+                      checkedAt: new Date(
+                        historyLowCheckedAt.get(page)?.() ?? Date.now(),
+                      ).toISOString(),
                     }
                   : null,
               historyUnavailable: true,
@@ -627,13 +630,9 @@ test.beforeEach(async ({ page }) => {
                     price: 17.99,
                     date: date(105),
                     source: "cheapshark" as const,
-                    ...(historyLowCheckedAt.has(page)
-                      ? {
-                          checkedAt: new Date(
-                            historyLowCheckedAt.get(page)?.() ?? Date.now(),
-                          ).toISOString(),
-                        }
-                      : {}),
+                    checkedAt: new Date(
+                      historyLowCheckedAt.get(page)?.() ?? Date.now(),
+                    ).toISOString(),
                   }
                 : null,
           };
@@ -6521,6 +6520,50 @@ test("the audit fixture's wishlist strip shows the deal that meets a target", as
   const strip = page.locator(".wishlist-strip");
   await expect(strip).toContainText("Hades");
   await expect(strip).toContainText("$9.99");
+  // The target hit leads, ahead of a game that's only at its lowest price.
+  await expect(strip.locator("li").first()).toContainText("Hades");
+  // A tracked row says so in words, like the deal cards.
+  await expect(
+    page.getByRole("button", {
+      name: "Helldivers 2 is on your wishlist, tracking options",
+    }),
+  ).toContainText("Wishlisted");
+  await expect(
+    page.getByRole("button", { name: "Track Hollow Knight" }),
+  ).toContainText("Track");
+  // The longer label fits its button at every ledger width.
+  const trackedRow = page.getByRole("button", {
+    name: "Helldivers 2 is on your wishlist, tracking options",
+  });
+  for (const width of [1024, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(
+      await trackedRow.evaluate((button) => {
+        const box = button.getBoundingClientRect();
+        return [...button.querySelectorAll("span")].every((span) => {
+          const rect = span.getBoundingClientRect();
+          return rect.left >= box.left - 0.5 && rect.right <= box.right + 0.5;
+        });
+      }),
+      `tracked label fits at ${width}px`,
+    ).toBe(true);
+  }
+  // Split widths: both games and their prices fit inside the strip.
+  for (const width of [768, 840, 1000]) {
+    await page.setViewportSize({ width, height: 900 });
+    const box = await strip.boundingBox();
+    const prices = strip.locator("li .strip-price");
+    await expect(prices.first()).toBeVisible();
+    for (const priceBox of await prices.evaluateAll((nodes) =>
+      nodes
+        .filter((node) => node.getClientRects().length > 0)
+        .map((node) => node.getBoundingClientRect().right),
+    ))
+      expect(priceBox).toBeLessThanOrEqual((box?.x ?? 0) + (box?.width ?? 0));
+    expect(
+      await strip.locator("ul").evaluate((ul) => ul.scrollWidth - ul.clientWidth),
+    ).toBeLessThanOrEqual(1);
+  }
   // A tracked game's compact bookmark says so.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(
@@ -6528,6 +6571,83 @@ test("the audit fixture's wishlist strip shows the deal that meets a target", as
       name: "Hades is on your wishlist, tracking options",
     }),
   ).toBeAttached();
+});
+
+test("Home's digest names the patches it leaves out instead of saying nothing else", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // Every followed game has a recent event and a recent patch. Home shows
+  // one post per game (patches only for owned games), so wishlist patches
+  // and second posts are left for Updates.
+  const day = 86_400_000;
+  const t = initTRPC.create({ transformer: SuperJSON });
+  const router = t.router({
+    backlog: t.router({
+      getCollectionFeed: t.procedure
+        .input(CollectionFeedInputSchema)
+        .query(({ input }) => ({
+          unavailable: [],
+          items: input.steamAppIds.flatMap((id) => {
+            const feed = steamFeed(id);
+            const [patch] = feed.patchNotes;
+            const [event] = feed.events;
+            return [
+              ...(patch
+                ? [
+                    {
+                      ...patch,
+                      id: `${id}-recent-patch`,
+                      publishedAt: new Date(Date.now() - 3 * day),
+                    },
+                  ]
+                : []),
+              ...(event
+                ? [
+                    {
+                      ...event,
+                      id: `${id}-recent-event`,
+                      publishedAt: new Date(Date.now() - 2 * day),
+                    },
+                  ]
+                : []),
+            ];
+          }),
+        })),
+      // The collection feed is batched with the price checks.
+      getGamePrices: t.procedure
+        .input(z.object({ steamAppId: z.number() }))
+        .query(({ input }) => ({ prices: fixturePrices(input.steamAppId) })),
+    }),
+  });
+  await page.route("**/api/trpc/**", async (route) => {
+    const request = route.request();
+    if (!new URL(request.url()).pathname.includes("backlog.getCollectionFeed"))
+      return route.fallback();
+    const response = await fetchRequestHandler({
+      endpoint: "/api/trpc",
+      router,
+      createContext: () => ({}),
+      req: new Request(request.url(), {
+        method: request.method(),
+        headers: await request.allHeaders(),
+      }),
+    });
+    await route.fulfill({
+      status: response.status,
+      headers: Object.fromEntries(response.headers),
+      body: await response.text(),
+    });
+  });
+  await page.goto("/");
+  const changed = page
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: "What changed" }) });
+  await expect(changed.getByRole("article").first()).toBeVisible();
+  await expect(changed).not.toContainText("Nothing else in the last 30 days");
+  await expect(
+    changed.getByRole("link", { name: /^\d+ more (patch notes?|events?|updates?) on Updates$/ }),
+  ).toBeVisible();
 });
 
 test("the chart qualifies the low by the charted game's own check", async ({
@@ -6564,11 +6684,13 @@ test("an aged-out history read qualifies the low until it is read again", async 
     { ago: 110, price: 24.99, storeId: "1" },
     { ago: 109, price: 22.99, storeId: "1" },
   ]);
-  // Offers are stamped with the browser's (fast-forwarded) time.
+  // Offers and CheapShark reads are stamped with the browser's
+  // (fast-forwarded) time.
   let offset = 0;
   priceFixtureOverrides.set(page, (id) =>
     fixturePrices(id, Date.now() + offset),
   );
+  historyLowCheckedAt.set(page, () => Date.now() + offset);
   await page.goto("/wishlist");
   const chart = page.getByRole("group", { name: "Wishlist price history" });
   const note = chart.locator(".price-chart-low-note");
