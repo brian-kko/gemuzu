@@ -877,3 +877,16 @@ lose ~40 px of bottom space; nav badges 12 px. Also the new logo: the
 cartridge mark with a "G" label (Gemini's `05-cartridge-v2-b`) in the
 navbar, tab icon and app icons, with sources and `brand:icons` in
 `apps/nextjs/brand/`.
+
+**M2.7 closed (2026-12-08).** Same build, `main` at `5bb6c41`: Opus **9.6**
+(9.56, `ux/reviews/opus-m27.md`) and astra **9.5** (9.51,
+`ux/reviews/astra-m27.md`), all gates pass, no blocking fixes. Opus notes the
+audit's tall captures stretch `.page-shell`'s `min-height: 100dvh`, so the
+"blank space above the phone tab bar" was mostly a capture artefact (fix in
+the audit script, not the app). Improvement step 2 (sweep quick wins): the Add
+game dialog opens instantly; the page follows the theme's `color-scheme`;
+search inputs get `name`, `autoComplete="off"`, `spellCheck={false}`;
+dialog, results and menus contain overscroll; radar dots enter from 0.9; the
+1024–1279 ledger gives "♥ Wishlisted ▾" room (224/108 px); the 768 strip
+leads with the target gap; the navbar mark's viewBox is cropped to the
+cartridge.
