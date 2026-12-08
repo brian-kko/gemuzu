@@ -23,6 +23,8 @@
    Prices are plain text; only verified savings and met targets get the accent. */
 :root,
 :root.light {
+  /* One strong ease-out for UI motion (entrances, lifts, presses). */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --background: #f4f3ed;
   --foreground: #20241c;
   --card: #ffffff;
@@ -679,7 +681,7 @@
   }
   .cover-art {
     @apply h-full w-full object-cover;
-    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform 0.2s var(--ease-out);
   }
   .cover-art.is-header {
     @apply object-contain;
@@ -1990,7 +1992,7 @@
     transform-origin: left center;
     transform: translateX(var(--ind-x, 0)) scaleX(var(--ind-s, 0));
     background: var(--signal);
-    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform 0.24s var(--ease-out);
   }
   .nav-links[data-indicator="off"]::after {
     opacity: 0;
@@ -2011,8 +2013,8 @@
   }
   .motion-ok [data-reveal] {
     transition:
-      opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1),
-      transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+      opacity 0.24s var(--ease-out),
+      transform 0.24s var(--ease-out);
   }
   .motion-ok [data-reveal]:not([data-reveal-in]) {
     opacity: 0;
@@ -2020,7 +2022,7 @@
   }
   @media (hover: hover) and (pointer: fine) {
     .game-art {
-      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+      transition: transform 0.18s var(--ease-out);
     }
     .game-card:hover .game-art,
     .cover-card:hover .cover-art,
@@ -2633,7 +2635,7 @@ body {
   transform: translateY(-90px);
   opacity: 0;
   animation:
-    boot-insert 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.04s forwards,
+    boot-insert 0.42s var(--ease-out) 0.04s forwards,
     boot-click 0.14s ease-out 0.46s;
 }
 .boot-cart-shell {

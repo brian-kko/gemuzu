@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import { DesktopIcon, MoonIcon, SunIcon } from "@radix-ui/react-icons";
-import * as z from "zod/v4";
 
 import { Button } from "./button";
 import {
@@ -12,18 +11,23 @@ import {
   DropdownMenuTrigger,
 } from "./dropdown-menu";
 
-const ThemeModeSchema = z.enum(["light", "dark", "auto"]);
+// A plain check, not a schema: this module ships on every page.
+const themeModes = ["light", "dark", "auto"] as const;
+const parseThemeMode = (value: unknown): ThemeMode => {
+  if (themeModes.includes(value as ThemeMode)) return value as ThemeMode;
+  throw new Error("Invalid theme mode");
+};
 
 const themeKey = "theme-mode";
 
-export type ThemeMode = z.output<typeof ThemeModeSchema>;
+export type ThemeMode = (typeof themeModes)[number];
 export type ResolvedTheme = Exclude<ThemeMode, "auto">;
 
 const getStoredThemeMode = (): ThemeMode => {
   if (typeof window === "undefined") return "auto";
   try {
     const storedTheme = localStorage.getItem(themeKey);
-    return ThemeModeSchema.parse(storedTheme);
+    return parseThemeMode(storedTheme);
   } catch {
     return "auto";
   }
@@ -31,7 +35,7 @@ const getStoredThemeMode = (): ThemeMode => {
 
 const setStoredThemeMode = (theme: ThemeMode) => {
   try {
-    const parsedTheme = ThemeModeSchema.parse(theme);
+    const parsedTheme = parseThemeMode(theme);
     localStorage.setItem(themeKey, parsedTheme);
   } catch {
     // Silently fail if localStorage is unavailable
@@ -45,6 +49,16 @@ const getSystemTheme = () => {
     : "light";
 };
 
+/** The browser's own UI colour follows the chosen theme, not just the system's. */
+const syncThemeColor = () => {
+  const background = getComputedStyle(document.documentElement)
+    .getPropertyValue("--background")
+    .trim();
+  if (!background) return;
+  for (const meta of document.querySelectorAll('meta[name="theme-color"]'))
+    meta.setAttribute("content", background);
+};
+
 const updateThemeClass = (themeMode: ThemeMode) => {
   const root = document.documentElement;
   root.classList.remove("light", "dark", "auto");
@@ -54,6 +68,7 @@ const updateThemeClass = (themeMode: ThemeMode) => {
   if (themeMode === "auto") {
     root.classList.add("auto");
   }
+  syncThemeColor();
 };
 
 const setupPreferredListener = () => {
@@ -91,6 +106,13 @@ export const themeDetectorScript = (function () {
     } else {
       document.documentElement.classList.add(validTheme);
     }
+    // Match the browser's UI colour to the chosen theme (see syncThemeColor).
+    const background = getComputedStyle(document.documentElement)
+      .getPropertyValue("--background")
+      .trim();
+    if (background)
+      for (const meta of document.querySelectorAll('meta[name="theme-color"]'))
+        meta.setAttribute("content", background);
   }
   return `(${themeFn.toString()})();`;
 })();
