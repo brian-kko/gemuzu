@@ -78,3 +78,4 @@ apps/nextjs/ux/handoff/gemini/reviews/
 *:Zone.Identifier
 apps/nextjs/ux/upstream/fixtures/
 apps/nextjs/.next-ux/
+apps/nextjs/.next-dev/
