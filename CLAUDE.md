@@ -9,6 +9,8 @@
 - **Zero Local GPU Usage**: Never run GPU-accelerated tasks or heavy emulators locally.
 - **Database**: Local development uses PostgreSQL 16 (`docker-compose.yml`) via `postgres.js` (`drizzle-orm/postgres-js`).
 - **Environment Validation**: `@t3-oss/env-nextjs` validates environment variables. Never expose server secrets (`STEAM_API_KEY`, `ITAD_API_KEY`, `CRON_SECRET`) to the client with `NEXT_PUBLIC_`.
+- **Baseline target**: Baseline Widely available (for Modern Web Guidance). Newer features only as progressive enhancement with a working fallback.
+- **Agent skills, one per job** (their rules conflict when stacked): design direction and critique → `impeccable` (project; its edit hook stays off). Motion → Emil Kowalski's skills (`animate`, `review-animations`, …); don't use Impeccable's `animate`. Pre-review checklist → `web-design-guidelines`. React/Next performance → `vercel-react-best-practices`. Auth → the `better-auth-*` skills. The UI council (`apps/nextjs/ux/RUBRIC.md`) stays the judge of UI quality.
 
 ## 3. Strict Monorepo Package Boundaries
 
