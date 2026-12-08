@@ -148,9 +148,11 @@
     background: var(--field);
     color: var(--foreground);
   }
-  :root.dark input,
-  :root.dark select {
+  :root.dark {
     color-scheme: dark;
+  }
+  :root.light {
+    color-scheme: light;
   }
   option {
     background: var(--field);
@@ -2585,23 +2587,16 @@ body {
   }
 }
 
-/* Search dialog: a quick rise-in over a plain scrim (no blur). */
-.add-game-dialog[open] {
-  animation: dialog-in 0.14s ease-out;
+/* Search dialog over a plain scrim (no blur). It opens instantly: the "/"
+   shortcut opens it many times a session, and keyboard-invoked UI shouldn't
+   make you wait. Scrolling inside it never scrolls the page behind. */
+.add-game-dialog,
+.add-game-results,
+.picker-menu {
+  overscroll-behavior: contain;
 }
 .add-game-dialog::backdrop {
   background: rgb(8 10 7 / 0.55);
-}
-@keyframes dialog-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .add-game-dialog[open] {
-    animation: none;
-  }
 }
 
 /* ---------- Boot intro ----------

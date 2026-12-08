@@ -56,7 +56,7 @@ const serverDesktopSnapshot = () => false;
 /** The cartridge mark with a "G" label; source: `brand/mark-mono.svg`. */
 export function BrandMark() {
   return (
-    <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
+    <svg viewBox="6.5 4 19 24" width="21" height="26" aria-hidden="true">
       <path
         fillRule="evenodd"
         d="M9 4.5h14a2 2 0 0 1 2 2v14l-2.5 3.5h-.5v1.2H10V24h-.5L7 20.5v-14a2 2 0 0 1 2-2ZM10 6v1h12V6H10Zm0 2v1h12V8H10Zm0 2.7a1 1 0 0 0-1 1v8.8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8.8a1 1 0 0 0-1-1H10Z"

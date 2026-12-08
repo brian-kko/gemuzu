@@ -644,6 +644,9 @@ export default function LibraryPage() {
         <div className="collection-search">
           <input
             type="search"
+            name="library-search"
+            autoComplete="off"
+            spellCheck={false}
             aria-label="Find in your library"
             disabled={isLoading}
             className="form-control w-full"

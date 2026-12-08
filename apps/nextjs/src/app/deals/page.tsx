@@ -271,7 +271,9 @@ function WishlistOnSale({ storesOut }: { storesOut: boolean }) {
                 : targetGap(item, prices, state, alert)
                     ?.replace("under your target, worth buying", "under target")
                     .replace("At your target, worth buying", "At target")
-                    .replace(/ above your target$/, " over target");
+                    .replace(/ above your target$/, " over target")
+                    // The gap matters most; it leads so truncation can't hide it.
+                    .replace(/^Lowest ever · (.+)$/, "$1 · lowest ever");
 
             return (
               <li key={item.steamAppId}>
@@ -1048,6 +1050,9 @@ export default function DealsPage() {
             className="form-control min-w-0 flex-1"
             id="deal-search"
             type="search"
+            name="deal-search"
+            autoComplete="off"
+            spellCheck={false}
             data-testid="deal-search-input"
             placeholder="Search deals by title…"
             maxLength={200}
