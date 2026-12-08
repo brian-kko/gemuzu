@@ -435,8 +435,6 @@ export function TargetGauge({
     setPreview(undefined);
   }
 
-  // The target owns the row above the track; Now always sits below it.
-  const nowAbove = false;
   const now = nowLabel && liveOffer && (
     <span
       className="target-gauge-label target-gauge-now-label"
@@ -581,7 +579,6 @@ export function TargetGauge({
                 Target {amount(shownTarget)}
               </span>
             )}
-            {nowAbove && now}
           </div>
           <div className="target-gauge-label-row">
             {!busy && (
@@ -597,7 +594,8 @@ export function TargetGauge({
                 Steam {amount(steam)}
               </span>
             )}
-            {!nowAbove && now}
+            {/* Now always sits below the track; the target owns the row above. */}
+            {now}
           </div>
           <div className="target-gauge-label-row">
             {lowLabel && (
