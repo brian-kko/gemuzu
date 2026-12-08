@@ -15,7 +15,8 @@
     "test:e2e": "playwright test",
     "ux:audit": "playwright test -c playwright.ux.config.ts",
     "ux:record": "UX_UPSTREAM=record playwright test -c playwright.ux.config.ts",
-    "ux:audit:live": "UX_UPSTREAM=live playwright test -c playwright.ux.config.ts"
+    "ux:audit:live": "UX_UPSTREAM=live playwright test -c playwright.ux.config.ts",
+    "brand:icons": "node scripts/brand-icons.mjs"
   },
   "dependencies": {
     "@acme/api": "workspace:*",
