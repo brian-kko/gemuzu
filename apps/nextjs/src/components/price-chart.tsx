@@ -1041,7 +1041,7 @@ export function PriceChart({
           : undefined
         : "Price history returns when store prices load."
       : historyError
-        ? "Price history unavailable"
+        ? "Gemuzu’s price history didn’t load"
         : historyRefreshFailed
           ? "Couldn’t refresh price history"
           : points.length === 0

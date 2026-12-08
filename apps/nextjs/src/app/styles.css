@@ -2069,7 +2069,7 @@
   }
   /* A corner badge on the 18px icon: clear of its stroke, above its centre. */
   .nav-count {
-    @apply absolute min-w-4 px-1 py-0 text-[11px];
+    @apply absolute min-w-4 px-1 py-0 text-[12px];
     top: 4px;
     left: calc(50% + 12px);
     height: 16px;
@@ -2122,6 +2122,8 @@
   }
   .page-shell {
     gap: 32px;
+    /* The body already reserves the tab bar; this is just breathing room. */
+    padding-bottom: 24px;
   }
   .metric-card {
     @apply px-4;

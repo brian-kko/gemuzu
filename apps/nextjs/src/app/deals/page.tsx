@@ -213,8 +213,8 @@ function WishlistOnSale({ storesOut }: { storesOut: boolean }) {
         <h2 id="wishlist-strip-title">Worth buying from your wishlist</h2>
         <Link className="text-link" href="/wishlist">
           {/* Split widths fit two; the third is named here, not scrolled. */}
-          {live.length > 2 && (
-            <span className="strip-more">+{live.length - 2} more on </span>
+          {alerts.length > 2 && (
+            <span className="strip-more">+{alerts.length - 2} more on </span>
           )}
           Wishlist
         </Link>
@@ -270,7 +270,8 @@ function WishlistOnSale({ storesOut }: { storesOut: boolean }) {
                 ? "Target met at Steam"
                 : targetGap(item, prices, state, alert)
                     ?.replace("under your target, worth buying", "under target")
-                    .replace("At your target, worth buying", "At target");
+                    .replace("At your target, worth buying", "At target")
+                    .replace(/ above your target$/, " over target");
 
             return (
               <li key={item.steamAppId}>
