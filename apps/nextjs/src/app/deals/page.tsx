@@ -37,6 +37,7 @@ import {
 } from "~/components/deal-comparison";
 import { EmptyArt } from "~/components/empty-art";
 import { GameArt, PageHeading, plural, price } from "~/components/game-ui";
+import { closeOnEscape } from "~/components/picker-menus";
 import { PriceRadar } from "~/components/price-radar";
 import {
   bestOffer,
@@ -175,8 +176,13 @@ function WishlistOnSale({ storesOut }: { storesOut: boolean }) {
     partial.map((row) => row.prices),
     now,
   );
-  // Only games worth buying now; the full list lives on the wishlist.
-  const live = alerts.slice(0, 3);
+  // Only games worth buying now, target hits first; the full list lives on
+  // the wishlist.
+  const rank = (alert: string | null) =>
+    alert === "TARGET_MET" ? 0 : alert === "ALL_TIME_LOW" ? 1 : 2;
+  const live = [...alerts]
+    .sort((a, b) => rank(a.alert) - rank(b.alert))
+    .slice(0, 3);
   const checking = "Checking your wishlist prices…";
   const noHits = checked.length
     ? checked.length < rows.length
@@ -206,6 +212,10 @@ function WishlistOnSale({ storesOut }: { storesOut: boolean }) {
       <div className="flex items-baseline justify-between gap-3">
         <h2 id="wishlist-strip-title">Worth buying from your wishlist</h2>
         <Link className="text-link" href="/wishlist">
+          {/* Split widths fit two; the third is named here, not scrolled. */}
+          {live.length > 2 && (
+            <span className="strip-more">+{live.length - 2} more on </span>
+          )}
           Wishlist
         </Link>
       </div>
@@ -304,41 +314,7 @@ function WishlistOnSale({ storesOut }: { storesOut: boolean }) {
  * The filter pickers behave like menus: opening one closes the other, and a
  * click outside (or Escape) closes them, so two panels never overlap.
  */
-function usePickerMenus() {
-  useEffect(() => {
-    const pickers = () => [
-      ...document.querySelectorAll<HTMLDetailsElement>(
-        "details.popover-picker",
-      ),
-    ];
-    const onToggle = (event: Event) => {
-      const opened = event.target;
-      if (!(opened instanceof HTMLDetailsElement) || !opened.open) return;
-      for (const other of pickers()) if (other !== opened) other.open = false;
-    };
-    const onPointerDown = (event: PointerEvent) => {
-      for (const picker of pickers())
-        if (picker.open && !picker.contains(event.target as Node))
-          picker.open = false;
-    };
-    // "toggle" doesn't bubble, so listen in the capture phase.
-    document.addEventListener("toggle", onToggle, true);
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => {
-      document.removeEventListener("toggle", onToggle, true);
-      document.removeEventListener("pointerdown", onPointerDown);
-    };
-  }, []);
-}
-
-const closeOnEscape = (event: React.KeyboardEvent<HTMLDetailsElement>) => {
-  if (event.key !== "Escape") return;
-  event.currentTarget.open = false;
-  event.currentTarget.querySelector("summary")?.focus();
-};
-
 export default function DealsPage() {
-  usePickerMenus();
   const trpc = useTRPC();
   const client = useTRPCClient();
   const queryClient = useQueryClient();

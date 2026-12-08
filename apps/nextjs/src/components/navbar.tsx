@@ -13,6 +13,7 @@ import { AddGameButton } from "./add-game";
 import { useBacklog } from "./backlog-provider";
 import { followedGames } from "./collection";
 import { useNewsSeen } from "./news-seen";
+import { closeOnEscape, usePickerMenus } from "./picker-menus";
 import { useWishlistPrices } from "./price-ui";
 
 const links = [
@@ -94,6 +95,7 @@ async function signInWith(provider: "discord" | "google") {
 }
 
 export function Navbar({ google = false }: { google?: boolean }) {
+  usePickerMenus();
   const pathname = usePathname();
   const session = authClient.useSession();
   const { items, isGuest } = useBacklog();
@@ -236,7 +238,10 @@ export function Navbar({ google = false }: { google?: boolean }) {
           ) : google ? (
             // More than one way in: a small menu, so the button doesn't
             // promise one provider.
-            <details className="popover-picker sign-in-picker">
+            <details
+              className="popover-picker sign-in-picker"
+              onKeyDown={closeOnEscape}
+            >
               <summary>Sign in</summary>
               <div
                 className="picker-menu"

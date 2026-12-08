@@ -206,6 +206,21 @@ function WhatChanged() {
       return true;
     })
     .slice(0, 4);
+  // Patches and events this preview leaves out (wishlist patches, more posts
+  // per game), so "nothing else" is only said when it's true.
+  const shown = new Set(posts);
+  const more = recent.filter(
+    (item) => item.category !== "general" && !shown.has(item),
+  );
+  const morePatches = more.filter(
+    (item) => item.category === "patch_note",
+  ).length;
+  const moreLabel =
+    morePatches === more.length
+      ? plural(more.length, "more patch note")
+      : morePatches === 0
+        ? plural(more.length, "more event")
+        : plural(more.length, "more update");
   return (
     <div className="space-y-3">
       <FeedGaps
@@ -216,13 +231,21 @@ function WhatChanged() {
       {posts.length ? (
         <>
           <NewsCards compact items={posts} titles={titles} newSince={seen} />
-          {posts.length < 4 && (
+          {more.length > 0 ? (
             <p className="filter-help">
-              Nothing else in the last 30 days.{" "}
               <Link className="text-link" href="/updates">
-                All updates
+                {moreLabel} on Updates
               </Link>
             </p>
+          ) : (
+            posts.length < 4 && (
+              <p className="filter-help">
+                Nothing else in the last 30 days.{" "}
+                <Link className="text-link" href="/updates">
+                  All updates
+                </Link>
+              </p>
+            )
           )}
         </>
       ) : (
