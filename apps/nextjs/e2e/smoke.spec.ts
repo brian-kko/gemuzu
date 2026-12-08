@@ -1009,78 +1009,12 @@ test("Library deck links follow the visual order and open from the keyboard", as
   await expect(page).toHaveURL("/game/1086940");
 });
 
-test("Home deck clears the heading at full fan and lift", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.setViewportSize({ width: 1024, height: 900 });
-  await page.goto("/");
-  const deck = page.getByRole("group", { name: "Home games", exact: true });
-  const links = deck.getByRole("link");
-  const cards = deck.locator(".deck-card");
-  await expect(links).toHaveCount(5);
-  for (const width of [1024, 1100, 1199, 1200, 1440]) {
-    await page.setViewportSize({ width, height: 900 });
-    await page.locator("#main").focus();
-    await links.last().hover();
-    await expect(cards.last()).toHaveClass(/is-active/);
-    // Keep the fan open while focusing and lifting the leftmost card.
-    await links.nth(1).focus();
-    await page.keyboard.press("Shift+Tab");
-    await expect(links.first()).toBeFocused();
-    await expect(cards.first()).toHaveCSS("outline-width", "3px");
-    await deck.evaluate(async (element) => {
-      await Promise.all(
-        element
-          .getAnimations({ subtree: true })
-          .map((animation) => animation.finished.catch(() => undefined)),
-      );
-    });
-    const content = await page.locator(".page-heading-content").boundingBox();
-    if (!content) throw new Error("Home masthead content is missing");
-    const leftEdges = await cards.evaluateAll((elements) =>
-      elements.map((element) => element.getBoundingClientRect().left),
-    );
-    expect(Math.min(...leftEdges), `at ${width}px`).toBeGreaterThan(
-      content.x + content.width,
-    );
-  }
-  await page.locator("#main").focus();
-  await links.last().hover();
-  const points = await links.evaluateAll((elements) =>
-    elements.map((element) => {
-      const box = element.getBoundingClientRect();
-      // Find an exposed point even when most of this hit area is covered.
-      for (let y = Math.ceil(box.top); y < box.bottom; y += 4) {
-        for (let x = Math.ceil(box.left); x < box.right; x += 4) {
-          if (document.elementFromPoint(x, y) === element) return { x, y };
-        }
-      }
-      return null;
-    }),
-  );
-  const restingHits = await links.evaluateAll((elements) =>
-    elements.map((element) => getComputedStyle(element).transform),
-  );
-  for (const [index, point] of points.entries()) {
-    if (!point) throw new Error(`Card ${index + 1} has no pointer target`);
-    await page.mouse.move(point.x, point.y);
-    await expect(cards.nth(index)).toHaveClass(/is-active/);
-    await expect(links.nth(index)).toHaveCSS(
-      "transform",
-      restingHits[index] ?? "",
-    );
-  }
-});
-
 test("compact masthead decks clear the heading and wrapped navigation", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 840, height: 900 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.goto("/");
-  await expect(
-    page.getByRole("group", { name: "Home games" }).getByRole("link"),
-  ).toHaveCount(4);
-  await page.getByTestId("nav-library").click();
+  await page.goto("/library");
   const deck = page.getByRole("group", { name: "Library games" });
   await expect(deck.getByRole("link")).toHaveCount(3);
   await expect(deck.locator(".deck-card").first()).toHaveCSS("width", "110px");
@@ -6727,6 +6661,52 @@ test("the split-width wishlist strip counts every target hit it leaves out", asy
   await expect(
     strip.getByRole("link", { name: "+2 more on Wishlist" }),
   ).toBeVisible();
+});
+
+test("Home has no card deck; the backlog balance links each status to Library", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(page.locator(".page-heading .cover-deck")).toHaveCount(0);
+  const counts = page.locator(".collection-counts");
+  await expect(counts.locator(".backlog-balance > span").first()).toBeVisible();
+  const legend = counts.locator(".backlog-legend");
+  for (const [label, status] of [
+    ["playing", "playing"],
+    ["unplayed", "backlog"],
+    ["finished", "completed"],
+  ] as const) {
+    await expect(
+      legend.getByRole("link", { name: new RegExp(`^\\d+ ${label}$`) }),
+    ).toHaveAttribute("href", `/library?status=${status}`);
+  }
+  // The bar is decoration; the legend carries the numbers.
+  await expect(counts.locator(".backlog-balance")).toHaveAttribute(
+    "aria-hidden",
+    "true",
+  );
+});
+
+test("Updates has no card deck and keeps Mark all as read in its header", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // A visit long ago, so the feed's posts count as unread.
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem("seeded")) {
+      sessionStorage.setItem("seeded", "1");
+      localStorage.setItem("backlog-news-seen", "1");
+    }
+  });
+  await page.goto("/updates");
+  await expect(page.locator(".page-heading .cover-deck")).toHaveCount(0);
+  const markRead = page
+    .locator(".page-heading")
+    .getByRole("button", { name: "Mark all as read" });
+  await expect(markRead).toBeVisible();
+  await markRead.click();
+  await expect(markRead).toHaveCount(0);
 });
 
 test("the chart qualifies the low by the charted game's own check", async ({

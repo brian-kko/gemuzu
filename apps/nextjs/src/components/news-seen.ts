@@ -7,6 +7,11 @@ import { useSyncExternalStore } from "react";
 const key = "backlog-news-seen";
 const event = "backlog:news-seen";
 
+/** The stored timestamp, read directly (hydration renders 0 from the hook). */
+export function readNewsSeen(): number {
+  return read();
+}
+
 function read(): number {
   try {
     return Number(localStorage.getItem(key) ?? 0) || 0;

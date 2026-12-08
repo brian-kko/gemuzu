@@ -37,14 +37,6 @@
     align-items: flex-start;
   }
 
-  /* Home's text column keeps the deck layout's width when an empty
-     collection removes the deck, so the description doesn't reflow. */
-  @media (768px <= width < 1024px) {
-    .dash-hero .page-heading:not(:has(.cover-deck)) {
-      padding-right: 312px;
-    }
-  }
-
   @media (min-width: 1024px) {
     .dash-hero .page-heading:not(:has(.cover-deck)) .page-heading-content {
       max-width: 640px;
