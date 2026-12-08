@@ -1243,7 +1243,9 @@ test("deals stack filters, show stores, sort offers, and save a wishlist", async
     .getByRole("button", { name: "Track Featured Game 1", exact: true })
     .click();
   await card.getByRole("button", { name: "+ Wishlist", exact: true }).click();
-  await expect(card.getByText("On your wishlist")).toBeVisible();
+  await expect(
+    card.getByRole("link", { name: "Wishlisted", exact: true }),
+  ).toBeVisible();
   // Wishlisting never invents a target; the card asks for one instead.
   await expect(
     card.getByLabel("Target price for Featured Game 1", { exact: true }),
@@ -2351,7 +2353,9 @@ for (const scenario of ["epic", "steam", "cached-zero", "unknown"] as const) {
       .click();
     await card.getByRole("button", { name: "+ Wishlist", exact: true }).click();
     const followUp = card.locator(".track-actions");
-    await expect(followUp.getByText("On your wishlist")).toBeVisible();
+    await expect(
+      followUp.getByRole("link", { name: "Wishlisted", exact: true }),
+    ).toBeVisible();
     const availability = followUp.getByRole("link", {
       name:
         cached || scenario === "unknown"
@@ -6561,7 +6565,9 @@ test("the audit fixture's wishlist strip shows the deal that meets a target", as
     ))
       expect(priceBox).toBeLessThanOrEqual((box?.x ?? 0) + (box?.width ?? 0));
     expect(
-      await strip.locator("ul").evaluate((ul) => ul.scrollWidth - ul.clientWidth),
+      await strip
+        .locator("ul")
+        .evaluate((ul) => ul.scrollWidth - ul.clientWidth),
     ).toBeLessThanOrEqual(1);
   }
   // A tracked game's compact bookmark says so.
@@ -6646,7 +6652,39 @@ test("Home's digest names the patches it leaves out instead of saying nothing el
   await expect(changed.getByRole("article").first()).toBeVisible();
   await expect(changed).not.toContainText("Nothing else in the last 30 days");
   await expect(
-    changed.getByRole("link", { name: /^\d+ more (patch notes?|events?|updates?) on Updates$/ }),
+    changed.getByRole("link", {
+      name: /^\d+ more (patch notes?|events?|updates?) on Updates$/,
+    }),
+  ).toBeVisible();
+});
+
+test("the split-width wishlist strip counts every target hit it leaves out", async ({
+  page,
+}) => {
+  // Four wishlist games, all under generous targets: the strip shows two at
+  // split widths and names the other two.
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "backlog-guest-v1",
+      JSON.stringify({
+        version: 1,
+        exportedAt: "2026-10-22T12:00:00.000Z",
+        items: [553850, 1145360, 1091500, 1245620].map((steamAppId) => ({
+          steamAppId,
+          title: `Game ${steamAppId}`,
+          isOwned: false,
+          targetPrice: 100,
+        })),
+      }),
+    );
+  });
+  await page.setViewportSize({ width: 840, height: 900 });
+  await page.goto("/deals");
+  const strip = page.locator(".wishlist-strip");
+  await expect(strip.locator("li").first()).toBeVisible();
+  await expect(strip.locator("li:visible")).toHaveCount(2);
+  await expect(
+    strip.getByRole("link", { name: "+2 more on Wishlist" }),
   ).toBeVisible();
 });
 
@@ -6903,7 +6941,7 @@ test("a failed price history offers Retry history and keeps the current price", 
   await page.goto("/wishlist");
   const chart = page.getByRole("group", { name: "Wishlist price history" });
   await expect(chart.getByRole("status")).toHaveText(
-    "Price history unavailable",
+    "Gemuzu’s price history didn’t load",
   );
   const retry = chart.getByRole("button", { name: "Retry history" });
   await expect(retry).toBeVisible();

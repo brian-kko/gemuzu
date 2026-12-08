@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 440">
+  <rect width="1200" height="440" fill="#121411" />
+  <rect x="24" y="24" width="1152" height="392" rx="12" fill="#171a15" stroke="#2c3227" />
+
+  <!-- Header & Filter Tray -->
+  <text x="52" y="64" fill="#c8ed78" font-family="'IBM Plex Mono', monospace" font-size="12" font-weight="600">PLAY NEXT · CO-PILOT MATCHMAKER (NO PLAYTIME NEEDED)</text>
+  <text x="52" y="102" fill="#f2f4eb" font-family="'Barlow Condensed', 'Arial Narrow', sans-serif" font-size="36" font-weight="700" letter-spacing="0.5">WHAT SHOULD YOU LAUNCH NEXT?</text>
+
+  <!-- Interactive filter chips (44px min height touch friendly) -->
+  <g transform="translate(52 122)" font-family="'Barlow', system-ui, sans-serif" font-size="13" font-weight="600">
+    <rect width="126" height="36" rx="6" fill="#c8ed78" />
+    <text x="63" y="23" text-anchor="middle" fill="#141a0c">● Unplayed (3)</text>
+
+    <rect x="136" width="122" height="36" rx="6" fill="#20251d" stroke="#77816c" />
+    <text x="197" y="23" text-anchor="middle" fill="#f2f4eb">Paid $20+ (2)</text>
+
+    <rect x="268" width="144" height="36" rx="6" fill="#20251d" stroke="#77816c" />
+    <text x="340" y="23" text-anchor="middle" fill="#f2f4eb">Genre: Action RPG</text>
+
+    <rect x="422" width="136" height="36" rx="6" fill="#20251d" stroke="#2c3227" />
+    <text x="490" y="23" text-anchor="middle" fill="#b6bcad">Fresh Patch (1)</text>
+
+    <!-- Pick For Me CTA -->
+    <rect x="920" width="176" height="36" rx="6" fill="#121411" stroke="#c8ed78" stroke-width="1.5" />
+    <text x="1008" y="23" text-anchor="middle" fill="#c8ed78" font-family="'IBM Plex Mono', monospace" font-size="12">↻ PICK MATCH (3)</text>
+  </g>
+
+  <!-- Main Featured Cartridge Card -->
+  <g transform="translate(52 178)">
+    <rect width="700" height="206" rx="10" fill="#121411" stroke="#c8ed78" stroke-width="1.5" />
+    <!-- Cartridge spine / artwork -->
+    <rect x="16" y="16" width="146" height="174" rx="6" fill="#232b1e" stroke="#3c5e16" />
+    <rect x="26" y="26" width="126" height="108" rx="4" fill="#2d3825" />
+    <text x="89" y="85" text-anchor="middle" fill="#c8ed78" font-family="'Barlow Condensed', sans-serif" font-size="22" font-weight="700">ELDEN RING</text>
+    <path d="M36 150h106M36 158h106M36 166h106" stroke="#596150" stroke-width="2" />
+
+    <!-- Right Details -->
+    <text x="184" y="42" fill="#c8ed78" font-family="'IBM Plex Mono', monospace" font-size="12" font-weight="600">MATCHED WHY · UNPLAYED · PAID $39.99 · ACTION RPG</text>
+    <text x="184" y="84" fill="#f2f4eb" font-family="'Barlow Condensed', sans-serif" font-size="38" font-weight="700">ELDEN RING</text>
+    <text x="184" y="114" fill="#b6bcad" font-family="'Barlow', system-ui, sans-serif" font-size="14">
+      Bought at Steam · Plays on Steam · Highest-spend unplayed title.
+    </text>
+
+    <!-- Actions -->
+    <rect x="184" y="140" width="176" height="44" rx="6" fill="#c8ed78" />
+    <text x="272" y="167" text-anchor="middle" fill="#141a0c" font-family="'Barlow', system-ui, sans-serif" font-size="14" font-weight="700">▶ Mark as Playing</text>
+
+    <rect x="372" y="140" width="136" height="44" rx="6" fill="#1a1d18" stroke="#77816c" />
+    <text x="440" y="167" text-anchor="middle" fill="#f2f4eb" font-family="'Barlow', system-ui, sans-serif" font-size="14" font-weight="600">View Game ↗</text>
+
+    <rect x="520" y="140" width="160" height="44" rx="6" fill="#1a1d18" stroke="#2c3227" />
+    <text x="600" y="167" text-anchor="middle" fill="#b6bcad" font-family="'IBM Plex Mono', monospace" font-size="12">Skip to Next →</text>
+  </g>
+
+  <!-- Right: Next in Candidate Tray -->
+  <g transform="translate(772 178)">
+    <rect width="376" height="206" rx="10" fill="#121411" stroke="#2c3227" />
+    <text x="18" y="28" fill="#8f9885" font-family="'Barlow Condensed', sans-serif" font-size="13" font-weight="600" letter-spacing="1.2">2 MORE MATCHING FILTERS</text>
+
+    <rect x="16" y="42" width="344" height="66" rx="6" fill="#1a1d18" stroke="#2c3227" />
+    <text x="28" y="68" fill="#f2f4eb" font-family="'Barlow', sans-serif" font-size="15" font-weight="600">Cyberpunk 2077</text>
+    <text x="28" y="90" fill="#b6bcad" font-family="'IBM Plex Mono', monospace" font-size="12">Playing · Paid $29.99 · Action RPG</text>
+    <text x="346" y="80" text-anchor="end" fill="#c8ed78" font-family="'IBM Plex Mono', monospace" font-size="12">Slot 01</text>
+
+    <rect x="16" y="118" width="344" height="66" rx="6" fill="#1a1d18" stroke="#2c3227" />
+    <text x="28" y="144" fill="#f2f4eb" font-family="'Barlow', sans-serif" font-size="15" font-weight="600">Hades</text>
+    <text x="28" y="166" fill="#8f9885" font-family="'IBM Plex Mono', monospace" font-size="12">Wishlist · Watch target $10.00</text>
+    <text x="346" y="156" text-anchor="end" fill="#8f9885" font-family="'IBM Plex Mono', monospace" font-size="12">Switch</text>
+  </g>
+</svg>

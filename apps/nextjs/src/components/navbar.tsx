@@ -53,28 +53,32 @@ const subscribeDesktop = () => () => undefined;
 const desktopSnapshot = () => Boolean(window.__TAURI__);
 const serverDesktopSnapshot = () => false;
 
+/** The cartridge mark with a "G" label; source: `brand/mark-mono.svg`. */
 export function BrandMark() {
   return (
     <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
-      <rect x="3" y="5" width="26" height="6" rx="1.5" fill="currentColor" />
-      <rect
-        x="3"
-        y="13"
-        width="20"
-        height="6"
-        rx="1.5"
+      <path
+        fillRule="evenodd"
+        d="M9 4.5h14a2 2 0 0 1 2 2v14l-2.5 3.5h-.5v1.2H10V24h-.5L7 20.5v-14a2 2 0 0 1 2-2ZM10 6v1h12V6H10Zm0 2v1h12V8H10Zm0 2.7a1 1 0 0 0-1 1v8.8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8.8a1 1 0 0 0-1-1H10Z"
         fill="currentColor"
-        opacity=".7"
+        opacity=".68"
       />
-      <rect
-        x="3"
-        y="21"
-        width="13"
-        height="6"
-        rx="1.5"
+      <path
+        fillRule="evenodd"
+        d="M10.4 11.2h11.2a1 1 0 0 1 1 1v7.6a1 1 0 0 1-1 1H10.4a1 1 0 0 1-1-1v-7.6a1 1 0 0 1 1-1Zm3.2 1-1.4 1.4v6.2h7.4v-4.2h-3.8v1.5h2.1v1.1H14v-4.4h3.9v.5h1.7v-2.1h-6Z"
         fill="currentColor"
-        opacity=".45"
       />
+      {[10.5, 13.5, 16.5, 19.5].map((x) => (
+        <rect
+          key={x}
+          x={x}
+          y="24"
+          width="2"
+          height="3.6"
+          rx=".6"
+          fill="currentColor"
+        />
+      ))}
     </svg>
   );
 }

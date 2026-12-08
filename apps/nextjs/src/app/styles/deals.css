@@ -570,7 +570,7 @@
   @media (width >= 1280px) {
     .deal-ledger-header,
     .deal-row {
-      grid-template-columns: 120px minmax(0, 1fr) 90px 152px 120px 222px;
+      grid-template-columns: 120px minmax(0, 1fr) 90px 142px 120px 232px;
       column-gap: 16px;
     }
   }
@@ -1522,14 +1522,13 @@
     flex: 1 1 0;
   }
 
-  @media (width < 1024px) {
-    .deal-grid .collection-chip .chip-label-full {
-      display: none;
-    }
+  /* Deals says "Wishlisted" everywhere, like its ledger rows. */
+  .deals-page .collection-chip .chip-label-full {
+    display: none;
+  }
 
-    .deal-grid .collection-chip .chip-label-short {
-      display: inline;
-    }
+  .deals-page .collection-chip .chip-label-short {
+    display: inline;
   }
 
   /* A tracked game's bookmark is filled in the signal colour. */

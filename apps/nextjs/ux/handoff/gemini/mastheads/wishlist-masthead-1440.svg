@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 228">
+  <rect width="1440" height="228" fill="#121411" />
+  <line x1="136" y1="227" x2="1304" y2="227" stroke="#2c3227" stroke-width="1" />
+
+  <!-- Left: Masthead -->
+  <text x="136" y="42" fill="#b6bcad" font-family="'IBM Plex Mono', monospace" font-size="13">
+    <tspan fill="#c8ed78" font-weight="600">1</tspan> of 4 at your price
+  </text>
+  <text x="136" y="106" fill="#f2f4eb" font-family="'Barlow Condensed', 'Arial Narrow', sans-serif" font-size="64" font-weight="700" letter-spacing="0.5">WISHLIST</text>
+  <text x="136" y="138" fill="#b6bcad" font-family="'Barlow', system-ui, sans-serif" font-size="16">
+    Set the price you’re willing to pay. Gemuzu compares 15 stores live and
+  </text>
+  <text x="136" y="160" fill="#b6bcad" font-family="'Barlow', system-ui, sans-serif" font-size="16">
+    flags games at your target or their lowest recorded price.
+  </text>
+
+  <!-- Right: Alternative A — Buy-Signal Target Gauge (works with 1 observation) -->
+  <g transform="translate(764 24)">
+    <rect width="540" height="176" rx="10" fill="#1a1d18" stroke="#2c3227" stroke-width="1" />
+
+    <!-- Header: game picker + crisp buy/wait signal -->
+    <rect x="20" y="16" width="168" height="30" rx="6" fill="#141612" stroke="#77816c" />
+    <text x="32" y="36" fill="#f2f4eb" font-family="'Barlow', system-ui, sans-serif" font-size="13" font-weight="600">Hades II</text>
+    <text x="174" y="36" text-anchor="end" fill="#b6bcad" font-family="sans-serif" font-size="12">▾</text>
+
+    <rect x="304" y="16" width="216" height="30" rx="6" fill="#252a22" />
+    <circle cx="318" cy="31" r="4" fill="#e7b96a" />
+    <text x="330" y="35" fill="#e7b96a" font-family="'IBM Plex Mono', monospace" font-size="12" font-weight="600">WAIT · $4.99 ABOVE TARGET</text>
+
+    <!-- Price-space gauge ($0 to Steam $29.99) — zero empty time axis -->
+    <text x="20" y="72" fill="#8f9885" font-family="'IBM Plex Mono', monospace" font-size="11">$0</text>
+    <text x="520" y="72" text-anchor="end" fill="#b6bcad" font-family="'IBM Plex Mono', monospace" font-size="11">STEAM $29.99</text>
+
+    <!-- Track rail -->
+    <rect x="20" y="84" width="500" height="10" rx="5" fill="#252a22" />
+    <!-- Shaded lime target buy zone ($0 -> $10.00 = 33% = 166px) -->
+    <rect x="20" y="84" width="166" height="10" rx="5" fill="#c8ed78" fill-opacity="0.32" />
+
+    <!-- Your target vertical dashed threshold ($10.00 -> x=186) -->
+    <line x1="186" y1="74" x2="186" y2="104" stroke="#c8ed78" stroke-width="2" stroke-dasharray="3 2" />
+    <text x="186" y="118" text-anchor="middle" fill="#c8ed78" font-family="'IBM Plex Mono', monospace" font-size="11" font-weight="600">TARGET $10.00</text>
+
+    <!-- Recorded low diamond ($12.49 -> x=228) -->
+    <g transform="translate(228 89) rotate(45)">
+      <rect x="-5" y="-5" width="10" height="10" fill="#1a1d18" stroke="#b6bcad" stroke-width="2" />
+    </g>
+
+    <!-- Best live price dot ($14.99 -> x=270) -->
+    <circle cx="270" cy="89" r="7" fill="#f2f4eb" stroke="#121411" stroke-width="2" />
+    <text x="270" y="71" text-anchor="middle" fill="#f2f4eb" font-family="'IBM Plex Mono', monospace" font-size="12" font-weight="600">NOW $14.99</text>
+
+    <!-- Honest provenance footer -->
+    <line x1="20" y1="134" x2="520" y2="134" stroke="#2c3227" stroke-width="1" />
+    <text x="20" y="156" fill="#b6bcad" font-family="'IBM Plex Mono', monospace" font-size="12">
+      Best now: <tspan fill="#f2f4eb" font-weight="600">Fanatical</tspan> (−$15.00 vs Steam) · ◇ Low $12.49 (Jun 2026)
+    </text>
+  </g>
+</svg>

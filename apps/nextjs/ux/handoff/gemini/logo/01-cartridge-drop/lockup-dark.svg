@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 36">
+  <rect width="144" height="36" rx="8" fill="#121411" />
+  <g transform="translate(6 2)">
+    <path
+      fill-rule="evenodd"
+      d="M8.5 5H12l1 1.5h6L20 5h3.5a2 2 0 0 1 2 2v13.5a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM10 8.5a1 1 0 0 0-1 1V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5a1 1 0 0 0-1-1H10Z"
+      fill="#b6bcad"
+    />
+    <path d="M16 18.6 11 13.8h3V10h4v3.8h3L16 18.6Z" fill="#c8ed78" />
+    <rect x="7.5" y="24.5" width="17" height="2.5" rx="1.25" fill="#c8ed78" />
+  </g>
+  <text
+    x="44"
+    y="25.5"
+    fill="#f2f4eb"
+    font-family="'Barlow Condensed', 'Arial Narrow', sans-serif"
+    font-size="23"
+    font-weight="700"
+    letter-spacing="1.2"
+  >GEMUZU</text>
+</svg>

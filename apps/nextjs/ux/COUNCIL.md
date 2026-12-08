@@ -859,3 +859,21 @@ Round 28 (Opus's list):
 Also: the Sign in menu closes on Escape/outside click on every page (picker
 hook moved to the navbar); `allTimeLow.checkedAt` is required; "saved" and
 its date never split. e2e 200/200; audit all gates.
+
+**Round 28 review (2026-12-08): 9.5 reached.** Opus **9.5** (9.52, all gates
+pass, no blocking fixes): `ux/reviews/opus-r28.md`; with astra's round-27
+9.5, both reviewers are at the goal. From here 9.5 is a floor checked at
+milestones (both reviewers on the same build), and improvements climb
+measurable metrics instead: peak CLS, layout shifts on a slow connection,
+web-design-guidelines findings, speed. Design decisions are made with the
+agent skills (`docs/agent-tooling.md`); Codex implements exact specs; Opus
+and astra still score.
+
+Step 1 (Opus r28 nits): "+N more on Wishlist" counts every hidden target hit
+(it never went past "+1"); the strip says "over target"; Deals says
+"Wishlisted" on cards and rows; the ≥1280 actions column fits the label;
+"Gemuzu's price history didn't load" says whose history failed; phone pages
+lose ~40 px of bottom space; nav badges 12 px. Also the new logo: the
+cartridge mark with a "G" label (Gemini's `05-cartridge-v2-b`) in the
+navbar, tab icon and app icons, with sources and `brand:icons` in
+`apps/nextjs/brand/`.

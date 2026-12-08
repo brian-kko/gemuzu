@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 228">
+  <rect width="1440" height="228" fill="#121411" />
+  <line x1="136" y1="227" x2="1304" y2="227" stroke="#2c3227" stroke-width="1" />
+
+  <!-- Left: Masthead -->
+  <text x="136" y="42" fill="#b6bcad" font-family="'IBM Plex Mono', monospace" font-size="13">
+    <tspan fill="#c8ed78" font-weight="600">1</tspan> of 4 at your price
+  </text>
+  <text x="136" y="106" fill="#f2f4eb" font-family="'Barlow Condensed', 'Arial Narrow', sans-serif" font-size="64" font-weight="700" letter-spacing="0.5">WISHLIST</text>
+  <text x="136" y="138" fill="#b6bcad" font-family="'Barlow', system-ui, sans-serif" font-size="16">
+    Set the price you’re willing to pay. Gemuzu compares 15 stores live and
+  </text>
+  <text x="136" y="160" fill="#b6bcad" font-family="'Barlow', system-ui, sans-serif" font-size="16">
+    flags games at your target or their lowest recorded price.
+  </text>
+
+  <!-- Right: Alternative B — Portfolio Readiness Meter + Queue -->
+  <g transform="translate(764 24)">
+    <rect width="540" height="176" rx="10" fill="#1a1d18" stroke="#2c3227" stroke-width="1" />
+    <text x="20" y="27" fill="#8f9885" font-family="'Barlow Condensed', 'Arial Narrow', sans-serif" font-size="13" font-weight="600" letter-spacing="1.4">WISHLIST BUY READINESS (4 GAMES)</text>
+    <text x="520" y="27" text-anchor="end" fill="#b6bcad" font-family="'IBM Plex Mono', monospace" font-size="11">LIVE · NO HISTORY NEEDED</text>
+
+    <!-- 4-bucket stacked meter -->
+    <rect x="20" y="38" width="500" height="10" rx="5" fill="#252a22" />
+    <rect x="20" y="38" width="122" height="10" rx="5" fill="#c8ed78" />
+    <rect x="146" y="38" width="122" height="10" rx="2" fill="#e7b96a" />
+    <rect x="272" y="38" width="122" height="10" rx="2" fill="#596150" />
+    <rect x="398" y="38" width="122" height="10" rx="5" fill="#252a22" stroke="#596150" stroke-width="1" />
+
+    <text x="20" y="66" fill="#c8ed78" font-family="'IBM Plex Mono', monospace" font-size="11">● 1 Ready</text>
+    <text x="146" y="66" fill="#e7b96a" font-family="'IBM Plex Mono', monospace" font-size="11">◐ 1 Within 20%</text>
+    <text x="272" y="66" fill="#b6bcad" font-family="'IBM Plex Mono', monospace" font-size="11">○ 1 Waiting</text>
+    <text x="398" y="66" fill="#b6bcad" font-family="'IBM Plex Mono', monospace" font-size="11">◌ 1 No target</text>
+
+    <!-- Top 3 actionable rows -->
+    <line x1="20" y1="80" x2="520" y2="80" stroke="#2c3227" stroke-width="1" />
+    <g font-family="'Barlow', system-ui, sans-serif" font-size="13">
+      <circle cx="26" cy="100" r="3.5" fill="#c8ed78" />
+      <text x="38" y="104" fill="#f2f4eb" font-weight="600">Helldivers 2</text>
+      <text x="520" y="104" text-anchor="end" fill="#c8ed78" font-family="'IBM Plex Mono', monospace" font-size="12" font-weight="600">$22.49 at Fanatical · BUY ↗</text>
+
+      <circle cx="26" cy="126" r="3.5" fill="#e7b96a" />
+      <text x="38" y="130" fill="#f2f4eb">Hades II</text>
+      <text x="520" y="130" text-anchor="end" fill="#b6bcad" font-family="'IBM Plex Mono', monospace" font-size="12">$14.99 · $4.99 above target</text>
+
+      <circle cx="26" cy="152" r="3.5" fill="#596150" />
+      <text x="38" y="156" fill="#b6bcad">Red Dead Redemption 2</text>
+      <text x="520" y="156" text-anchor="end" fill="#b6bcad" font-family="'IBM Plex Mono', monospace" font-size="12">No target · Set target</text>
+    </g>
+  </g>
+</svg>
