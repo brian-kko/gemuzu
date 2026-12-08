@@ -1297,14 +1297,48 @@
   .sample-note > span:last-child {
     @apply whitespace-nowrap;
   }
+  /* Home: what you own and wish for, then the backlog balance. */
   .collection-counts {
-    @apply text-muted-foreground flex flex-wrap gap-x-5 gap-y-1 text-sm;
+    @apply text-muted-foreground grid gap-2 text-sm;
+    width: min(100%, 22rem);
+  }
+  :is(.collection-counts-line, .backlog-legend) {
+    @apply flex flex-wrap gap-x-5 gap-y-1;
   }
   .collection-counts a:hover {
     @apply text-foreground;
   }
   .collection-counts strong {
     @apply text-foreground mr-1 font-mono font-medium tabular-nums;
+  }
+  /* A health-bar of the backlog: playing, unplayed, finished. */
+  .backlog-balance {
+    display: flex;
+    gap: 2px;
+    height: 8px;
+    overflow: hidden;
+    border-radius: 9999px;
+    background: var(--muted);
+  }
+  .backlog-balance > span {
+    min-width: 6px;
+  }
+  :is(.backlog-balance > span, .backlog-key)[data-status="playing"] {
+    background: var(--signal);
+  }
+  :is(.backlog-balance > span, .backlog-key)[data-status="backlog"] {
+    background: var(--muted-foreground);
+  }
+  :is(.backlog-balance > span, .backlog-key)[data-status="completed"] {
+    background: color-mix(in oklab, var(--muted-foreground) 40%, var(--muted));
+  }
+  .backlog-key {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
+    border-radius: 2px;
+    vertical-align: 0.05em;
   }
   /* Play next spotlight: one game large, a numbered list to switch. */
   .spotlight {

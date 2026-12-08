@@ -400,24 +400,60 @@ function PlayNext() {
   );
 }
 
-/** "3 owned · 1 playing · 2 on your wishlist", beside the heading. */
+/** "3 owned · 2 on your wishlist", then the backlog balance: a bar of what
+ * you own by status, with its counts as links (the bar alone never carries
+ * the numbers). Beside the heading, where the card deck used to be. */
 function CollectionCounts({ items }: { items: BacklogItem[] }) {
   if (!items.length) return null;
   const owned = items.filter((item) => item.isOwned);
-  const playing = owned.filter((item) => item.completionStatus === "playing");
+  const playing = owned.filter(
+    (item) => item.completionStatus === "playing",
+  ).length;
+  const finished = owned.filter(
+    (item) => item.completionStatus === "completed",
+  ).length;
+  const unplayed = owned.length - playing - finished;
   const wished = items.length - owned.length;
+  const balance = [
+    { status: "playing", count: playing, label: "playing" },
+    { status: "backlog", count: unplayed, label: "unplayed" },
+    { status: "completed", count: finished, label: "finished" },
+  ] as const;
   return (
-    <p className="collection-counts">
-      <Link href="/library">
-        <strong>{owned.length}</strong> owned
-      </Link>
-      <Link href="/library?status=playing">
-        <strong>{playing.length}</strong> playing
-      </Link>
-      <Link href="/wishlist">
-        <strong>{wished}</strong> on your wishlist
-      </Link>
-    </p>
+    <div className="collection-counts">
+      <p className="collection-counts-line">
+        <Link href="/library">
+          <strong>{owned.length}</strong> owned
+        </Link>
+        <Link href="/wishlist">
+          <strong>{wished}</strong> on your wishlist
+        </Link>
+      </p>
+      {owned.length > 0 && (
+        <>
+          <div className="backlog-balance" aria-hidden="true">
+            {balance.map(
+              ({ status, count }) =>
+                count > 0 && (
+                  <span
+                    key={status}
+                    data-status={status}
+                    style={{ flexGrow: count }}
+                  />
+                ),
+            )}
+          </div>
+          <p className="backlog-legend">
+            {balance.map(({ status, count, label }) => (
+              <Link key={status} href={`/library?status=${status}`}>
+                <span className="backlog-key" data-status={status} />
+                <strong>{count}</strong> {label}
+              </Link>
+            ))}
+          </p>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -564,12 +600,6 @@ export default function HomePage() {
   // The deck and counts render from the server (sample collection for
   // guests), so a normal visit never mounts them late. If the browser's own
   // collection differs, the sections below haven't mounted yet to be moved.
-  const dashboardDeck = isLoading
-    ? []
-    : followedGames(items).map(({ steamAppId, title }) => ({
-        steamAppId,
-        title,
-      }));
   const prices = useWishlistPrices(ready ? items : []);
   const { alerts, pending, checked, partial, refreshing, retryIncomplete } =
     prices;
@@ -602,7 +632,6 @@ export default function HomePage() {
             // doesn't move the page.
             <CollectionCounts items={isLoading ? [] : items} />
           }
-          deck={dashboardDeck}
         >
           What’s worth buying, what changed in your games, and what to play
           next. When stores respond, Gemuzu checks prices from{" "}

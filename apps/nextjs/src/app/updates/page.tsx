@@ -8,7 +8,7 @@ import { useBacklog } from "~/components/backlog-provider";
 import { followedGames } from "~/components/collection";
 import { EmptyArt } from "~/components/empty-art";
 import { PageHeading } from "~/components/game-ui";
-import { markNewsSeen, useNewsSeen } from "~/components/news-seen";
+import { markNewsSeen, readNewsSeen } from "~/components/news-seen";
 import {
   BacklogFeed,
   CollectionFeed,
@@ -28,7 +28,6 @@ export default function UpdatesPage() {
   const games = followedGames(items);
   const [selected, setSelected] = useState<number | "all">("all");
   const [tab, setTab] = useState<NewsTab>("patches");
-  const seen = useNewsSeen();
   // Posts newer than the previous visit stay marked "New" during this visit.
   const [newSince, setNewSince] = useState<number | null>(null);
   useEffect(() => {
@@ -39,12 +38,15 @@ export default function UpdatesPage() {
   }, []);
   useEffect(() => {
     if (newSince !== null) return;
-    // The stored timestamp is only readable after hydration.
+    // Read storage directly: during hydration the hook still reports the
+    // server's 0, which made every visit look like a first visit and
+    // marked everything read before you saw it.
+    const stored = readNewsSeen();
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setNewSince(seen);
+    setNewSince(stored);
     // First visit: start tracking from now rather than flagging everything.
-    if (seen === 0) markNewsSeen();
-  }, [seen, newSince]);
+    if (stored === 0) markNewsSeen();
+  }, [newSince]);
   function choose(value: number | "all") {
     setSelected(value);
     const url = value === "all" ? "/updates" : `/updates?game=${value}`;
@@ -96,7 +98,21 @@ export default function UpdatesPage() {
             </>
           ) : null
         }
-        deck={following.map(({ steamAppId, title }) => ({ steamAppId, title }))}
+        actions={
+          // Reachable from the top of the page, not just beside the tabs.
+          unread ? (
+            <button
+              type="button"
+              className="text-link"
+              onClick={() => {
+                markNewsSeen();
+                setNewSince(Date.now());
+              }}
+            >
+              Mark all as read
+            </button>
+          ) : undefined
+        }
       >
         Official patch notes and events from the games you own and watch, in one
         feed. Store promotions are left out.
@@ -241,20 +257,7 @@ export default function UpdatesPage() {
                 tab={tab}
                 onTabChange={setTab}
                 countSince={countSince}
-              >
-                {unread && (
-                  <button
-                    type="button"
-                    className="text-link"
-                    onClick={() => {
-                      markNewsSeen();
-                      setNewSince(Date.now());
-                    }}
-                  >
-                    Mark all as read
-                  </button>
-                )}
-              </CollectionFeed>
+              />
             </section>
           )}
         </div>
