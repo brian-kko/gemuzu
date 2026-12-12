@@ -1,0 +1,709 @@
+"use client";
+
+import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+
+import { toCents } from "@acme/validators";
+
+import type { useWishlistPriceChart } from "./price-chart";
+import { money, price } from "./game-ui";
+
+type CellsProps = ReturnType<typeof useWishlistPriceChart> & {
+  pending: boolean;
+  offline: boolean;
+  unavailable: boolean;
+  onRetry: () => void;
+  showRetry?: boolean;
+  onSaveTarget: (
+    steamAppId: number,
+    targetPrice: number | undefined,
+  ) => Promise<void>;
+};
+
+const monthLabel = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+const maxTargetCents = toCents(99_999_999.99);
+const amount = (cents: number) => money(cents / 100);
+/** Cell sizes in cents: the smallest that keeps the bar to 40 cells. */
+const cellSizes = [50, 100, 200, 500, 1000, 2000, 5000, 10_000, 50_000];
+/** The cells row sits this far inside the scale, so the handle never overflows. */
+const inset = 12;
+
+type Kind = "idle" | "price" | "gap" | "zone" | "hit" | "saved" | "empty";
+
+const legendText: Partial<Record<Kind, string>> = {
+  saved: "Saved vs Steam",
+  hit: "Under your target",
+  gap: "Still to drop",
+  zone: "Your target zone",
+};
+
+/**
+ * Wishlist header: one watched game as a bar of price cells from $0. Today's
+ * price fills the bar (outlined where it's already within your target, grey
+ * where it still has to drop); lime cells past it are what you save against
+ * Steam. Drag the notch, use the arrow keys, or type an exact target; nothing
+ * saves until Save. Pricing rules match the cards': a low is "Lowest ever"
+ * only from a fresh history read, a fresh CheapShark read and a current offer
+ * at or above it.
+ */
+export function TargetCells({
+  game,
+  games,
+  selectGame,
+  current,
+  target,
+  steamPrice,
+  history,
+  historyError,
+  historyRefreshFailed,
+  historyStale,
+  retryHistory,
+  pending,
+  offline,
+  unavailable,
+  onRetry,
+  showRetry = true,
+  onSaveTarget,
+}: CellsProps) {
+  const [width, setWidth] = useState(0);
+  const [draft, setDraft] = useState<{
+    game: typeof game;
+    input: string;
+    cents: number | undefined;
+  }>();
+  const [preview, setPreview] = useState<number>();
+  const [feedback, setFeedback] = useState<{
+    game: typeof game;
+    text: string;
+  }>();
+  const [saving, setSaving] = useState(false);
+
+  const figure = useRef<HTMLElement>(null);
+  const row = useRef<HTMLDivElement>(null);
+  const labels = useRef<HTMLDivElement>(null);
+  const handle = useRef<HTMLDivElement>(null);
+  const drag = useRef<{
+    id: number;
+    left: number;
+    width: number;
+    max: number;
+    cents: number;
+    frame: number;
+  }>(null);
+
+  const sameGame = (other: typeof game) =>
+    other?.steamAppId === game?.steamAppId && other?.title === game?.title;
+  const activeDraft = sameGame(draft?.game) ? draft : undefined;
+  const saved = target === undefined ? undefined : toCents(target);
+  const busy = pending && !offline;
+  const liveOffer = !busy && !offline && !unavailable ? current : undefined;
+  const free = liveOffer?.cents === 0;
+  const canEdit = Boolean(game && liveOffer && !free);
+  const readOnly = !canEdit || saving;
+  const steam =
+    liveOffer && steamPrice !== undefined ? toCents(steamPrice) : undefined;
+  const pendingTarget = (canEdit ? activeDraft?.cents : undefined) ?? saved;
+  const shownTarget = canEdit ? (preview ?? pendingTarget) : saved;
+  const dirty =
+    canEdit &&
+    activeDraft !== undefined &&
+    (activeDraft.cents !== undefined
+      ? activeDraft.cents !== saved
+      : activeDraft.input !== (target?.toString() ?? ""));
+  const handleShown = !busy && !free && shownTarget !== undefined;
+
+  const datedLow = history?.allTimeLow;
+  const allTimeLowCents = datedLow ? toCents(datedLow.price) : undefined;
+  const retained =
+    offline ||
+    !current ||
+    historyRefreshFailed ||
+    historyStale ||
+    (allTimeLowCents !== undefined && current.cents < allTimeLowCents);
+  const lowLabel =
+    !busy && datedLow
+      ? `${retained ? "Previously recorded low" : "Lowest ever"} ${price(datedLow.price)} · ${monthLabel.format(Date.parse(datedLow.date))} (CheapShark)`
+      : undefined;
+
+  // The scale: whole cells from $0 past the highest price on show. During a
+  // drag it stays put (the pending target, not the preview, sizes it).
+  const low = liveOffer ? allTimeLowCents : undefined;
+  const top =
+    1.04 *
+    Math.max(
+      steam ?? 0,
+      liveOffer?.cents ?? 0,
+      pendingTarget ?? 0,
+      low ?? 0,
+      1000,
+    );
+  const cell = cellSizes.find((size) => top / size <= 40) ?? 100_000;
+  const count = Math.ceil(top / cell);
+  const max = count * cell;
+  const x = (cents: number) => (Math.min(cents, max) / max) * width;
+  const kinds = Array.from({ length: count }, (_, index): Kind => {
+    if (!liveOffer) return "idle";
+    const mid = (index + 0.5) * cell;
+    if (mid <= liveOffer.cents)
+      return shownTarget === undefined
+        ? "price"
+        : mid <= shownTarget
+          ? "zone"
+          : "gap";
+    if (shownTarget !== undefined && mid <= shownTarget) return "hit";
+    return steam !== undefined && mid <= steam ? "saved" : "empty";
+  });
+  const legend = (["saved", "hit", "gap", "zone"] as const).filter((kind) =>
+    kinds.includes(kind),
+  );
+
+  const gap =
+    shownTarget !== undefined && liveOffer
+      ? liveOffer.cents - shownTarget
+      : undefined;
+  const atLow = Boolean(
+    shownTarget !== undefined &&
+      liveOffer &&
+      !retained &&
+      liveOffer.cents === allTimeLowCents,
+  );
+  const verdict = busy
+    ? "Checking…"
+    : offline
+      ? saved === undefined
+        ? "Offline · reconnect to check prices"
+        : `Offline · your ${amount(saved)} target is saved`
+      : !liveOffer
+        ? unavailable
+          ? "Prices return when stores respond."
+          : // The last check aged out; the summary row offers a fresh one.
+            "No current price · check again"
+        : free
+          ? "Free right now: no target needed."
+          : atLow
+            ? "Lowest ever"
+            : shownTarget === undefined
+              ? "Set a target: drag the cells or type one"
+              : gap === undefined
+                ? "Target saved"
+                : gap <= 0
+                  ? "At your price"
+                  : `${amount(gap)} above your target`;
+  const positive = free || atLow || (gap !== undefined && gap <= 0);
+  const historyStatus =
+    !busy && !offline && (liveOffer || !unavailable)
+      ? historyError
+        ? "Gemuzu’s price history didn’t load"
+        : historyRefreshFailed
+          ? "Couldn’t refresh price history"
+          : undefined
+      : undefined;
+  const saveStatus =
+    !busy && !offline && preview === undefined && sameGame(feedback?.game)
+      ? feedback?.text
+      : undefined;
+
+  useLayoutEffect(() => {
+    const element = row.current;
+    if (!element) return;
+    const measure = () => setWidth(element.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      if (drag.current) cancelAnimationFrame(drag.current.frame);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    // The first move can create a handle that was absent at pointerdown.
+    const active = drag.current;
+    if (active && handle.current && !handle.current.style.transform)
+      handle.current.style.transform = `translateX(${(active.cents / active.max) * active.width}px)`;
+    const container = labels.current;
+    if (!container) return;
+    // Keep labels centred on their markers where space allows; pack each row
+    // from both ends so neighbours never overlap and none leaves the scale.
+    const placeLabels = () => {
+      for (const labelRow of container.children) {
+        const available = labelRow.clientWidth;
+        const items = Array.from(
+          labelRow.querySelectorAll<HTMLElement>("[data-anchor]"),
+        )
+          .map((element) => ({
+            element,
+            anchor: Number(element.dataset.anchor),
+            width: element.offsetWidth,
+            left: 0,
+          }))
+          .sort((a, b) => a.anchor - b.anchor);
+        let start = 0;
+        for (const item of items) {
+          item.left = Math.max(start, item.anchor - item.width / 2);
+          start = item.left + item.width + 6;
+        }
+        let end = available;
+        for (const item of items.reverse()) {
+          item.left = Math.max(0, Math.min(item.left, end - item.width));
+          item.element.style.transform = `translateX(${item.left}px)`;
+          end = item.left - 6;
+        }
+      }
+    };
+    placeLabels();
+    const observer = new ResizeObserver(placeLabels);
+    for (const label of container.querySelectorAll("[data-anchor]"))
+      observer.observe(label);
+    return () => observer.disconnect();
+  });
+
+  function edit(
+    cents: number | undefined,
+    input = cents === undefined ? "" : String(cents / 100),
+  ) {
+    if (!game) return;
+    selectGame(game.steamAppId);
+    setFeedback(undefined);
+    setDraft({ game, cents, input });
+  }
+
+  function cancel() {
+    setDraft(undefined);
+    setFeedback(undefined);
+  }
+
+  function switchGame(steamAppId: number) {
+    if (drag.current) finishDrag(drag.current.id, false);
+    cancel();
+    selectGame(steamAppId);
+  }
+
+  function cycleGame(offset: number) {
+    const index = games.findIndex(
+      ({ steamAppId }) => steamAppId === game?.steamAppId,
+    );
+    const next = games[(index + offset + games.length) % games.length];
+    if (next) switchGame(next.steamAppId);
+  }
+
+  async function saveTarget(cents: number | undefined) {
+    if (!game || saving || drag.current) return;
+    selectGame(game.steamAppId);
+    setSaving(true);
+    setFeedback(undefined);
+    try {
+      await onSaveTarget(
+        game.steamAppId,
+        cents === undefined ? undefined : cents / 100,
+      );
+      setDraft(undefined);
+      setFeedback({ game, text: "Target saved." });
+    } catch {
+      setFeedback({ game, text: "Couldn’t save. Please try again." });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function onEditorKey(event: KeyboardEvent) {
+    if (readOnly) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      if (drag.current) finishDrag(drag.current.id, false);
+      cancel();
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      if (dirty && activeDraft.cents !== undefined)
+        void saveTarget(activeDraft.cents);
+    }
+  }
+
+  function onSliderKey(event: KeyboardEvent<HTMLDivElement>) {
+    onEditorKey(event);
+    if (readOnly || drag.current || shownTarget === undefined) return;
+    const step = event.shiftKey ? 500 : 50;
+    let next: number;
+    switch (event.key) {
+      case "ArrowLeft":
+      case "ArrowDown":
+        next = shownTarget - step;
+        break;
+      case "ArrowRight":
+      case "ArrowUp":
+        next = shownTarget + step;
+        break;
+      case "PageDown":
+        next = shownTarget - 500;
+        break;
+      case "PageUp":
+        next = shownTarget + 500;
+        break;
+      case "Home":
+        next = 0;
+        break;
+      case "End":
+        if (steam === undefined) return;
+        next = steam;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    edit(Math.min(maxTargetCents, Math.max(0, next)));
+  }
+
+  function moveDrag(clientX: number) {
+    const active = drag.current;
+    if (!active) return;
+    const raw = ((clientX - active.left) / active.width) * active.max;
+    const limit = Math.floor(Math.min(maxTargetCents, active.max) / 50) * 50;
+    active.cents = Math.min(limit, Math.max(0, Math.round(raw / 50) * 50));
+    if (handle.current)
+      handle.current.style.transform = `translateX(${(active.cents / active.max) * active.width}px)`;
+    if (active.frame === 0) {
+      active.frame = requestAnimationFrame(() => {
+        active.frame = 0;
+        setPreview(active.cents);
+      });
+    }
+  }
+
+  function startDrag(event: PointerEvent<HTMLDivElement>) {
+    if (readOnly || !game || event.button !== 0 || drag.current) return;
+    const rect = row.current?.getBoundingClientRect();
+    if (!rect?.width) return;
+    const onHandle = Boolean(handle.current?.contains(event.target as Node));
+    const offset =
+      onHandle && handle.current
+        ? event.clientX - (handle.current.getBoundingClientRect().left + 22)
+        : 0;
+    // Focus for keyboard follow-up, without the keyboard focus ring.
+    if (onHandle)
+      handle.current?.focus({
+        preventScroll: true,
+        focusVisible: false,
+      } as FocusOptions);
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    selectGame(game.steamAppId);
+    figure.current?.setAttribute("data-dragging", "");
+    drag.current = {
+      id: event.pointerId,
+      left: rect.left + offset,
+      width: rect.width,
+      max,
+      cents: pendingTarget ?? 0,
+      frame: 0,
+    };
+    if (!onHandle) moveDrag(event.clientX);
+  }
+
+  function finishDrag(id: number, commit: boolean) {
+    const active = drag.current;
+    if (active?.id !== id) return;
+    cancelAnimationFrame(active.frame);
+    drag.current = null;
+    const surface = row.current?.parentElement;
+    if (surface?.hasPointerCapture(id)) surface.releasePointerCapture(id);
+    if (commit && canEdit) edit(active.cents);
+    handle.current?.style.removeProperty("transform");
+    figure.current?.removeAttribute("data-dragging");
+    setPreview(undefined);
+  }
+
+  const at = (cents: number) => ({ "--x": `${x(cents)}px` }) as CSSProperties;
+
+  return (
+    <figure
+      ref={figure}
+      className="target-cells"
+      role="group"
+      aria-label="Price watch"
+      aria-busy={busy}
+      data-met={positive || undefined}
+      data-live={liveOffer ? "" : undefined}
+    >
+      <div className="target-cells-header">
+        {game && games.length > 1 ? (
+          <>
+            <select
+              className="target-cells-game"
+              aria-label="Game"
+              value={game.steamAppId}
+              disabled={saving}
+              onChange={(event) =>
+                switchGame(Number(event.currentTarget.value))
+              }
+            >
+              {games.map(({ steamAppId, title }) => (
+                <option key={steamAppId} value={steamAppId}>
+                  {title}
+                </option>
+              ))}
+            </select>
+            {([-1, 1] as const).map((direction) => (
+              <button
+                key={direction}
+                type="button"
+                className="target-cells-cycle"
+                aria-label={direction === -1 ? "Previous game" : "Next game"}
+                disabled={saving}
+                onClick={() => cycleGame(direction)}
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d={direction === -1 ? "m10 3-5 5 5 5" : "m6 3 5 5-5 5"}
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            ))}
+          </>
+        ) : (
+          <p className="target-cells-title">{game?.title}</p>
+        )}
+      </div>
+
+      <p className="target-cells-price">
+        {liveOffer ? (
+          // Keyed by game: switching games fades the new price in.
+          <span key={game?.steamAppId} className="target-cells-swap">
+            <strong>{price(liveOffer.cents / 100)}</strong> at {liveOffer.store}
+          </span>
+        ) : busy ? (
+          <span className="target-cells-placeholder" aria-hidden="true" />
+        ) : (
+          <strong className="target-cells-muted">No live price</strong>
+        )}
+      </p>
+      {/* The page's status line. It stays quiet while a target is being
+          edited: the slider announces its own value. */}
+      <p
+        className="target-cells-verdict"
+        role="status"
+        aria-live={dirty || preview !== undefined ? "off" : "polite"}
+        data-positive={positive || undefined}
+      >
+        {saveStatus ? `${saveStatus} ${verdict}` : verdict}
+      </p>
+
+      <div className="target-cells-scale">
+        <div
+          className="target-cells-surface"
+          data-editable={!readOnly || undefined}
+          onPointerDown={startDrag}
+          onPointerMove={(event) => {
+            if (drag.current?.id === event.pointerId && canEdit)
+              moveDrag(event.clientX);
+          }}
+          onPointerUp={(event) => finishDrag(event.pointerId, true)}
+          onPointerCancel={(event) => finishDrag(event.pointerId, false)}
+          onLostPointerCapture={(event) => finishDrag(event.pointerId, false)}
+        >
+          <div className="target-cells-row" ref={row}>
+            <div
+              key={liveOffer ? game?.steamAppId : "idle"}
+              className="target-cells-cells"
+              aria-hidden="true"
+            >
+              {kinds.map((kind, index) => (
+                <span
+                  key={index}
+                  className="target-cell"
+                  data-kind={kind}
+                  style={{ "--i": index } as CSSProperties}
+                />
+              ))}
+            </div>
+            {steam !== undefined && (
+              <span
+                className="target-cells-steam"
+                style={at(steam)}
+                aria-hidden="true"
+              />
+            )}
+            {low !== undefined && (
+              <span
+                className="target-cells-low-mark"
+                role="img"
+                aria-label={lowLabel}
+                style={at(low)}
+              />
+            )}
+            {liveOffer && (
+              <span
+                className="target-cells-now"
+                style={at(liveOffer.cents)}
+                aria-hidden="true"
+              />
+            )}
+            {handleShown && (
+              <div
+                ref={handle}
+                className="target-cells-handle"
+                style={at(pendingTarget ?? 0)}
+                role="slider"
+                tabIndex={0}
+                aria-label="Target price"
+                aria-valuemin={0}
+                aria-valuemax={max / 100}
+                aria-valuenow={shownTarget / 100}
+                aria-valuetext={`${amount(shownTarget)} target`}
+                aria-disabled={readOnly || undefined}
+                onKeyDown={onSliderKey}
+              />
+            )}
+          </div>
+        </div>
+        <div ref={labels} className="target-cells-labels" aria-hidden="true">
+          <div className="target-cells-label-row">
+            {handleShown && (
+              <span
+                className="target-cells-label target-cells-target-label"
+                data-anchor={inset + x(shownTarget)}
+              >
+                Target {amount(shownTarget)}
+              </span>
+            )}
+          </div>
+          <div className="target-cells-label-row">
+            {!busy && (
+              <span className="target-cells-label" data-anchor={inset}>
+                $0
+              </span>
+            )}
+            {liveOffer && (
+              <span
+                className="target-cells-label target-cells-now-label"
+                data-anchor={inset + x(liveOffer.cents)}
+              >
+                Now
+              </span>
+            )}
+            {steam !== undefined && (
+              <span
+                className="target-cells-label target-cells-steam-label"
+                data-anchor={inset + x(steam)}
+              >
+                Steam {amount(steam)}
+              </span>
+            )}
+            {!busy && (steam === undefined || x(steam) < width - 120) && (
+              <span
+                className="target-cells-label target-cells-max-label"
+                data-anchor={inset + width}
+              >
+                {amount(max)}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="target-cells-foot">
+        <p className="target-cells-low">{lowLabel}</p>
+        {/* Always rendered: it holds its row while prices load. */}
+        <ul className="target-cells-legend" aria-label="Key">
+          {liveOffer &&
+            legend.map((kind) => (
+              <li key={kind}>
+                <span
+                  className="target-cell"
+                  data-kind={kind}
+                  aria-hidden="true"
+                />
+                {legendText[kind]}
+              </li>
+            ))}
+        </ul>
+      </div>
+
+      <div className="target-cells-actions">
+        {canEdit && (
+          <input
+            aria-label="Target price"
+            type="number"
+            inputMode="decimal"
+            step="0.01"
+            min={0}
+            max={maxTargetCents / 100}
+            value={activeDraft?.input ?? target ?? ""}
+            placeholder="Target $"
+            disabled={saving}
+            onChange={(event) => {
+              const input = event.currentTarget;
+              edit(
+                input.validity.valid && Number.isFinite(input.valueAsNumber)
+                  ? toCents(input.valueAsNumber)
+                  : undefined,
+                input.value,
+              );
+            }}
+            onKeyDown={onEditorKey}
+          />
+        )}
+        {dirty && (
+          <>
+            <button
+              type="button"
+              className="target-cells-save"
+              disabled={saving || activeDraft.cents === undefined}
+              onClick={() => void saveTarget(activeDraft.cents)}
+            >
+              Save target
+            </button>
+            <button
+              type="button"
+              className="target-cells-cancel"
+              disabled={saving}
+              onClick={cancel}
+            >
+              Cancel
+            </button>
+          </>
+        )}
+        {historyStatus && !dirty && preview === undefined && (
+          <span className="target-cells-status">{historyStatus}</span>
+        )}
+        {historyStatus && preview === undefined && (
+          <button
+            type="button"
+            className="target-cells-link"
+            onClick={retryHistory}
+          >
+            Retry history
+          </button>
+        )}
+        {!busy && !free && saved !== undefined && !dirty && (
+          <button
+            type="button"
+            className="target-cells-link"
+            disabled={saving || offline}
+            onClick={() => void saveTarget(undefined)}
+          >
+            Clear target
+          </button>
+        )}
+        {showRetry && unavailable && !offline && !busy && (
+          <button type="button" className="target-cells-link" onClick={onRetry}>
+            Try again
+          </button>
+        )}
+      </div>
+    </figure>
+  );
+}

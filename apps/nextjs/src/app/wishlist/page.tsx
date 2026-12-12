@@ -23,7 +23,7 @@ import {
   SampleTag,
 } from "~/components/game-ui";
 import { GuestBanner } from "~/components/guest-banner";
-import { PriceChart, useWishlistPriceChart } from "~/components/price-chart";
+import { useWishlistPriceChart } from "~/components/price-chart";
 import {
   AlertBadge,
   bestOffer,
@@ -41,6 +41,7 @@ import {
   useWishlistPrices,
   watchTitle,
 } from "~/components/price-ui";
+import { TargetCells } from "~/components/target-cells";
 
 const historicalLowMonth = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -484,7 +485,7 @@ export default function WishlistPage() {
     retryIncomplete,
     refreshing,
   } = useWishlistPrices(items);
-  const chart = useWishlistPriceChart(rows, pending, offline);
+  const gauge = useWishlistPriceChart(rows, pending, offline);
   const targetsMet = alerts.filter((row) => row.alert === "TARGET_MET").length;
   const wishlist = [
     ...rows,
@@ -546,7 +547,7 @@ export default function WishlistPage() {
           : "Check prices now"}
     </button>
   );
-  const hideChart = offline || pricesUnavailable;
+  const hideLivePrices = offline || pricesUnavailable;
   const pageRetry = pausedUntil ? (
     <span className="text-muted-foreground">{nextCheckLabel(pausedUntil)}</span>
   ) : (
@@ -722,14 +723,27 @@ export default function WishlistPage() {
         }
         visual={
           hasPriceWatches && (
-            <PriceChart
-              {...chart}
+            <TargetCells
+              {...gauge}
               pending={pending && !offline}
               unavailable={pricesUnavailable || offline}
               offline={offline}
               // The summary row owns the page's one retry.
               showRetry={false}
               onRetry={() => void refresh()}
+              onSaveTarget={async (steamAppId, targetPrice) => {
+                const game = gauge.games.find(
+                  (game) => game.steamAppId === steamAppId,
+                );
+                if (!game)
+                  throw new Error("Game is no longer on the Wishlist.");
+                await save({
+                  steamAppId,
+                  title: game.title,
+                  isOwned: false,
+                  targetPrice,
+                });
+              }}
             />
           )
         }
@@ -918,7 +932,7 @@ export default function WishlistPage() {
                   key={row.item.steamAppId}
                   row={row}
                   now={now}
-                  pagePricesUnavailable={hideChart}
+                  pagePricesUnavailable={hideLivePrices}
                   pageCoverage={
                     offline ||
                     (row.state === "steam-only" && pageSteamOnly) ||
@@ -927,8 +941,8 @@ export default function WishlistPage() {
                   offline={offline}
                   pausedUntil={pausedUntil}
                   observedLow={
-                    chart.game?.steamAppId === row.item.steamAppId
-                      ? chart.observedLow
+                    gauge.game?.steamAppId === row.item.steamAppId
+                      ? gauge.observedLow
                       : undefined
                   }
                   moveBusy={moveBusy}

@@ -38,7 +38,7 @@ import {
 import { EmptyArt } from "~/components/empty-art";
 import { GameArt, PageHeading, plural, price } from "~/components/game-ui";
 import { closeOnEscape } from "~/components/picker-menus";
-import { PriceRadar } from "~/components/price-radar";
+import { HudRadar, scanRadar } from "~/components/hud-radar";
 import {
   bestOffer,
   hasFreshPrices,
@@ -882,7 +882,11 @@ export default function DealsPage() {
     (filters.maxPrice !== undefined && filters.maxPrice !== 14.99) ||
     (filters.minDiscount > 0 && filters.minDiscount !== 50) ||
     !filters.hideOwned;
-  const reset = () => change({ ...defaults, query: filters.query });
+  // Resetting the filters also has the radar sweep and ping afresh.
+  const reset = () => {
+    change({ ...defaults, query: filters.query });
+    scanRadar();
+  };
   const savedDate = formatDealDate(first?.data?.snapshotAt);
   const steamPricesSaved = steamFallback && loaded.some(isSavedDeal);
   const ties = groups.filter(
@@ -945,7 +949,7 @@ export default function DealsPage() {
         }
         visual={
           showRadar ? (
-            <PriceRadar
+            <HudRadar
               groups={groups}
               beatSteam={beatSteam}
               comparisonCoverage={comparisonCoverage}

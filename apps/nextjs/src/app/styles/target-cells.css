@@ -1,0 +1,543 @@
+/* Wishlist header: the price watch as segmented cells (target-cells.tsx).
+   Every row has a fixed height, so loading, offline and live states keep
+   the masthead still. Motion: the cells charge in when the game changes. */
+@layer components {
+  .target-cells {
+    --cells-control: 32px;
+    display: grid;
+    grid-template-rows:
+      var(--cells-control) 28px 16px 56px 16px 16px
+      var(--cells-actions, 28px);
+    row-gap: 4px;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    color: var(--foreground);
+    font-size: 13px;
+    line-height: 16px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .target-cells-header,
+  .target-cells-actions {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .target-cells-title,
+  .target-cells-game {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+  }
+
+  .target-cells-game,
+  .target-cells-cycle,
+  .target-cells-actions input,
+  .target-cells-cancel {
+    border: 1px solid var(--control-border);
+    border-radius: 6px;
+    background: var(--background);
+    color: var(--foreground);
+  }
+
+  .target-cells-game {
+    height: var(--cells-control);
+    padding-inline: 6px;
+  }
+
+  .target-cells-cycle {
+    display: grid;
+    flex: 0 0 var(--cells-control);
+    place-items: center;
+    height: var(--cells-control);
+  }
+
+  .target-cells :is(button, select):not(:disabled) {
+    cursor: pointer;
+  }
+
+  .target-cells :is(button, select, input, [role="slider"]):focus-visible {
+    outline: 2px solid var(--signal);
+    outline-offset: 2px;
+  }
+
+  .target-cells :is(button, select):disabled {
+    opacity: 0.6;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .target-cells-cycle:hover,
+    .target-cells-cancel:hover {
+      background: var(--muted);
+    }
+  }
+
+  /* Today's price leads; the verdict sits under it. */
+  .target-cells-price {
+    display: flex;
+    align-items: baseline;
+    gap: 0 6px;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--muted-foreground);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    line-height: 28px;
+  }
+
+  .target-cells-price strong {
+    color: var(--foreground);
+    font-family: var(--font-mono);
+    font-size: 24px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .target-cells-price .target-cells-muted {
+    color: var(--muted-foreground);
+    font-family: inherit;
+    font-size: 16px;
+  }
+
+  .target-cells-placeholder {
+    display: block;
+    width: 160px;
+    height: 20px;
+    align-self: center;
+    border-radius: 4px;
+    background: var(--muted);
+  }
+
+  .target-cells-verdict {
+    overflow: hidden;
+    color: var(--muted-foreground);
+    font-weight: 600;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .target-cells-verdict[data-positive] {
+    color: var(--signal);
+  }
+
+  /* Scale: target label row, the cells, then the axis labels. */
+  .target-cells-scale {
+    position: relative;
+  }
+
+  .target-cells-surface {
+    position: absolute;
+    inset: 12px 12px auto;
+    height: 32px;
+    display: grid;
+    align-items: center;
+  }
+
+  .target-cells-surface[data-editable] {
+    /* A finger pans the page; only the handle claims the gesture. */
+    touch-action: pan-y;
+    cursor: crosshair;
+  }
+
+  .target-cells-row {
+    position: relative;
+    height: 16px;
+  }
+
+  .target-cells-cells {
+    display: flex;
+    gap: 2px;
+    height: 100%;
+  }
+
+  .target-cell {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    border-radius: 2px;
+    background: var(--muted);
+    /* Cells change colour softly as the target or price moves. */
+    transition:
+      background-color 160ms var(--ease-out),
+      box-shadow 160ms var(--ease-out),
+      opacity 160ms var(--ease-out);
+  }
+
+  .target-cell[data-kind="idle"] {
+    opacity: 0.5;
+  }
+
+  .target-cell[data-kind="empty"] {
+    opacity: 0.45;
+  }
+
+  .target-cell[data-kind="price"],
+  .target-cell[data-kind="gap"] {
+    background: color-mix(in oklab, var(--muted-foreground) 55%, transparent);
+  }
+
+  .target-cell[data-kind="zone"] {
+    background: color-mix(in oklab, var(--signal) 12%, transparent);
+    box-shadow: inset 0 0 0 1px
+      color-mix(in oklab, var(--signal) 65%, transparent);
+  }
+
+  .target-cell[data-kind="saved"] {
+    background: color-mix(in oklab, var(--signal) 55%, transparent);
+  }
+
+  .target-cell[data-kind="hit"] {
+    background: var(--signal);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .target-cells-cells > .target-cell {
+      animation: target-cell-in 180ms var(--ease-out) calc(var(--i, 0) * 4ms)
+        both;
+    }
+  }
+
+  @keyframes target-cell-in {
+    from {
+      opacity: 0;
+      transform: scaleY(0.4);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    /* A soft glint runs through the savings every few seconds. */
+    .target-cell:is([data-kind="saved"], [data-kind="hit"])::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background: color-mix(in oklab, white 70%, transparent);
+      opacity: 0;
+      animation: target-cell-glint 4.8s linear calc(var(--i, 0) * 45ms)
+        infinite;
+    }
+
+    .target-cells-steam,
+    .target-cells-now,
+    .target-cells-low-mark {
+      transition: transform 300ms var(--ease-out);
+    }
+
+    /* Typed and arrow-key targets glide; a drag follows the finger. */
+    .target-cells:not([data-dragging]) .target-cells-handle {
+      transition: transform 200ms var(--ease-out);
+    }
+
+    .target-cells-swap {
+      animation: target-cells-swap 220ms var(--ease-out) both;
+    }
+
+    .target-cells-verdict {
+      transition: color 200ms var(--ease-out);
+    }
+  }
+
+  .target-cells[data-dragging] .target-cell {
+    transition-duration: 80ms;
+  }
+
+  @keyframes target-cell-glint {
+    0% {
+      opacity: 0;
+    }
+    4% {
+      opacity: 0.4;
+    }
+    12%,
+    100% {
+      opacity: 0;
+    }
+  }
+
+  @keyframes target-cells-swap {
+    from {
+      opacity: 0;
+      translate: 0 3px;
+    }
+  }
+
+  .target-cells-steam,
+  .target-cells-now,
+  .target-cells-handle {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    pointer-events: none;
+    transform: translateX(var(--x));
+  }
+
+  /* Steam: a thin tick through the cells at its true price. */
+  .target-cells-steam {
+    width: 2px;
+    height: 24px;
+    margin: -12px 0 0 -1px;
+    border-radius: 1px;
+    background: var(--foreground);
+    opacity: 0.7;
+  }
+
+  /* The recorded low: a small gem on the cells, under the target notch. */
+  .target-cells-low-mark {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    z-index: 1;
+    width: 9px;
+    height: 9px;
+    margin: -4.5px 0 0 -4.5px;
+    border: 1.5px solid var(--foreground);
+    background: var(--background);
+    pointer-events: none;
+    transform: translateX(var(--x)) rotate(45deg);
+  }
+
+  /* Today's price: a small caret under the cells. */
+  .target-cells-now {
+    width: 0;
+    height: 0;
+    margin: 4px 0 0 -5px;
+    border: 5px solid transparent;
+    border-bottom-color: var(--foreground);
+  }
+
+  /* The target notch, with a 44px grab area. */
+  .target-cells-handle {
+    z-index: 2;
+    width: 44px;
+    height: 44px;
+    margin: -22px 0 0 -22px;
+    border-radius: 6px;
+    pointer-events: auto;
+    touch-action: none;
+    cursor: grab;
+  }
+
+  .target-cells-handle::before {
+    content: "";
+    position: absolute;
+    top: 8px;
+    left: 20px;
+    width: 4px;
+    height: 28px;
+    border-radius: 2px;
+    background: var(--signal);
+    box-shadow: 0 0 0 2px var(--background);
+  }
+
+  .target-cells-handle[aria-disabled="true"] {
+    cursor: default;
+  }
+
+  .target-cells[data-dragging] {
+    user-select: none;
+  }
+
+  .target-cells[data-dragging] .target-cells-handle {
+    cursor: grabbing;
+  }
+
+  .target-cells-labels {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-rows: 14px 1fr;
+    pointer-events: none;
+  }
+
+  .target-cells-label-row {
+    position: relative;
+  }
+
+  .target-cells-label-row:last-child {
+    align-self: end;
+    height: 14px;
+  }
+
+  .target-cells-label {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: max-content;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    line-height: 14px;
+    white-space: nowrap;
+  }
+
+  .target-cells-target-label {
+    color: var(--signal);
+    font-weight: 600;
+  }
+
+  .target-cells-now-label {
+    color: var(--foreground);
+  }
+
+  .target-cells-steam-label {
+    color: var(--foreground);
+  }
+
+  .target-cells-low,
+  .target-cells-legend {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .target-cells-foot {
+    display: contents;
+  }
+
+  .target-cells-legend {
+    display: flex;
+    gap: 12px;
+  }
+
+  .target-cells-legend li {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .target-cells-legend .target-cell {
+    flex: none;
+    width: 10px;
+    height: 10px;
+  }
+
+  .target-cells-actions input {
+    width: 84px;
+    height: 28px;
+    padding-inline: 6px;
+  }
+
+  .target-cells-actions :is(.target-cells-save, .target-cells-cancel) {
+    min-height: 28px;
+    padding-inline: 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .target-cells-save {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .target-cells-save:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--primary) 88%, white);
+    }
+  }
+
+  .target-cells-status {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .target-cells-status:empty {
+    display: none;
+  }
+
+  .target-cells-link {
+    font-size: 12px;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    white-space: nowrap;
+  }
+
+  @media (pointer: coarse), (width <= 480px) {
+    .target-cells {
+      --cells-control: 44px;
+      --cells-actions: 44px;
+    }
+
+    .target-cells-link {
+      min-height: 44px;
+    }
+  }
+
+  @media (width < 900px) {
+    .wishlist-page .page-heading:has(.target-cells) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
+      padding-block: 0;
+    }
+
+    .wishlist-page .page-heading:has(.target-cells) > .page-heading-visual {
+      grid-area: auto;
+      /* Cells stay cell-sized on tablets instead of stretching. */
+      max-width: 520px;
+    }
+  }
+
+  /* Phones: the cards keep their own target field and the colours are
+     named by the verdict, so the number box and the key drop out. */
+  @media (width <= 480px) {
+    /* Price and verdict share a row to keep the masthead short. */
+    .target-cells {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-rows:
+        var(--cells-control) 28px 56px 16px
+        var(--cells-actions);
+      column-gap: 8px;
+    }
+
+    .target-cells > *,
+    .target-cells-low {
+      grid-column: 1 / -1;
+    }
+
+    .target-cells > .target-cells-price {
+      grid-column: 1;
+    }
+
+    .target-cells > .target-cells-verdict {
+      grid-row: 2;
+      grid-column: 2;
+      align-self: center;
+      max-width: 48vw;
+    }
+
+    /* Without a live price the status line says it all. */
+    .target-cells:not([data-live]) > .target-cells-price {
+      display: none;
+    }
+
+    .target-cells:not([data-live]) > .target-cells-verdict {
+      grid-column: 1 / -1;
+      max-width: none;
+    }
+
+    .target-cells-actions input,
+    .target-cells-legend {
+      display: none;
+    }
+  }
+
+  @media (width >= 900px) {
+    .page-heading-visual:has(.target-cells) {
+      width: 400px;
+    }
+  }
+}

@@ -299,76 +299,45 @@ function measure(page: Page, phone: boolean) {
       )
       .map((image) => image.alt || image.src.slice(-60));
 
+    // The Wishlist price watch: its scale labels never overlap, stay inside
+    // the figure, and keep the target above the cells and the axis below.
     const chartOverlaps = [
-      ...document.querySelectorAll(".price-chart"),
-    ].flatMap((chart) => {
-      const bands = [
-        ...chart.querySelectorAll<SVGRectElement>(".price-chart-gap"),
-      ];
-      const axisLabels = [...chart.querySelectorAll(".price-chart-axis text")];
-      const overlaps = (a: DOMRect, b: DOMRect, margin: number) =>
-        a.left - margin < b.right &&
-        a.right + margin > b.left &&
-        a.top - margin < b.bottom &&
-        a.bottom + margin > b.top;
-      const badBands = bands.flatMap((band) => {
-        const plotBottom = Number(band.ownerSVGElement?.dataset.plotBottom);
-        const issues: string[] = [];
-        if (!Number.isFinite(plotBottom) || band.y.baseVal.value < plotBottom)
-          issues.push("No data band enters the price plot");
-        const label = band.parentElement?.querySelector(
-          ".price-chart-gap-label",
-        );
-        const labelBox = label?.getBoundingClientRect();
+      ...document.querySelectorAll(".target-cells"),
+    ].flatMap((watch) => {
+      const bounds = watch.getBoundingClientRect();
+      const row = watch.querySelector(".target-cells-row");
+      const rowBox = row?.getBoundingClientRect();
+      const labels = [
+        ...watch.querySelectorAll<HTMLElement>(".target-cells-label"),
+      ].filter(visible);
+      const issues: string[] = [];
+      labels.forEach((element, index) => {
+        const box = element.getBoundingClientRect();
+        const name = element.textContent;
         if (
-          labelBox &&
-          labelBox.top + labelBox.height / 2 < band.getBoundingClientRect().top
+          box.left < bounds.left - 0.5 ||
+          box.right > bounds.right + 0.5 ||
+          box.top < bounds.top - 0.5 ||
+          box.bottom > bounds.bottom + 0.5
         )
-          issues.push("No data label center is above its band");
-        if (
-          labelBox &&
-          axisLabels.some((axis) =>
-            overlaps(labelBox, axis.getBoundingClientRect(), 3),
+          issues.push(`${name} leaves the price watch`);
+        if (rowBox) {
+          const above = element.matches(".target-cells-target-label");
+          if (above ? box.bottom > rowBox.top : box.top < rowBox.bottom)
+            issues.push(`${name} crosses the cells`);
+        }
+        for (const other of labels.slice(index + 1)) {
+          const b = other.getBoundingClientRect();
+          if (
+            box.left < b.right &&
+            box.right > b.left &&
+            box.top < b.bottom &&
+            box.bottom > b.top
           )
-        )
-          issues.push("No data label crowds an axis label");
-        return issues;
+            issues.push(`${name} intersects ${other.textContent}`);
+        }
       });
-      const bandTextOverlaps = [
-        ...chart.querySelectorAll(".price-chart-plot text"),
-      ].flatMap((text) => {
-        const margin = text.matches(".price-chart-target text") ? 3 : -1;
-        const box = text.getBoundingClientRect();
-        return bands.some((band) =>
-          overlaps(box, band.getBoundingClientRect(), margin),
-        )
-          ? [`${text.textContent} overlaps or crowds the No data band`]
-          : [];
-      });
-      const annotations = [
-        ...chart.querySelectorAll(
-          ".price-chart-target text, .price-chart-gap-label, .price-chart-today-label, .price-chart-today, .price-chart-sparse-note",
-        ),
-      ];
-      const labelOverlaps = annotations.flatMap((first, index) => {
-        const a = first.getBoundingClientRect();
-        return annotations.slice(index + 1).flatMap((second) => {
-          const b = second.getBoundingClientRect();
-          const pair = [first, second];
-          const margin = pair.some((item) => item.matches(".price-chart-today"))
-            ? 1
-            : pair.some((item) => item.matches(".price-chart-target text")) &&
-                pair.some((item) => item.matches(".price-chart-gap-label"))
-              ? 3
-              : 0;
-          return overlaps(a, b, margin)
-            ? [
-                `${first.getAttribute("class") ?? first.textContent} intersects ${second.getAttribute("class") ?? second.textContent}`,
-              ]
-            : [];
-        });
-      });
-      return [...badBands, ...bandTextOverlaps, ...labelOverlaps];
+      return issues;
     });
     const narrowFeaturedTitles = isPhone
       ? [...document.querySelectorAll(".deal-featured .deal-title")]
@@ -739,7 +708,7 @@ test("states: empty collection, filters, views, dialogs", async ({
   }
 });
 
-test("layout: Wishlist chart loading and annotations at each review width", async ({
+test("layout: Wishlist price watch states at each review width", async ({
   browser,
 }) => {
   for (const viewport of [
@@ -790,17 +759,10 @@ test("layout: Wishlist chart loading and annotations at each review width", asyn
           }),
         );
       }, theme);
-      const drawnPoints = [13, 12].map((ago) => ({
-        date: new Date(Date.now() - ago * 86_400_000)
-          .toISOString()
-          .slice(0, 10),
-        price: 20,
-        storeId: "1",
-      }));
-      let state: "drawn" | "sparse" | "outage" = "drawn";
-      let releaseHistory = () => undefined as void;
-      const historyHeld = new Promise<void>(
-        (resolve) => (releaseHistory = resolve),
+      let state: "live" | "outage" = "live";
+      let releasePrices = () => undefined as void;
+      const pricesHeld = new Promise<void>(
+        (resolve) => (releasePrices = resolve),
       );
       const t = initTRPC.create({ transformer: SuperJSON });
       const router = t.router({
@@ -808,42 +770,41 @@ test("layout: Wishlist chart loading and annotations at each review width", asyn
           getCollectionFeed: t.procedure
             .input(z.unknown())
             .query(() => ({ items: [], unavailable: [] })),
-          getGamePrices: t.procedure.input(z.unknown()).query(() => ({
-            prices:
-              state === "outage"
-                ? null
-                : {
-                    title: "Helldivers 2",
-                    currentPrice: 60,
-                    steamPrice: 60,
-                    source: "cheapshark",
-                    verifiedAt: new Date().toISOString(),
-                    offersCheckedAt: new Date().toISOString(),
-                    steamCheckedAt: new Date().toISOString(),
-                    historicalLow: null,
-                    historicalLowSource: null,
-                    deals: [
-                      {
-                        storeID: "1",
-                        dealID: "gap-fixture",
-                        price: 60,
-                        retailPrice: 60,
-                        savings: 0,
-                        url: "https://store.steampowered.com/app/553850/",
-                      },
-                    ],
-                  },
-          })),
-          getPriceHistory: t.procedure.input(z.unknown()).query(async () => {
-            await historyHeld;
-            const points = state === "drawn" ? drawnPoints : [];
+          getGamePrices: t.procedure.input(z.unknown()).query(async () => {
+            await pricesHeld;
             return {
-              points,
-              steps: [],
-              observedSince: points[0]?.date ?? null,
-              allTimeLow: null,
+              prices:
+                state === "outage"
+                  ? null
+                  : {
+                      title: "Helldivers 2",
+                      currentPrice: 39.99,
+                      steamPrice: 59.99,
+                      source: "cheapshark",
+                      verifiedAt: new Date().toISOString(),
+                      offersCheckedAt: new Date().toISOString(),
+                      steamCheckedAt: new Date().toISOString(),
+                      historicalLow: null,
+                      historicalLowSource: null,
+                      deals: [
+                        {
+                          storeID: "7",
+                          dealID: "watch-fixture",
+                          price: 39.99,
+                          retailPrice: 59.99,
+                          savings: 33,
+                          url: "https://www.gog.com/game/helldivers-2",
+                        },
+                      ],
+                    },
             };
           }),
+          getPriceHistory: t.procedure.input(z.unknown()).query(() => ({
+            points: [],
+            steps: [],
+            observedSince: null,
+            allTimeLow: null,
+          })),
         }),
       });
       await page.route("**/api/auth/get-session**", (route) =>
@@ -865,8 +826,8 @@ test("layout: Wishlist chart loading and annotations at each review width", asyn
           body: await response.text(),
         });
       });
-      const chart = page.getByRole("group", { name: "Wishlist price history" });
-      const skeletons = chart.locator('[class*="price-chart-skeleton-"]');
+      const watch = page.getByRole("group", { name: "Price watch" });
+      const status = watch.getByRole("status");
       const masthead = page.locator(".page-heading");
       const mastheadHeight = () =>
         masthead.evaluate(async (element) => {
@@ -876,100 +837,55 @@ test("layout: Wishlist chart loading and annotations at each review width", asyn
       const heights: number[] = [];
       try {
         await page.goto("/wishlist", { waitUntil: "domcontentloaded" });
-        await expect(chart.getByText("Loading price history…")).toBeVisible();
-        await expect(page.locator(".watch-current-price")).toHaveText("$60.00");
-        await expect(chart).toHaveAttribute("aria-busy", "true");
-        await expect(chart.locator(".price-chart-axis")).toBeVisible();
-        await expect(
-          chart.locator(".price-chart-skeleton-periods"),
-        ).toBeVisible();
+        await expect(watch).toHaveAttribute("aria-busy", "true");
+        await expect(status).toHaveText("Checking…");
+        await expect(watch.locator(".target-cells-row")).toBeVisible();
         heights.push(await mastheadHeight());
       } finally {
-        releaseHistory();
+        releasePrices();
       }
-      // A flat line has no height, so check the drawn path, not visibility.
-      await expect(chart.locator(".price-chart-line")).toHaveAttribute(
-        "d",
-        /\b[HLV]\s/,
+      await expect(watch.locator(".target-cells-price")).toHaveText(
+        "$39.99 at GOG",
       );
-      await settle(page);
-      await expect(chart).toHaveAttribute("aria-busy", "false");
-      await expect(skeletons).toHaveCount(0);
-      heights.push(await mastheadHeight());
+      await expect(watch).toHaveAttribute("aria-busy", "false");
+      await expect(status).toHaveText("$14.99 above your target");
       await expect(
-        page.locator(".price-chart").getByText("Your target $25.00"),
+        watch.getByText("Target $25.00", { exact: true }),
       ).toBeVisible();
-      if (viewport === "split") {
-        await expect(page.locator(".price-chart-target-note")).toBeVisible();
-        await expect(page.locator(".price-chart-target text")).toHaveCount(0);
-      }
-      await expect(page.locator(".price-chart-gap")).toHaveAttribute(
-        "height",
-        "8",
-      );
-      const gapLabel = chart.locator(
-        ".price-chart-gap-label, .price-chart-gap-note",
-      );
-      await expect(gapLabel).toHaveText("No data");
-      await expect(page.getByText(/^History unavailable$/i)).toHaveCount(0);
+      await expect(
+        watch.getByText("Steam $59.99", { exact: true }),
+      ).toBeVisible();
+      await settle(page);
+      heights.push(await mastheadHeight());
       const metrics = await measure(page, viewport === "phone");
       expect(metrics.chartOverlaps).toEqual([]);
       expect(metrics.cls).toBeLessThan(0.1);
-      const mark = chart.locator(".price-chart-today");
-      await expect(mark.locator(".price-chart-arrow")).toHaveAttribute(
-        "data-direction",
-        "up",
-      );
-      await expect(mark).toHaveAttribute("aria-description", /^Change since /);
-      await expect(mark.locator(".price-chart-focus")).toHaveCSS(
-        "opacity",
-        "0",
-      );
-      await mark.focus();
-      await expect(mark.locator(".price-chart-focus")).toHaveCSS(
-        "opacity",
-        "1",
-      );
-      await mark.blur();
       await auditPage(
         page,
         log,
-        `${viewport}-${theme}-wishlist-gap-target`,
+        `${viewport}-${theme}-wishlist-price-watch`,
         "/wishlist",
         viewport,
         theme,
       );
       if (theme === "dark") {
-        state = "sparse";
-        await page.reload({ waitUntil: "domcontentloaded" });
-        await expect(chart.locator(".price-chart-sparse-note")).toHaveText(
-          /^1 price observed( · the line starts on the second day| so far)$/,
-        );
-        await expect(chart).toHaveAttribute("aria-busy", "false");
-        await expect(skeletons).toHaveCount(0);
-        heights.push(await mastheadHeight());
-
         state = "outage";
         await page.reload({ waitUntil: "domcontentloaded" });
-        await expect(chart.getByRole("status")).toHaveText(
-          "Price history returns when store prices load.",
-        );
-        // One retry per page: the summary row owns it, not the chart.
+        await expect(status).toHaveText("Prices return when stores respond.");
+        // One retry per page: the summary row owns it, not the watch.
         await expect(
-          chart.getByRole("button", { name: "Try again" }),
+          watch.getByRole("button", { name: "Try again" }),
         ).toHaveCount(0);
         await expect(
           page
             .locator(".checked-at")
             .getByRole("button", { name: "Try again" }),
         ).toBeVisible();
-        // No periods; the saved target is drawn across the frame, labelled.
-        await expect(chart.locator(".price-chart-periods")).toHaveCount(0);
-        await expect(chart.locator(".price-chart-target-only text")).toHaveText(
-          /^\$[\d.]+ target$/,
-        );
-        await expect(chart).toHaveAttribute("aria-busy", "false");
-        await expect(skeletons).toHaveCount(0);
+        // The saved target stays labelled on the idle cells.
+        await expect(
+          watch.getByText("Target $25.00", { exact: true }),
+        ).toBeVisible();
+        await expect(watch).toHaveAttribute("aria-busy", "false");
         heights.push(await mastheadHeight());
       }
       expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(
@@ -1327,7 +1243,7 @@ test.afterAll(() => {
     "clipped text": pages
       .filter((audit) => audit.clipped.length)
       .map((audit) => audit.id),
-    "price chart labels, gap bands or today's mark overlap": pages
+    "price watch labels overlap or leave the scale": pages
       .filter((audit) => audit.chartOverlaps.length)
       .map((audit) => audit.id),
     "featured deal title below 300px on phone": pages
@@ -1390,7 +1306,9 @@ test.afterAll(() => {
               `  - small target "${value.text}" ${value.w}×${value.h}${value.inline ? " (inline)" : ""}`,
           ),
         ...audit.clipped.map((value) => `  - clipped text: "${value}"`),
-        ...audit.chartOverlaps.map((value) => `  - chart overlap: ${value}`),
+        ...audit.chartOverlaps.map(
+          (value) => `  - price watch overlap: ${value}`,
+        ),
         ...audit.narrowFeaturedTitles.map(
           (value) => `  - narrow featured title: ${value}`,
         ),
