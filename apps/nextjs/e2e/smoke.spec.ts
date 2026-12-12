@@ -1010,6 +1010,49 @@ test("Library deck links follow the visual order and open from the keyboard", as
   await expect(page).toHaveURL("/game/1086940");
 });
 
+test("Library deck cards press in, and the hand holds still for reduced motion", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const motion of ["no-preference", "reduce"] as const) {
+    await page.emulateMedia({ reducedMotion: motion });
+    await page.goto("/library");
+    const deck = page.getByRole("group", {
+      name: "Library games",
+      exact: true,
+    });
+    await expect(deck.getByRole("link")).toHaveCount(3);
+    const outer = deck.locator(".deck-card").last();
+    const resting = await outer.evaluate(
+      (element) => getComputedStyle(element).transform,
+    );
+    // Point at the first card's exposed sliver: the hand fans out, unless
+    // motion is reduced, where it would only snap.
+    const point = await deck.evaluate((element) => {
+      const hit = element.querySelector(".deck-hit");
+      if (!hit) throw new Error("Missing the first card");
+      const box = hit.getBoundingClientRect();
+      for (let y = box.top + box.height / 3; y < box.bottom; y += 8)
+        for (let x = box.left; x < box.right; x += 4)
+          if (document.elementFromPoint(x, y) === hit) return { x, y };
+      throw new Error("The first card has no exposed sliver");
+    });
+    await page.mouse.move(point.x, point.y);
+    await expect(deck.locator(".deck-card").first()).toHaveClass(/is-active/);
+    if (motion === "reduce")
+      await expect(outer).toHaveCSS("transform", resting);
+    else await expect(outer).not.toHaveCSS("transform", resting);
+    // Holding the press sinks the art (released elsewhere, so no click).
+    await page.mouse.down();
+    await expect(deck.locator(".deck-card").first().locator("img")).toHaveCSS(
+      "scale",
+      motion === "reduce" ? "none" : "0.98",
+    );
+    await page.mouse.move(0, 0);
+    await page.mouse.up();
+  }
+});
+
 test("Library deck follows the status filter and search", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
