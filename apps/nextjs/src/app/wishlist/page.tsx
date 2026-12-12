@@ -41,7 +41,7 @@ import {
   useWishlistPrices,
   watchTitle,
 } from "~/components/price-ui";
-import { TargetGauge } from "~/components/target-gauge";
+import { TargetCells } from "~/components/target-cells";
 
 const historicalLowMonth = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -723,7 +723,7 @@ export default function WishlistPage() {
         }
         visual={
           hasPriceWatches && (
-            <TargetGauge
+            <TargetCells
               {...gauge}
               pending={pending && !offline}
               unavailable={pricesUnavailable || offline}

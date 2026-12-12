@@ -8,7 +8,7 @@ import { toCents } from "@acme/validators";
 import type { useWishlistPriceChart } from "./price-chart";
 import { money, price } from "./game-ui";
 
-type GaugeProps = ReturnType<typeof useWishlistPriceChart> & {
+type CellsProps = ReturnType<typeof useWishlistPriceChart> & {
   pending: boolean;
   offline: boolean;
   unavailable: boolean;
@@ -27,40 +27,30 @@ const monthLabel = new Intl.DateTimeFormat("en-US", {
 });
 const maxTargetCents = toCents(99_999_999.99);
 const amount = (cents: number) => money(cents / 100);
-const position = (x: number) => ({ "--x": `${x}px` }) as CSSProperties;
+/** Cell sizes in cents: the smallest that keeps the bar to 40 cells. */
+const cellSizes = [50, 100, 200, 500, 1000, 2000, 5000, 10_000, 50_000];
+/** The cells row sits this far inside the scale, so the handle never overflows. */
+const inset = 12;
 
-function Verdict({ text, positive }: { text: string; positive: boolean }) {
-  const [current, setCurrent] = useState({ text, positive });
-  const [previous, setPrevious] = useState<typeof current>();
-  if (text !== current.text || positive !== current.positive) {
-    setPrevious(current);
-    setCurrent({ text, positive });
-  }
+type Kind = "idle" | "price" | "gap" | "zone" | "hit" | "saved" | "empty";
 
-  return (
-    <div className="target-gauge-verdict">
-      {previous && (
-        <span
-          key={previous.text}
-          className="target-gauge-chip"
-          data-positive={previous.positive || undefined}
-          aria-hidden="true"
-        >
-          {previous.text}
-        </span>
-      )}
-      <span
-        key={text}
-        className="target-gauge-chip"
-        data-positive={positive || undefined}
-      >
-        {text}
-      </span>
-    </div>
-  );
-}
+const legendText: Partial<Record<Kind, string>> = {
+  saved: "Saved vs Steam",
+  hit: "Under your target",
+  gap: "Still to drop",
+  zone: "Your target zone",
+};
 
-export function TargetGauge({
+/**
+ * Wishlist header: one watched game as a bar of price cells from $0. Today's
+ * price fills the bar (outlined where it's already within your target, grey
+ * where it still has to drop); lime cells past it are what you save against
+ * Steam. Drag the notch, use the arrow keys, or type an exact target; nothing
+ * saves until Save. Pricing rules match the cards': a low is "Lowest ever"
+ * only from a fresh history read, a fresh CheapShark read and a current offer
+ * at or above it.
+ */
+export function TargetCells({
   game,
   games,
   selectGame,
@@ -78,7 +68,7 @@ export function TargetGauge({
   onRetry,
   showRetry = true,
   onSaveTarget,
-}: GaugeProps) {
+}: CellsProps) {
   const [width, setWidth] = useState(0);
   const [draft, setDraft] = useState<{
     game: typeof game;
@@ -93,10 +83,9 @@ export function TargetGauge({
   const [saving, setSaving] = useState(false);
 
   const figure = useRef<HTMLElement>(null);
-  const track = useRef<HTMLDivElement>(null);
+  const row = useRef<HTMLDivElement>(null);
   const labels = useRef<HTMLDivElement>(null);
-  const pin = useRef<HTMLDivElement>(null);
-  const fill = useRef<HTMLDivElement>(null);
+  const handle = useRef<HTMLDivElement>(null);
   const drag = useRef<{
     id: number;
     left: number;
@@ -125,7 +114,7 @@ export function TargetGauge({
     (activeDraft.cents !== undefined
       ? activeDraft.cents !== saved
       : activeDraft.input !== (target?.toString() ?? ""));
-  const pinShown = !busy && !free && shownTarget !== undefined;
+  const handleShown = !busy && !free && shownTarget !== undefined;
 
   const datedLow = history?.allTimeLow;
   const allTimeLowCents = datedLow ? toCents(datedLow.price) : undefined;
@@ -137,25 +126,41 @@ export function TargetGauge({
     (allTimeLowCents !== undefined && current.cents < allTimeLowCents);
   const lowLabel =
     !busy && datedLow
-      ? retained
-        ? `Previously recorded low ${price(datedLow.price)} · ${monthLabel.format(Date.parse(datedLow.date))} (CheapShark)`
-        : `Lowest ever ${price(datedLow.price)} · ${monthLabel.format(Date.parse(datedLow.date))} (CheapShark)`
+      ? `${retained ? "Previously recorded low" : "Lowest ever"} ${price(datedLow.price)} · ${monthLabel.format(Date.parse(datedLow.date))} (CheapShark)`
       : undefined;
+
+  // The scale: whole cells from $0 past the highest price on show. During a
+  // drag it stays put (the pending target, not the preview, sizes it).
   const low = liveOffer ? allTimeLowCents : undefined;
-  const max =
-    1.05 *
-    (Math.max(
+  const top =
+    1.04 *
+    Math.max(
       steam ?? 0,
       liveOffer?.cents ?? 0,
       pendingTarget ?? 0,
-      allTimeLowCents ?? 0,
-    ) || 50);
-  const x = (cents: number) => (cents / max) * width;
-  const nowLabel = liveOffer
-    ? // Short, so it never crowds the Steam label; the store is named in the
-      // sentence under the scale.
-      `Now ${amount(liveOffer.cents)}${liveOffer.steamOnly ? " at Steam" : ""}`
-    : undefined;
+      low ?? 0,
+      1000,
+    );
+  const cell = cellSizes.find((size) => top / size <= 40) ?? 100_000;
+  const count = Math.ceil(top / cell);
+  const max = count * cell;
+  const x = (cents: number) => (Math.min(cents, max) / max) * width;
+  const kinds = Array.from({ length: count }, (_, index): Kind => {
+    if (!liveOffer) return "idle";
+    const mid = (index + 0.5) * cell;
+    if (mid <= liveOffer.cents)
+      return shownTarget === undefined
+        ? "price"
+        : mid <= shownTarget
+          ? "zone"
+          : "gap";
+    if (shownTarget !== undefined && mid <= shownTarget) return "hit";
+    return steam !== undefined && mid <= steam ? "saved" : "empty";
+  });
+  const legend = (["saved", "hit", "gap", "zone"] as const).filter((kind) =>
+    kinds.includes(kind),
+  );
+
   const gap =
     shownTarget !== undefined && liveOffer
       ? liveOffer.cents - shownTarget
@@ -164,36 +169,31 @@ export function TargetGauge({
     shownTarget !== undefined &&
       liveOffer &&
       !retained &&
-      liveOffer.cents === low,
+      liveOffer.cents === allTimeLowCents,
   );
   const verdict = busy
     ? "Checking…"
-    : free
-      ? "Free right now"
-      : atLow
-        ? "Lowest ever"
-        : shownTarget === undefined
-          ? "Set a target"
-          : gap === undefined
-            ? "Target saved"
-            : gap <= 0
-              ? "At your price"
-              : `${amount(gap)} above target`;
-  const liveLine = offline
-    ? saved === undefined
-      ? "Offline · reconnect to check prices"
-      : "Offline · your target is saved"
-    : busy
-      ? undefined
+    : offline
+      ? saved === undefined
+        ? "Offline · reconnect to check prices"
+        : `Offline · your ${amount(saved)} target is saved`
       : !liveOffer
-        ? "Prices return when stores respond."
+        ? unavailable
+          ? "Prices return when stores respond."
+          : // The last check aged out; the summary row offers a fresh one.
+            "No current price · check again"
         : free
-          ? "Free now: no target needed."
-          : shownTarget !== undefined && gap !== undefined
-            ? gap <= 0
-              ? `At ${amount(shownTarget)}: ${liveOffer.store}’s ${amount(liveOffer.cents)} meets it now.`
-              : `At ${amount(shownTarget)}: ${amount(gap)} below today’s best price (${amount(liveOffer.cents)} at ${liveOffer.store}).`
-            : undefined;
+          ? "Free right now: no target needed."
+          : atLow
+            ? "Lowest ever"
+            : shownTarget === undefined
+              ? "Set a target: drag the cells or type one"
+              : gap === undefined
+                ? "Target saved"
+                : gap <= 0
+                  ? "At your price"
+                  : `${amount(gap)} above your target`;
+  const positive = free || atLow || (gap !== undefined && gap <= 0);
   const historyStatus =
     !busy && !offline && (liveOffer || !unavailable)
       ? historyError
@@ -206,11 +206,9 @@ export function TargetGauge({
     !busy && !offline && preview === undefined && sameGame(feedback?.game)
       ? feedback?.text
       : undefined;
-  const showHistoryStatus =
-    historyStatus && canEdit && preview === undefined && !dirty && !saveStatus;
 
   useLayoutEffect(() => {
-    const element = track.current;
+    const element = row.current;
     if (!element) return;
     const measure = () => setWidth(element.clientWidth);
     measure();
@@ -223,51 +221,37 @@ export function TargetGauge({
   }, []);
 
   useLayoutEffect(() => {
-    // The first move can create a pin and fill that were absent at pointerdown.
+    // The first move can create a handle that was absent at pointerdown.
     const active = drag.current;
-    if (active) {
-      const fraction = active.cents / active.max;
-      if (pin.current && !pin.current.style.transform)
-        pin.current.style.transform = `translateX(${fraction * active.width}px)`;
-      if (fill.current && !fill.current.style.transform)
-        fill.current.style.transform = `scaleX(${fraction})`;
-    }
+    if (active && handle.current && !handle.current.style.transform)
+      handle.current.style.transform = `translateX(${(active.cents / active.max) * active.width}px)`;
     const container = labels.current;
     if (!container) return;
-    // Keep labels centered on their markers where space allows. Pack each row
-    // from both ends when nearby labels would overlap or run out of room.
+    // Keep labels centred on their markers where space allows; pack each row
+    // from both ends so neighbours never overlap and none leaves the scale.
     const placeLabels = () => {
-      for (const row of container.children) {
-        const available = row.clientWidth;
+      for (const labelRow of container.children) {
+        const available = labelRow.clientWidth;
         const items = Array.from(
-          row.querySelectorAll<HTMLElement>("[data-anchor]"),
+          labelRow.querySelectorAll<HTMLElement>("[data-anchor]"),
         )
           .map((element) => ({
             element,
             anchor: Number(element.dataset.anchor),
-            beside: element.classList.contains("target-gauge-target-label"),
             width: element.offsetWidth,
             left: 0,
           }))
           .sort((a, b) => a.anchor - b.anchor);
         let start = 0;
         for (const item of items) {
-          const centered = item.anchor - item.width / 2;
-          const right = item.anchor + 6;
-          const left = item.anchor - item.width - 6;
-          const preferred = item.beside
-            ? right + item.width <= available
-              ? right
-              : left
-            : centered;
-          item.left = Math.max(start, preferred);
-          start = item.left + item.width + 4;
+          item.left = Math.max(start, item.anchor - item.width / 2);
+          start = item.left + item.width + 6;
         }
         let end = available;
         for (const item of items.reverse()) {
           item.left = Math.max(0, Math.min(item.left, end - item.width));
           item.element.style.transform = `translateX(${item.left}px)`;
-          end = item.left - 4;
+          end = item.left - 6;
         }
       }
     };
@@ -309,7 +293,6 @@ export function TargetGauge({
 
   async function saveTarget(cents: number | undefined) {
     if (!game || saving || drag.current) return;
-
     selectGame(game.steamAppId);
     setSaving(true);
     setFeedback(undefined);
@@ -347,9 +330,11 @@ export function TargetGauge({
     let next: number;
     switch (event.key) {
       case "ArrowLeft":
+      case "ArrowDown":
         next = shownTarget - step;
         break;
       case "ArrowRight":
+      case "ArrowUp":
         next = shownTarget + step;
         break;
       case "PageDown":
@@ -378,10 +363,8 @@ export function TargetGauge({
     const raw = ((clientX - active.left) / active.width) * active.max;
     const limit = Math.floor(Math.min(maxTargetCents, active.max) / 50) * 50;
     active.cents = Math.min(limit, Math.max(0, Math.round(raw / 50) * 50));
-    const fraction = active.cents / active.max;
-    if (pin.current)
-      pin.current.style.transform = `translateX(${fraction * active.width}px)`;
-    if (fill.current) fill.current.style.transform = `scaleX(${fraction})`;
+    if (handle.current)
+      handle.current.style.transform = `translateX(${(active.cents / active.max) * active.width}px)`;
     if (active.frame === 0) {
       active.frame = requestAnimationFrame(() => {
         active.frame = 0;
@@ -392,17 +375,16 @@ export function TargetGauge({
 
   function startDrag(event: PointerEvent<HTMLDivElement>) {
     if (readOnly || !game || event.button !== 0 || drag.current) return;
-    const rect = track.current?.getBoundingClientRect();
+    const rect = row.current?.getBoundingClientRect();
     if (!rect?.width) return;
-
-    const onPin = Boolean(pin.current?.contains(event.target as Node));
+    const onHandle = Boolean(handle.current?.contains(event.target as Node));
     const offset =
-      onPin && pin.current
-        ? event.clientX - (pin.current.getBoundingClientRect().left + 22)
+      onHandle && handle.current
+        ? event.clientX - (handle.current.getBoundingClientRect().left + 22)
         : 0;
     // Focus for keyboard follow-up, without the keyboard focus ring.
-    if (onPin)
-      pin.current?.focus({
+    if (onHandle)
+      handle.current?.focus({
         preventScroll: true,
         focusVisible: false,
       } as FocusOptions);
@@ -418,7 +400,7 @@ export function TargetGauge({
       cents: pendingTarget ?? 0,
       frame: 0,
     };
-    if (!onPin) moveDrag(event.clientX);
+    if (!onHandle) moveDrag(event.clientX);
   }
 
   function finishDrag(id: number, commit: boolean) {
@@ -426,37 +408,31 @@ export function TargetGauge({
     if (active?.id !== id) return;
     cancelAnimationFrame(active.frame);
     drag.current = null;
-    const surface = track.current?.parentElement;
+    const surface = row.current?.parentElement;
     if (surface?.hasPointerCapture(id)) surface.releasePointerCapture(id);
     if (commit && canEdit) edit(active.cents);
-    pin.current?.style.removeProperty("transform");
-    fill.current?.style.removeProperty("transform");
+    handle.current?.style.removeProperty("transform");
     figure.current?.removeAttribute("data-dragging");
     setPreview(undefined);
   }
 
-  const now = nowLabel && liveOffer && (
-    <span
-      className="target-gauge-label target-gauge-now-label"
-      data-anchor={22 + x(liveOffer.cents)}
-    >
-      {nowLabel}
-    </span>
-  );
+  const at = (cents: number) => ({ "--x": `${x(cents)}px` }) as CSSProperties;
 
   return (
     <figure
       ref={figure}
-      className="target-gauge"
+      className="target-cells"
       role="group"
-      aria-label="Target gauge"
+      aria-label="Price watch"
       aria-busy={busy}
+      data-met={positive || undefined}
+      data-live={liveOffer ? "" : undefined}
     >
-      <div className="target-gauge-header">
+      <div className="target-cells-header">
         {game && games.length > 1 ? (
           <>
             <select
-              className="target-gauge-game"
+              className="target-cells-game"
               aria-label="Game"
               value={game.steamAppId}
               disabled={saving}
@@ -474,7 +450,7 @@ export function TargetGauge({
               <button
                 key={direction}
                 type="button"
-                className="target-gauge-cycle"
+                className="target-cells-cycle"
                 aria-label={direction === -1 ? "Previous game" : "Next game"}
                 disabled={saving}
                 onClick={() => cycleGame(direction)}
@@ -498,17 +474,35 @@ export function TargetGauge({
             ))}
           </>
         ) : (
-          <p className="target-gauge-title">{game?.title}</p>
+          <p className="target-cells-title">{game?.title}</p>
         )}
-        <Verdict
-          text={verdict}
-          positive={free || atLow || (gap !== undefined && gap <= 0)}
-        />
       </div>
 
-      <div className="target-gauge-scale">
+      <p className="target-cells-price">
+        {liveOffer ? (
+          <>
+            <strong>{price(liveOffer.cents / 100)}</strong> at {liveOffer.store}
+          </>
+        ) : busy ? (
+          <span className="target-cells-placeholder" aria-hidden="true" />
+        ) : (
+          <strong className="target-cells-muted">No live price</strong>
+        )}
+      </p>
+      {/* The page's status line. It stays quiet while a target is being
+          edited: the slider announces its own value. */}
+      <p
+        className="target-cells-verdict"
+        role="status"
+        aria-live={dirty || preview !== undefined ? "off" : "polite"}
+        data-positive={positive || undefined}
+      >
+        {saveStatus ? `${saveStatus} ${verdict}` : verdict}
+      </p>
+
+      <div className="target-cells-scale">
         <div
-          className="target-gauge-surface"
+          className="target-cells-surface"
           data-editable={!readOnly || undefined}
           onPointerDown={startDrag}
           onPointerMove={(event) => {
@@ -519,43 +513,48 @@ export function TargetGauge({
           onPointerCancel={(event) => finishDrag(event.pointerId, false)}
           onLostPointerCapture={(event) => finishDrag(event.pointerId, false)}
         >
-          <div className="target-gauge-track" ref={track}>
-            {pinShown && liveOffer && (
-              <div
-                ref={fill}
-                className="target-gauge-fill"
-                style={
-                  { "--fill": (pendingTarget ?? 0) / max } as CSSProperties
-                }
-              />
-            )}
+          <div className="target-cells-row" ref={row}>
+            <div
+              key={liveOffer ? game?.steamAppId : "idle"}
+              className="target-cells-cells"
+              aria-hidden="true"
+            >
+              {kinds.map((kind, index) => (
+                <span
+                  key={index}
+                  className="target-cell"
+                  data-kind={kind}
+                  style={{ "--i": index } as CSSProperties}
+                />
+              ))}
+            </div>
             {steam !== undefined && (
               <span
-                className="target-gauge-marker target-gauge-steam"
-                style={position(x(steam))}
+                className="target-cells-steam"
+                style={at(steam)}
                 aria-hidden="true"
               />
             )}
             {low !== undefined && (
               <span
-                className="target-gauge-marker target-gauge-low"
+                className="target-cells-low-mark"
                 role="img"
                 aria-label={lowLabel}
-                style={position(x(low))}
+                style={at(low)}
               />
             )}
             {liveOffer && (
               <span
-                className="target-gauge-marker target-gauge-now"
-                style={position(x(liveOffer.cents))}
+                className="target-cells-now"
+                style={at(liveOffer.cents)}
                 aria-hidden="true"
               />
             )}
-            {pinShown && (
+            {handleShown && (
               <div
-                ref={pin}
-                className="target-gauge-marker target-gauge-pin"
-                style={position(x(pendingTarget ?? 0))}
+                ref={handle}
+                className="target-cells-handle"
+                style={at(pendingTarget ?? 0)}
                 role="slider"
                 tabIndex={0}
                 aria-label="Target price"
@@ -569,65 +568,70 @@ export function TargetGauge({
             )}
           </div>
         </div>
-        <div ref={labels} className="target-gauge-labels">
-          <div className="target-gauge-label-row">
-            {pinShown && (
+        <div ref={labels} className="target-cells-labels" aria-hidden="true">
+          <div className="target-cells-label-row">
+            {handleShown && (
               <span
-                className="target-gauge-label target-gauge-target-label"
-                data-anchor={22 + x(shownTarget)}
+                className="target-cells-label target-cells-target-label"
+                data-anchor={inset + x(shownTarget)}
               >
                 Target {amount(shownTarget)}
               </span>
             )}
           </div>
-          <div className="target-gauge-label-row">
+          <div className="target-cells-label-row">
             {!busy && (
-              <span className="target-gauge-label" data-anchor={22}>
+              <span className="target-cells-label" data-anchor={inset}>
                 $0
+              </span>
+            )}
+            {liveOffer && (
+              <span
+                className="target-cells-label target-cells-now-label"
+                data-anchor={inset + x(liveOffer.cents)}
+              >
+                Now
               </span>
             )}
             {steam !== undefined && (
               <span
-                className="target-gauge-label target-gauge-steam-label"
-                data-anchor={22 + x(steam)}
+                className="target-cells-label target-cells-steam-label"
+                data-anchor={inset + x(steam)}
               >
                 Steam {amount(steam)}
               </span>
             )}
-            {/* Now always sits below the track; the target owns the row above. */}
-            {now}
-          </div>
-          <div className="target-gauge-label-row">
-            {lowLabel && (
+            {!busy && (steam === undefined || x(steam) < width - 120) && (
               <span
-                className="target-gauge-label target-gauge-low-label"
-                data-anchor={low === undefined ? 0 : 22 + x(low)}
+                className="target-cells-label target-cells-max-label"
+                data-anchor={inset + width}
               >
-                {lowLabel}
+                {amount(max)}
               </span>
             )}
           </div>
         </div>
       </div>
 
-      <div className="target-gauge-message">
-        <span role="status" aria-live="polite">
-          {showHistoryStatus ? historyStatus : (saveStatus ?? liveLine)}
-        </span>
-        {showHistoryStatus && (
-          <>
-            {" "}
-            <button
-              type="button"
-              className="target-gauge-link"
-              onClick={retryHistory}
-            >
-              Retry history
-            </button>
-          </>
-        )}
+      <div className="target-cells-foot">
+        <p className="target-cells-low">{lowLabel}</p>
+        {/* Always rendered: it holds its row while prices load. */}
+        <ul className="target-cells-legend" aria-label="Key">
+          {liveOffer &&
+            legend.map((kind) => (
+              <li key={kind}>
+                <span
+                  className="target-cell"
+                  data-kind={kind}
+                  aria-hidden="true"
+                />
+                {legendText[kind]}
+              </li>
+            ))}
+        </ul>
       </div>
-      <div className="target-gauge-actions">
+
+      <div className="target-cells-actions">
         {canEdit && (
           <input
             aria-label="Target price"
@@ -655,7 +659,7 @@ export function TargetGauge({
           <>
             <button
               type="button"
-              className="target-gauge-save"
+              className="target-cells-save"
               disabled={saving || activeDraft.cents === undefined}
               onClick={() => void saveTarget(activeDraft.cents)}
             >
@@ -663,7 +667,7 @@ export function TargetGauge({
             </button>
             <button
               type="button"
-              className="target-gauge-cancel"
+              className="target-cells-cancel"
               disabled={saving}
               onClick={cancel}
             >
@@ -671,31 +675,30 @@ export function TargetGauge({
             </button>
           </>
         )}
-        {!busy && !free && saved !== undefined && (
+        {historyStatus && !dirty && preview === undefined && (
+          <span className="target-cells-status">{historyStatus}</span>
+        )}
+        {historyStatus && preview === undefined && (
           <button
             type="button"
-            className="target-gauge-link"
+            className="target-cells-link"
+            onClick={retryHistory}
+          >
+            Retry history
+          </button>
+        )}
+        {!busy && !free && saved !== undefined && !dirty && (
+          <button
+            type="button"
+            className="target-cells-link"
             disabled={saving || offline}
             onClick={() => void saveTarget(undefined)}
           >
             Clear target
           </button>
         )}
-        {historyStatus && !showHistoryStatus && preview === undefined && (
-          <>
-            {!canEdit && <span>{historyStatus}</span>}
-            <button
-              type="button"
-              className="target-gauge-link"
-              title={canEdit ? historyStatus : undefined}
-              onClick={retryHistory}
-            >
-              Retry history
-            </button>
-          </>
-        )}
         {showRetry && unavailable && !offline && !busy && (
-          <button type="button" className="target-gauge-link" onClick={onRetry}>
+          <button type="button" className="target-cells-link" onClick={onRetry}>
             Try again
           </button>
         )}

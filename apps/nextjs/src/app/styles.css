@@ -12,7 +12,7 @@
 @import "./styles/art.css";
 @import "./styles/radar-chart.css";
 @import "./styles/hud-radar.css";
-@import "./styles/gauge.css";
+@import "./styles/target-cells.css";
 
 @source "../../../../packages/ui/src/*.{ts,tsx}";
 

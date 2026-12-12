@@ -3336,9 +3336,9 @@ test("Wishlist features the game with the most consecutive observations and hono
 }) => {
   await seedWishlistWatch(page, 100, 10);
   await page.goto("/wishlist");
-  const gauge = page.getByRole("group", { name: "Target gauge" });
+  const gauge = page.getByRole("group", { name: "Price watch" });
   const game = gauge.getByRole("combobox", { name: "Game" });
-  const low = gauge.locator(".target-gauge-low-label");
+  const low = gauge.locator(".target-cells-low");
 
   // Hades is closer to its target, but only Helldivers has consecutive observations.
   await expect(game).toHaveValue("553850");
@@ -3347,10 +3347,10 @@ test("Wishlist features the game with the most consecutive observations and hono
   );
   await game.selectOption({ label: "Hades" });
   await expect(
-    gauge.getByText("$9.99 above target", { exact: true }),
+    gauge.getByText("$9.99 above your target", { exact: true }),
   ).toBeVisible();
   await expect(gauge.getByText("Target $10.00", { exact: true })).toBeVisible();
-  await expect(low).toHaveCount(0);
+  await expect(low).toBeEmpty();
   await game.selectOption({ label: "Helldivers 2" });
   await expect(low).toHaveText(
     /^Lowest ever \$17\.99 · \w+ \d{4} \(CheapShark\)$/,
@@ -3376,9 +3376,9 @@ test("Wishlist keeps today's stored low when the live price rises", async ({
     };
   });
   await page.goto("/wishlist");
-  const gauge = page.getByRole("group", { name: "Target gauge" });
-  await expect(gauge.locator(".target-gauge-now-label")).toHaveText(
-    "Now $9.99 at Steam",
+  const gauge = page.getByRole("group", { name: "Price watch" });
+  await expect(gauge.locator(".target-cells-price")).toHaveText(
+    "$9.99 at Steam",
   );
   const low = page.locator(".watch-secondary > div").filter({
     has: page.getByText("Lowest seen", { exact: true }),
@@ -3406,7 +3406,7 @@ test("Wishlist keeps nearby gauge labels separate and inside the masthead at eve
     };
   });
   await page.goto("/wishlist");
-  const gauge = page.getByRole("group", { name: "Target gauge" });
+  const gauge = page.getByRole("group", { name: "Price watch" });
   await expect(page.getByText(/^History unavailable$/i)).toHaveCount(0);
   await expect(page.getByText("Lowest seen", { exact: true })).toBeVisible();
   await expect(
@@ -3414,10 +3414,10 @@ test("Wishlist keeps nearby gauge labels separate and inside the masthead at eve
   ).toBeVisible();
   await expect(gauge.getByText("Target $20.99", { exact: true })).toBeVisible();
   await expect(gauge.getByText("Steam $69.99", { exact: true })).toBeVisible();
-  await expect(gauge.locator(".target-gauge-now-label")).toHaveText(
-    "Now $20.99 at Steam",
+  await expect(gauge.locator(".target-cells-price")).toHaveText(
+    "$20.99 at Steam",
   );
-  await expect(gauge.locator(".target-gauge-low-label")).toContainText(
+  await expect(gauge.locator(".target-cells-low")).toContainText(
     "Lowest ever $17.99",
   );
 
@@ -3429,25 +3429,31 @@ test("Wishlist keeps nearby gauge labels separate and inside the masthead at eve
           gauge.evaluate((element) => {
             const bounds = element.getBoundingClientRect();
             const track = element
-              .querySelector(".target-gauge-track")
+              .querySelector(".target-cells-row")
               ?.getBoundingClientRect();
             const now = element
-              .querySelector(".target-gauge-now-label")
+              .querySelector(".target-cells-now-label")
+              ?.getBoundingClientRect();
+            const target = element
+              .querySelector(".target-cells-target-label")
               ?.getBoundingClientRect();
             const low = element
-              .querySelector(".target-gauge-low-label")
+              .querySelector(".target-cells-low")
               ?.getBoundingClientRect();
+            // The target label sits above the cells; Now and the low below.
             if (
               !track ||
               !now ||
+              !target ||
               !low ||
-              now.bottom > track.top ||
+              target.bottom > track.top ||
+              now.top < track.bottom ||
               low.top < track.bottom
             )
               return false;
 
             const labels = Array.from(
-              element.querySelectorAll(".target-gauge-label"),
+              element.querySelectorAll(".target-cells-label"),
               (label) => label.getBoundingClientRect(),
             );
             return labels.every(
@@ -3467,7 +3473,7 @@ test("Wishlist keeps nearby gauge labels separate and inside the masthead at eve
                   ),
             );
           }),
-        { message: `Gauge labels clear at ${width}px` },
+        { message: `Price watch labels clear at ${width}px` },
       )
       .toBe(true);
   }
@@ -3514,8 +3520,8 @@ for (const width of [390, 840, 1024, 1440]) {
         body: await response.text(),
       });
     });
-    const gauge = page.getByRole("group", { name: "Target gauge" });
-    const gaugeTrack = gauge.locator(".target-gauge-track");
+    const gauge = page.getByRole("group", { name: "Price watch" });
+    const gaugeTrack = gauge.locator(".target-cells-row");
     const height = () =>
       page.locator(".page-heading").evaluate(async (element) => {
         await document.fonts.ready;
@@ -3528,7 +3534,9 @@ for (const width of [390, 840, 1024, 1440]) {
       await expect(gauge.getByText("Checking…", { exact: true })).toBeVisible();
       await expect(gaugeTrack).toBeVisible();
       await expect(
-        gaugeTrack.locator(".target-gauge-marker, .target-gauge-fill"),
+        gaugeTrack.locator(
+          ".target-cells-handle, .target-cells-now, .target-cells-steam",
+        ),
       ).toHaveCount(0);
       heights.push(await height());
     } finally {
@@ -3544,8 +3552,8 @@ for (const width of [390, 840, 1024, 1440]) {
     await expect(
       gauge.getByText("Target $25.00", { exact: true }),
     ).toBeVisible();
-    await expect(gaugeTrack.locator(".target-gauge-marker")).toHaveCount(1);
-    await expect(gaugeTrack.locator(".target-gauge-fill")).toHaveCount(0);
+    await expect(gaugeTrack.locator(".target-cells-handle")).toHaveCount(1);
+    await expect(gaugeTrack.locator(".target-cells-now")).toHaveCount(0);
     heights.push(await height());
 
     storesAvailable = true;
@@ -3554,8 +3562,8 @@ for (const width of [390, 840, 1024, 1440]) {
       .locator(".checked-at")
       .getByRole("button", { name: "Try again" })
       .click();
-    await expect(gauge.locator(".target-gauge-now-label")).toHaveText(
-      "Now $19.99 at Steam",
+    await expect(gauge.locator(".target-cells-price")).toHaveText(
+      "$19.99 at Steam",
     );
     await expect(gauge).toHaveAttribute("aria-busy", "false");
     heights.push(await height());
@@ -3565,7 +3573,7 @@ for (const width of [390, 840, 1024, 1440]) {
       { ago: 12, price: 30, storeId: "1" },
     ]);
     await page.reload();
-    await expect(gauge.locator(".target-gauge-low-label")).toContainText(
+    await expect(gauge.locator(".target-cells-low")).toContainText(
       "Lowest ever $17.99",
     );
     await expect(gauge).toHaveAttribute("aria-busy", "false");
@@ -3695,7 +3703,7 @@ test("wishlist shows skeleton cards in title order and fills them in place", asy
   const watch = cards.filter({
     has: page.getByRole("heading", { name: "Helldivers 2", exact: true }),
   });
-  const gauge = page.getByRole("group", { name: "Target gauge" });
+  const gauge = page.getByRole("group", { name: "Price watch" });
   const gaugeHeight = () =>
     gauge.evaluate((element) => element.getBoundingClientRect().height);
   const cardPositions = () =>
@@ -3718,23 +3726,23 @@ test("wishlist shows skeleton cards in title order and fills them in place", asy
       watch.locator('[data-field="target"] .watch-skeleton'),
     ).toHaveCount(0);
     await expect(gauge).toHaveAttribute("aria-busy", "true");
-    await expect(gauge.locator(".target-gauge-track")).toBeVisible();
+    await expect(gauge.locator(".target-cells-row")).toBeVisible();
     loadingGaugeHeight = await gaugeHeight();
     await expect(watch.locator(".watch-skeleton-price")).toBeVisible();
     await expect(cards.first().locator(".watch-skeleton-price")).toBeVisible();
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
     loadingPositions = await cardPositions();
     release();
-    await expect(gauge.locator(".target-gauge-now-label")).toHaveText(
-      "Now $19.99 at Steam",
+    await expect(gauge.locator(".target-cells-price")).toHaveText(
+      "$19.99 at Steam",
     );
-    await expect(gauge.locator(".target-gauge-low-label")).toHaveCount(0);
+    await expect(gauge.locator(".target-cells-low")).toBeEmpty();
   } finally {
     release();
     releaseHistory();
   }
   await expect(watch.locator('[data-alert-state="TARGET_MET"]')).toBeVisible();
-  await expect(gauge.locator(".target-gauge-low-label")).toContainText(
+  await expect(gauge.locator(".target-cells-low")).toContainText(
     "Lowest ever $17.99",
   );
   expect(
@@ -3850,14 +3858,14 @@ for (const scenario of [
       await expect(page.locator(".page-stat")).toHaveText(
         "Prices refresh when you reconnect",
       );
-      const gauge = page.getByRole("group", { name: "Target gauge" });
+      const gauge = page.getByRole("group", { name: "Price watch" });
       await expect(
         gauge.getByText("Target $25.00", { exact: true }),
       ).toBeVisible();
       await expect(gauge.getByRole("status")).toHaveText(
-        "Offline · your target is saved",
+        "Offline · your $25.00 target is saved",
       );
-      await expect(gauge.locator(".target-gauge-now")).toHaveCount(0);
+      await expect(gauge.locator(".target-cells-now")).toHaveCount(0);
       await expect(gauge).not.toContainText("reconnect");
       // The missing-price message is one compact line.
       const missing = await cards
@@ -3905,15 +3913,15 @@ for (const scenario of [
           { exact: true },
         ),
       ).toBeVisible();
-      const gauge = page.getByRole("group", { name: "Target gauge" });
+      const gauge = page.getByRole("group", { name: "Price watch" });
       if (scenario === "unavailable") {
         await expect(gauge.getByRole("status")).toHaveText(
           "Prices return when stores respond.",
         );
-        await expect(gauge.locator(".target-gauge-track")).toBeVisible();
-        await expect(gauge.locator(".target-gauge-marker")).toHaveCount(1);
-        await expect(gauge.locator(".target-gauge-pin")).toBeVisible();
-        await expect(gauge.locator(".target-gauge-now")).toHaveCount(0);
+        await expect(gauge.locator(".target-cells-row")).toBeVisible();
+        await expect(gauge.locator(".target-cells-handle")).toHaveCount(1);
+        await expect(gauge.locator(".target-cells-handle")).toBeVisible();
+        await expect(gauge.locator(".target-cells-now")).toHaveCount(0);
         // The summary row owns the page's retry.
         await expect(
           gauge.getByRole("button", { name: "Try again" }),
@@ -3971,9 +3979,9 @@ for (const scenario of [
         unchecked.locator('[data-alert-state="UNKNOWN"]'),
       ).toBeVisible();
       if (scenario === "unavailable-with-history") {
-        const low = gauge.locator(".target-gauge-low-label");
+        const low = gauge.locator(".target-cells-low");
         await expect(low).toContainText("Previously recorded low $17.99");
-        await expect(gauge.locator(".target-gauge-now")).toHaveCount(0);
+        await expect(gauge.locator(".target-cells-now")).toHaveCount(0);
         await expect(gauge.getByText(/^Now /)).toHaveCount(0);
         const gaugeHeight = (await gauge.boundingBox())?.height;
         recovered = true;
@@ -3981,8 +3989,8 @@ for (const scenario of [
           .locator(".checked-at")
           .getByRole("button", { name: "Try again" })
           .click();
-        await expect(gauge.locator(".target-gauge-now-label")).toHaveText(
-          "Now $19.99 at Steam",
+        await expect(gauge.locator(".target-cells-price")).toHaveText(
+          "$19.99 at Steam",
         );
         await expect(low).toContainText("Lowest ever $17.99");
         expect((await gauge.boundingBox())?.height).toBe(gaugeHeight);
@@ -4006,9 +4014,9 @@ for (const scenario of [
         "$25.00",
       );
       if (scenario === "free") {
-        const gauge = page.getByRole("group", { name: "Target gauge" });
-        await expect(gauge.locator(".target-gauge-now-label")).toHaveText(
-          "Now $0.00 at Steam · other stores paused",
+        const gauge = page.getByRole("group", { name: "Price watch" });
+        await expect(gauge.locator(".target-cells-price")).toHaveText(
+          "Free at Steam",
         );
         await expect(gauge.getByRole("slider")).toHaveCount(0);
         await expect(gauge).not.toContainText(/your target/i);
@@ -5804,17 +5812,19 @@ for (const signedIn of [false, true]) {
       ),
     ).toHaveCount(0);
     await expect(card).not.toContainText("under your target");
-    const gauge = page.getByRole("group", { name: "Target gauge" });
-    await expect(gauge.locator(".target-gauge-now")).toBeVisible();
+    const gauge = page.getByRole("group", { name: "Price watch" });
+    await expect(gauge.locator(".target-cells-now")).toBeVisible();
     if (signedIn) {
       const picker = gauge.getByRole("combobox", { name: "Game" });
       await expect(picker).toHaveValue("424243");
       await expect(picker.locator("option:checked")).toHaveText("Example");
     } else {
-      await expect(gauge.locator(".target-gauge-title")).toHaveText("Example");
+      await expect(gauge.locator(".target-cells-title")).toHaveText("Example");
     }
     await expect(gauge).not.toContainText("Example Deluxe Edition");
-    await expect(gauge).not.toContainText(/at your price|above target/i);
+    await expect(gauge).not.toContainText(
+      /at your price|above (your )?target/i,
+    );
     await expect(gauge.getByRole("slider")).toHaveCount(0);
     await page.getByTestId("nav-home").click();
     const row = page.locator(".watch-row").filter({ has: example });
@@ -6171,8 +6181,8 @@ test("going offline qualifies the gauge's low as previously recorded", async ({
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/wishlist");
-  const gauge = page.getByRole("group", { name: "Target gauge" });
-  const note = gauge.locator(".target-gauge-low-label");
+  const gauge = page.getByRole("group", { name: "Price watch" });
+  const note = gauge.locator(".target-cells-low");
   await expect(note).toContainText("Lowest ever $17.99");
   await page.evaluate(() => {
     Object.defineProperty(navigator, "onLine", {
@@ -6181,8 +6191,8 @@ test("going offline qualifies the gauge's low as previously recorded", async ({
     });
     window.dispatchEvent(new Event("offline"));
   });
-  await expect(gauge.locator(".target-gauge-now")).toHaveCount(0);
-  await expect(gauge.locator(".target-gauge-low")).toHaveCount(0);
+  await expect(gauge.locator(".target-cells-now")).toHaveCount(0);
+  await expect(gauge.locator(".target-cells-low-mark")).toHaveCount(0);
   await expect(note).toBeVisible();
   await expect(note).toContainText("Previously recorded low $17.99");
   await expect(note).not.toContainText("Lowest ever");
@@ -6218,7 +6228,7 @@ test("offline with no target, the gauge offers reconnect wording", async ({
     });
     window.dispatchEvent(new Event("offline"));
   });
-  const gauge = page.getByRole("group", { name: "Target gauge" });
+  const gauge = page.getByRole("group", { name: "Price watch" });
   await expect(gauge.getByRole("status")).toHaveText(
     "Offline · reconnect to check prices",
   );
@@ -6231,11 +6241,11 @@ test("a failed history read keeps the CheapShark low beside Retry history", asyn
   await page.setViewportSize({ width: 1440, height: 900 });
   historyUnavailable.add(page);
   await page.goto("/wishlist");
-  const gauge = page.getByRole("group", { name: "Target gauge" });
+  const gauge = page.getByRole("group", { name: "Price watch" });
   await expect(
     gauge.getByRole("button", { name: "Retry history" }),
   ).toBeVisible();
-  await expect(gauge.locator(".target-gauge-low-label")).toContainText(
+  await expect(gauge.locator(".target-cells-low")).toContainText(
     "Lowest ever $17.99",
   );
 });
@@ -6472,12 +6482,12 @@ test("the gauge qualifies the low by the selected game's own check", async ({
       : fixturePrices(id),
   );
   await page.goto("/wishlist");
-  const gauge = page.getByRole("group", { name: "Target gauge" });
-  await expect(gauge.locator(".target-gauge-game")).toHaveValue("553850");
-  await expect(gauge.locator(".target-gauge-low-label")).toContainText(
+  const gauge = page.getByRole("group", { name: "Price watch" });
+  await expect(gauge.locator(".target-cells-game")).toHaveValue("553850");
+  await expect(gauge.locator(".target-cells-low")).toContainText(
     "Previously recorded low $17.99",
   );
-  await expect(gauge.locator(".target-gauge-low-label")).not.toContainText(
+  await expect(gauge.locator(".target-cells-low")).not.toContainText(
     "Lowest ever",
   );
 });
@@ -6500,9 +6510,9 @@ test("an aged-out history read qualifies the low until it is read again", async 
   );
   historyLowCheckedAt.set(page, () => Date.now() + offset);
   await page.goto("/wishlist");
-  const gauge = page.getByRole("group", { name: "Target gauge" });
-  const note = gauge.locator(".target-gauge-low-label");
-  const marker = gauge.locator(".target-gauge-low");
+  const gauge = page.getByRole("group", { name: "Price watch" });
+  const note = gauge.locator(".target-cells-low");
+  const marker = gauge.locator(".target-cells-low-mark");
   await expect(note).toContainText("Lowest ever $17.99");
   await expect(marker).toHaveAttribute("aria-label", /^Lowest ever \$17\.99/);
   // Past the history's 5-minute freshness the offer rechecks on its own
@@ -6520,7 +6530,7 @@ test("an aged-out history read qualifies the low until it is read again", async 
   );
   await page.clock.fastForward(6 * 60_000);
   await offerRecheck;
-  await expect(gauge.locator(".target-gauge-now")).toBeVisible();
+  await expect(gauge.locator(".target-cells-now")).toBeVisible();
   await expect(note).toContainText("Previously recorded low $17.99");
   await expect(note).not.toContainText("Lowest ever");
   await expect(marker).toHaveAttribute(
@@ -6550,9 +6560,9 @@ test("a low from a reused CheapShark read is qualified when that read ages out",
   let lowCheckedAt = loadedAt - 4 * 60_000;
   historyLowCheckedAt.set(page, () => lowCheckedAt);
   await page.goto("/wishlist");
-  const gauge = page.getByRole("group", { name: "Target gauge" });
-  const note = gauge.locator(".target-gauge-low-label");
-  const marker = gauge.locator(".target-gauge-low");
+  const gauge = page.getByRole("group", { name: "Price watch" });
+  const note = gauge.locator(".target-cells-low");
+  const marker = gauge.locator(".target-cells-low-mark");
   await expect(note).toContainText("Lowest ever $17.99");
   let release: () => void = () => undefined;
   heldHistory.set(
@@ -6586,8 +6596,8 @@ test("a failing history re-read is tried once per offer check and leaves Retry h
     fixturePrices(id, Date.now() + offset),
   );
   await page.goto("/wishlist");
-  const gauge = page.getByRole("group", { name: "Target gauge" });
-  await expect(gauge.locator(".target-gauge-low")).toBeVisible();
+  const gauge = page.getByRole("group", { name: "Price watch" });
+  await expect(gauge.locator(".target-cells-low-mark")).toBeVisible();
   const readsBefore = historyReads.get(page)?.get(553850) ?? 0;
   brokenHistory.add(page);
   offset = 6 * 60_000;
@@ -6596,7 +6606,7 @@ test("a failing history re-read is tried once per offer check and leaves Retry h
   );
   await page.clock.fastForward(6 * 60_000);
   await offerRecheck;
-  await expect(gauge.getByRole("status")).toHaveText(
+  await expect(gauge.locator(".target-cells-status")).toHaveText(
     "Couldn’t refresh price history",
   );
   await expect(
@@ -6608,7 +6618,7 @@ test("a failing history re-read is tried once per offer check and leaves Retry h
   expect((historyReads.get(page)?.get(553850) ?? 0) - readsBefore).toBe(1);
   // Switching to another game and back doesn't retry the same offer check.
   const hadesBefore = historyReads.get(page)?.get(1145360) ?? 0;
-  const select = gauge.locator(".target-gauge-game");
+  const select = gauge.locator(".target-cells-game");
   await select.selectOption("1145360");
   await expect
     .poll(() => (historyReads.get(page)?.get(1145360) ?? 0) - hadesBefore)
@@ -6641,9 +6651,9 @@ test("a fresh offer below the recorded low doesn't call the old low the lowest e
     id === 553850 ? watchPriceReads(id, now, now) : fixturePrices(id),
   );
   await page.goto("/wishlist");
-  const gauge = page.getByRole("group", { name: "Target gauge" });
-  await expect(gauge.locator(".target-gauge-game")).toHaveValue("553850");
-  const note = gauge.locator(".target-gauge-low-label");
+  const gauge = page.getByRole("group", { name: "Price watch" });
+  await expect(gauge.locator(".target-cells-game")).toHaveValue("553850");
+  const note = gauge.locator(".target-cells-low");
   await expect(note).toContainText("Previously recorded low $17.99");
   await expect(note).not.toContainText("Lowest ever");
 });
@@ -6654,8 +6664,8 @@ test("a failed history refresh keeps the recorded low, says so, and Retry histor
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.clock.install();
   await page.goto("/wishlist");
-  const gauge = page.getByRole("group", { name: "Target gauge" });
-  await expect(gauge.locator(".target-gauge-low")).toBeVisible();
+  const gauge = page.getByRole("group", { name: "Price watch" });
+  await expect(gauge.locator(".target-cells-low-mark")).toBeVisible();
   failingHistory.add(page);
   // Past the history's 5-minute freshness, a reconnect refetches it.
   await page.clock.fastForward(6 * 60_000);
@@ -6670,20 +6680,22 @@ test("a failed history refresh keeps the recorded low, says so, and Retry histor
     set(false);
     set(true);
   });
-  await expect(gauge.getByRole("status")).toHaveText(
+  await expect(gauge.locator(".target-cells-status")).toHaveText(
     "Couldn’t refresh price history",
   );
-  await expect(gauge.locator(".target-gauge-low")).toBeVisible();
-  await expect(gauge.locator(".target-gauge-low-label")).toContainText(
+  // The offer aged out too: no live price, so no verdict and no low mark,
+  // but the recorded low stays named.
+  await expect(gauge.getByRole("status")).toHaveText(
+    "No current price · check again",
+  );
+  await expect(gauge.locator(".target-cells-low")).toContainText(
     "Previously recorded low",
   );
   await gauge.getByRole("button", { name: "Retry history" }).click();
   await expect(
     gauge.getByRole("button", { name: "Retry history" }),
   ).toHaveCount(0);
-  await expect(gauge.getByRole("status")).not.toHaveText(
-    "Couldn’t refresh price history",
-  );
+  await expect(gauge.locator(".target-cells-status")).toHaveCount(0);
   const errors = browserErrors.get(page) ?? [];
   errors.splice(
     0,
@@ -6700,23 +6712,23 @@ test("a failed price history offers Retry history and keeps the current price", 
   await page.setViewportSize({ width: 1440, height: 900 });
   failingHistory.add(page);
   await page.goto("/wishlist");
-  const gauge = page.getByRole("group", { name: "Target gauge" });
-  await expect(gauge.getByRole("status")).toHaveText(
+  const gauge = page.getByRole("group", { name: "Price watch" });
+  await expect(gauge.locator(".target-cells-status")).toHaveText(
     "Gemuzu’s price history didn’t load",
   );
   const retry = gauge.getByRole("button", { name: "Retry history" });
   await expect(retry).toBeVisible();
-  await expect(gauge.locator(".target-gauge-now-label")).toHaveText(
-    "Now $19.99 at Steam",
+  await expect(gauge.locator(".target-cells-price")).toHaveText(
+    "$19.99 at Steam",
   );
   await retry.click();
   await expect(
     gauge.getByRole("button", { name: "Retry history" }),
   ).toHaveCount(0);
-  await expect(gauge.locator(".target-gauge-now-label")).toHaveText(
-    "Now $19.99 at Steam",
+  await expect(gauge.locator(".target-cells-price")).toHaveText(
+    "$19.99 at Steam",
   );
-  await expect(gauge.locator(".target-gauge-low-label")).toContainText(
+  await expect(gauge.locator(".target-cells-low")).toContainText(
     "Lowest ever $17.99",
   );
   // The deliberate history failure is the only expected error.
@@ -7151,13 +7163,13 @@ test("Deals gives no wishlist verdict when both prices have aged out", async ({
   await expect(strip).not.toContainText("Nothing on your wishlist");
 });
 
-// Target gauge (replaces the Wishlist price chart)
-test("Target gauge moves the pin with the keyboard and Escape discards the draft", async ({
+// Price watch cells (replace the Wishlist price chart)
+test("Price watch moves the pin with the keyboard and Escape discards the draft", async ({
   page,
 }) => {
   await seedWishlistWatch(page, 15);
   await page.goto("/wishlist");
-  const gauge = page.getByRole("group", { name: "Target gauge" });
+  const gauge = page.getByRole("group", { name: "Price watch" });
   const pin = gauge.getByRole("slider", { name: "Target price" });
   await expect(pin).toHaveAttribute("aria-valuenow", "15");
   await pin.press("ArrowRight");
@@ -7179,7 +7191,7 @@ test("Target gauge moves the pin with the keyboard and Escape discards the draft
   );
 });
 
-test("Target gauge previews a drag and saves the confirmed target to the Wishlist card", async ({
+test("Price watch previews a drag and saves the confirmed target to the Wishlist card", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -7197,17 +7209,16 @@ test("Target gauge previews a drag and saves the confirmed target to the Wishlis
     };
   });
   await page.goto("/wishlist");
-  const gauge = page.getByRole("group", { name: "Target gauge" });
+  const gauge = page.getByRole("group", { name: "Price watch" });
   const pin = gauge.getByRole("slider", { name: "Target price" });
   const status = gauge.getByRole("status");
-  await expect(gauge.locator(".target-gauge-now-label")).toHaveText(
-    "Now $14.99 at Fanatical",
+  await expect(gauge.locator(".target-cells-price")).toHaveText(
+    "$14.99 at Fanatical",
   );
   await expect(pin).toHaveAttribute("aria-valuenow", "25");
-  const track = await gauge.locator(".target-gauge-track").boundingBox();
+  const track = await gauge.locator(".target-cells-row").boundingBox();
   const pinBox = await pin.boundingBox();
-  if (!track || !pinBox)
-    throw new Error("Target gauge track or pin is missing");
+  if (!track || !pinBox) throw new Error("Price watch track or pin is missing");
   const max = Number(await pin.getAttribute("aria-valuemax"));
   const y = track.y + track.height / 2;
   const targetX = (target: number) => track.x + (target / max) * track.width;
@@ -7215,25 +7226,72 @@ test("Target gauge previews a drag and saves the confirmed target to the Wishlis
   await page.mouse.move(pinBox.x + pinBox.width / 2, y);
   await page.mouse.down();
   await page.mouse.move(targetX(14), y, { steps: 8 });
-  await expect(status).toHaveText(
-    "At $14.00: $0.99 below today’s best price ($14.99 at Fanatical).",
-  );
+  await expect(status).toHaveText("$0.99 above your target");
+  // The status line stays quiet while the target is being dragged.
+  await expect(status).toHaveAttribute("aria-live", "off");
   await page.mouse.move(targetX(15), y, { steps: 4 });
-  await expect(status).toHaveText(
-    "At $15.00: Fanatical’s $14.99 meets it now.",
-  );
+  await expect(status).toHaveText("At your price");
   await page.mouse.up();
 
   const cardTarget = page.locator('.watch-card [data-field="target"]');
   await expect(cardTarget).toContainText("$25.00");
   await gauge.getByRole("button", { name: "Save target" }).click();
-  await expect(status).toHaveText("Target saved.");
+  await expect(status).toHaveText("Target saved. At your price");
+  await expect(status).toHaveAttribute("aria-live", "polite");
   await page.reload();
   await expect(pin).toHaveAttribute("aria-valuenow", "15");
   await expect(cardTarget).toContainText("$15.00");
 });
 
-test("Target gauge shows a free game without a slider", async ({ page }) => {
+test("Price watch takes an exact target, plots Steam at its own price and lets a finger pan the page", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await seedWishlistWatch(page, 25);
+  await page.goto("/wishlist");
+  const gauge = page.getByRole("group", { name: "Price watch" });
+  const input = gauge.getByRole("spinbutton", { name: "Target price" });
+  await expect(gauge.locator(".target-cells-price")).toHaveText(
+    "$19.99 at Steam",
+  );
+  // Typing previews the exact amount; nothing saves until Save.
+  await input.fill("19.99");
+  await expect(gauge.getByText("Target $19.99", { exact: true })).toBeVisible();
+  await expect(gauge.getByRole("status")).toHaveText("At your price");
+  const cardTarget = page.locator('.watch-card [data-field="target"]');
+  await expect(cardTarget).toContainText("$25.00");
+  await input.press("Enter");
+  await expect(gauge.getByRole("status")).toHaveText(
+    "Target saved. At your price",
+  );
+  await expect(cardTarget).toContainText("$19.99");
+
+  // Steam sits at its true price, short of the scale's end, which is
+  // labelled on its own when there's room.
+  const row = await gauge.locator(".target-cells-row").boundingBox();
+  const steam = await gauge.locator(".target-cells-steam").boundingBox();
+  const max = Number(
+    await gauge.getByRole("slider").getAttribute("aria-valuemax"),
+  );
+  if (!row || !steam) throw new Error("Price watch scale is missing");
+  const steamPrice = 24.99;
+  expect(
+    Math.abs(
+      steam.x + steam.width / 2 - (row.x + (steamPrice / max) * row.width),
+    ),
+  ).toBeLessThanOrEqual(2);
+  if (steamPrice / max < 0.7)
+    await expect(gauge.locator(".target-cells-max-label")).toBeVisible();
+
+  // Only the handle claims touch gestures; the bar lets the page scroll.
+  await expect(gauge.locator(".target-cells-surface")).toHaveCSS(
+    "touch-action",
+    "pan-y",
+  );
+  await expect(gauge.getByRole("slider")).toHaveCSS("touch-action", "none");
+});
+
+test("Price watch shows a free game without a slider", async ({ page }) => {
   await seedWishlistWatch(page, 25);
   priceFixtureOverrides.set(page, (id) => {
     const prices = fixturePrices(id);
@@ -7245,12 +7303,12 @@ test("Target gauge shows a free game without a slider", async ({ page }) => {
     };
   });
   await page.goto("/wishlist");
-  const gauge = page.getByRole("group", { name: "Target gauge" });
-  await expect(
-    gauge.getByText("Free right now", { exact: true }),
-  ).toBeVisible();
+  const gauge = page.getByRole("group", { name: "Price watch" });
+  await expect(gauge.locator(".target-cells-price")).toHaveText(
+    "Free at Steam",
+  );
   await expect(gauge.getByRole("status")).toHaveText(
-    "Free now: no target needed.",
+    "Free right now: no target needed.",
   );
   await expect(gauge.getByRole("slider")).toHaveCount(0);
   await expect(
@@ -7258,14 +7316,14 @@ test("Target gauge shows a free game without a slider", async ({ page }) => {
   ).toHaveCount(0);
 });
 
-test("Target gauge shows the saved target offline without a Now marker", async ({
+test("Price watch shows the saved target offline without a Now marker", async ({
   page,
 }) => {
   await seedWishlistWatch(page, 25);
   await page.goto("/wishlist");
-  const gauge = page.getByRole("group", { name: "Target gauge" });
-  await expect(gauge.locator(".target-gauge-now-label")).toHaveText(
-    "Now $19.99 at Steam",
+  const gauge = page.getByRole("group", { name: "Price watch" });
+  await expect(gauge.locator(".target-cells-price")).toHaveText(
+    "$19.99 at Steam",
   );
   await page.evaluate(() => {
     Object.defineProperty(navigator, "onLine", {
@@ -7275,42 +7333,46 @@ test("Target gauge shows the saved target offline without a Now marker", async (
     window.dispatchEvent(new Event("offline"));
   });
   await expect(gauge.getByRole("status")).toHaveText(
-    "Offline · your target is saved",
+    "Offline · your $25.00 target is saved",
   );
-  await expect(gauge.locator(".target-gauge-now")).toHaveCount(0);
-  await expect(gauge.locator(".target-gauge-now-label")).toHaveCount(0);
+  // The saved target stays labelled on the idle cells.
+  await expect(gauge.getByText("Target $25.00", { exact: true })).toBeVisible();
+  await expect(gauge.locator(".target-cells-now")).toHaveCount(0);
+  await expect(gauge.locator(".target-cells-now-label")).toHaveCount(0);
   await expect(gauge.getByRole("slider")).toHaveAttribute(
     "aria-valuenow",
     "25",
   );
 });
 
-test("Target gauge fits the 390px Wishlist masthead with 44px touch targets", async ({
+test("Price watch fits the 390px Wishlist masthead with 44px touch targets", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await seedWishlistWatch(page, 25, 10);
   await page.goto("/wishlist");
-  const gauge = page.getByRole("group", { name: "Target gauge" });
+  const gauge = page.getByRole("group", { name: "Price watch" });
   const pin = gauge.getByRole("slider", { name: "Target price" });
   await expect(pin).toHaveAttribute("aria-valuenow", "25");
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   const masthead = await page.locator(".page-heading").boundingBox();
   if (!masthead) throw new Error("Wishlist masthead is missing");
-  expect(masthead.height).toBeLessThanOrEqual(220);
+  // Eyebrow, title, description and the price watch (game picker, price
+  // and verdict on one row, cells, low, actions).
+  expect(masthead.height).toBeLessThanOrEqual(390);
   for (const control of [
     pin,
     gauge.getByRole("button", { name: "Previous game" }),
     gauge.getByRole("button", { name: "Next game" }),
   ]) {
     const box = await control.boundingBox();
-    if (!box) throw new Error("Target gauge control is missing");
+    if (!box) throw new Error("Price watch control is missing");
     expect(box.width).toBeGreaterThanOrEqual(44);
     expect(box.height).toBeGreaterThanOrEqual(44);
   }
 });
 
-test("Target gauge switches games and moves the markers to their own prices", async ({
+test("Price watch switches games and moves the markers to their own prices", async ({
   page,
 }) => {
   await seedWishlistWatch(page, 25, 30);
@@ -7328,18 +7390,18 @@ test("Target gauge switches games and moves the markers to their own prices", as
     };
   });
   await page.goto("/wishlist");
-  const gauge = page.getByRole("group", { name: "Target gauge" });
+  const gauge = page.getByRole("group", { name: "Price watch" });
   const picker = gauge.getByRole("combobox", { name: "Game" });
-  const now = gauge.locator(".target-gauge-now");
-  const steam = gauge.locator(".target-gauge-steam");
+  const now = gauge.locator(".target-cells-now");
+  const steam = gauge.locator(".target-cells-steam");
   const pin = gauge.getByRole("slider", { name: "Target price" });
   await expect(picker).toHaveValue("553850");
-  await expect(gauge.locator(".target-gauge-now-label")).toHaveText(
-    "Now $19.99 at Steam",
+  await expect(gauge.locator(".target-cells-price")).toHaveText(
+    "$19.99 at Steam",
   );
   await expect(gauge.getByText("Steam $39.99", { exact: true })).toBeVisible();
   await expect(gauge.getByText("Target $25.00", { exact: true })).toBeVisible();
-  await expect(gauge.locator(".target-gauge-low-label")).toContainText(
+  await expect(gauge.locator(".target-cells-low")).toContainText(
     "Lowest ever $17.99",
   );
   const markers = [now, steam, pin];
@@ -7349,12 +7411,10 @@ test("Target gauge switches games and moves the markers to their own prices", as
 
   await gauge.getByRole("button", { name: "Next game" }).click();
   await expect(picker).toHaveValue("1145360");
-  await expect(gauge.locator(".target-gauge-now-label")).toHaveText(
-    "Now $9.99 at GOG",
-  );
+  await expect(gauge.locator(".target-cells-price")).toHaveText("$9.99 at GOG");
   await expect(gauge.getByText("Steam $24.99", { exact: true })).toBeVisible();
   await expect(gauge.getByText("Target $30.00", { exact: true })).toBeVisible();
-  await expect(gauge.locator(".target-gauge-low-label")).toHaveCount(0);
+  await expect(gauge.locator(".target-cells-low")).toBeEmpty();
   for (const [index, marker] of markers.entries()) {
     const before = positions[index];
     if (before === undefined)
