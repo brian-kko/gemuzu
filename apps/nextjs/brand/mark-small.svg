@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="2 1 12 13">
+  <!-- Optical size for 12–32 px (navbar, launch light): one groove, three
+       broad contacts, a flush label with no moat, every edge on the grid.
+       Draw it at whole multiples of 12 × 13 (24 × 26 in the navbar). -->
+  <path
+    fill-rule="evenodd"
+    d="M4 1h8a1 1 0 0 1 1 1v8l-1 2H4l-1-2V2a1 1 0 0 1 1-1Zm1 1v1h6V2H5ZM4 4v7h8V4H4Z"
+    fill="currentColor"
+    opacity="0.78"
+  />
+  <path
+    fill-rule="evenodd"
+    d="M4 4h8v7H4V4Zm1 1v5h6V7H8v1h2v1H6V6h5V5H5Z"
+    fill="currentColor"
+  />
+  <rect x="4" y="12" width="2" height="2" fill="currentColor" />
+  <rect x="7" y="12" width="2" height="2" fill="currentColor" />
+  <rect x="10" y="12" width="2" height="2" fill="currentColor" />
+</svg>
