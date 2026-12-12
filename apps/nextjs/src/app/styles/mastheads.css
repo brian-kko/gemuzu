@@ -189,7 +189,7 @@
     position: absolute;
     /* Left of centre in the art box (the fade box starts 200px to its
        left), so the fanned hand's right edge stays inside the content. */
-    left: calc(200px + var(--mosaic-w) * var(--deck-x));
+    left: calc(200px + var(--mosaic-w) * var(--deck-x) - var(--hand-room, 0px));
     /* Big cards: the hand reaches below the masthead and tucks under the
        toolbar, which sits above it (see the stacking rules below). Offsets
        are from the fade box, whose bottom is 64px below the art box. */
@@ -294,12 +294,25 @@
     object-fit: cover;
   }
 
-  @media (hover: hover) and (pointer: fine) {
+  /* With reduced motion the hand stays as it is: without its transition the
+     fan would snap open under the pointer. */
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
     /* The hand fans out when the pointer reaches it… */
     /* A 15° fan keeps the hand inside the content edge at laptop widths. */
     .cover-deck:hover {
       --fan: var(--hover-fan, 15deg);
       --spread: var(--hover-spread, 12px);
+    }
+  }
+
+  /* Pressing a card sinks its art a touch, so the click lands before the
+     page changes. */
+  @media (prefers-reduced-motion: no-preference) {
+    .deck-card img {
+      transition: scale 80ms var(--ease-out);
+    }
+    .deck-slot:has(> .deck-hit:active) > .deck-card img {
+      scale: 0.98;
     }
   }
 
@@ -395,11 +408,22 @@
     .cover-mosaic.is-deck.is-tucked {
       --deck-tuck: 64px;
       --deck-fade-len: 96px;
+      /* From the content edge to the window edge: the page's 24px padding,
+         plus its side margin once the viewport outgrows the 1216px shell. */
+      --page-edge: max(24px, (100vw - 1216px) / 2 + 24px);
     }
     .is-tucked .cover-deck {
       --card-w: 170px;
       --card-h: 255px;
       bottom: calc(var(--deck-tuck) - 104px);
+      /* The lifted outer card, with its ring, reaches 58px past the content
+         edge. Where the page has a margin (about 1340px and up) the clip box
+         reaches into it, so the hand stays put; on narrower screens the hand
+         moves left by just what the margin lacks (44px at most). */
+      --hand-room: max(0px, 68px - var(--page-edge));
+    }
+    .cover-mosaic.is-deck.is-tucked .deck-fade {
+      right: calc(8px - var(--page-edge));
     }
     /* Everything after the masthead paints above the deck's lower half
        (positioned elements paint in document order). No z-index, so

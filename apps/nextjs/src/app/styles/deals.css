@@ -18,10 +18,11 @@
     display: none;
   }
 
-  /* The radar's slot keeps one heading layout below 900px whatever fills it
-     (radar, its loading space, or the fallback's status block), so the
-     heading doesn't move when the fallback replaces the loading space. */
-  @media (768px <= width < 900px) {
+  /* Split windows and tablets (640–899px): the radar stacks under the
+     heading at full size. Its slot holds the same height from the first
+     paint whatever fills it (loading space, radar, or the fallback's status
+     block), so nothing below moves when one replaces another. */
+  @media (640px <= width < 900px) {
     .deals-page
       .page-heading:has(
         .price-radar,
@@ -30,6 +31,23 @@
       ) {
       display: block;
       padding: 0;
+    }
+
+    .deals-page
+      .page-heading
+      > .page-heading-visual:has(
+        .price-radar,
+        .deals-radar-space,
+        .deals-fallback-status
+      ) {
+      display: block;
+      max-width: 560px;
+      min-height: 252px;
+      margin-top: 16px;
+    }
+
+    .deals-page .deals-fallback-status {
+      display: block;
     }
   }
 

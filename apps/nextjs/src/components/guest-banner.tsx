@@ -45,7 +45,7 @@ export function GuestBanner({ compact = false }: { compact?: boolean }) {
         }
       }}
     >
-      Keep them
+      Keep samples
     </button>
   );
   if (compact)
@@ -68,7 +68,7 @@ export function GuestBanner({ compact = false }: { compact?: boolean }) {
         </strong>
         <span className="max-sm:hidden">
           {isDemo
-            ? " · keep the ones you own, or clear them and add yours."
+            ? " · keeping them removes example prices and targets."
             : " · sign in with Discord to keep them across devices."}
         </span>
       </p>

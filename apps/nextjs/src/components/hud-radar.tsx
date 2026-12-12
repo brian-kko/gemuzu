@@ -593,18 +593,33 @@ export function HudRadar({
           <p className="hud-kicker" aria-hidden="true">
             Price radar
           </p>
-          <p className="hud-radar-big" aria-hidden="true">
-            {beatSteam}
-            <span> beat Steam</span>
-          </p>
+          {selectedStore && (
+            <button
+              type="button"
+              className="text-link text-left"
+              onClick={() => setSelectedStore(undefined)}
+            >
+              Highlighting{" "}
+              {sectors.find((sector) => sector.id === selectedStore)?.name}{" "}
+              <span aria-hidden="true">×</span>
+              <span className="sr-only">: show every store</span>
+            </button>
+          )}
           {best && (
             <p className="hud-radar-row hud-radar-best">
               <span>Biggest saving</span>
-              <span className="hud-radar-best-value">
+              <a
+                className="hud-radar-best-value"
+                href={`#${offerAnchor(best.deal)}`}
+                onClick={(event) => {
+                  event.preventDefault();
+                  jump(best);
+                }}
+              >
                 <strong data-tone="go">{price(best.savingCents / 100)}</strong>
                 {" · "}
                 {best.deal.title}
-              </span>
+              </a>
             </p>
           )}
           {counts.length > 0 && (
@@ -623,6 +638,12 @@ export function HudRadar({
             {ties > 0 && <li>• same as Steam</li>}
             <li>Rings: % below Steam</li>
             {hidden > 0 && <li>Deepest {maxContacts} shown</li>}
+            {/* Says the dots answer back; keyboard users get the group's
+                own "use arrow keys". */}
+            <li className="hud-radar-hint" aria-hidden="true">
+              <span data-pointer="fine">Point at a dot for the deal</span>
+              <span data-pointer="coarse">Tap a dot for the deal</span>
+            </li>
           </ul>
         </div>
         {activeContact && (

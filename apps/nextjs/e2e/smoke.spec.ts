@@ -181,8 +181,9 @@ function searchFixtureDeals(input: z.infer<typeof SearchDealsInputSchema>) {
     result = result.filter((deal) =>
       input.storeIds?.some((id) => id === deal.storeId),
     );
-  if (input?.maxPrice !== undefined)
-    result = result.filter((deal) => deal.cheapestPrice <= input.maxPrice!);
+  const maxPrice = input?.maxPrice;
+  if (maxPrice !== undefined)
+    result = result.filter((deal) => deal.cheapestPrice <= maxPrice);
   if (input?.steamOnly) result = result.filter((deal) => deal.steamRedeemable);
   if (input?.onSale) result = result.filter((deal) => deal.savingsPercent > 0);
   return result;
@@ -713,7 +714,7 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test.afterEach(async ({ page }) => {
+test.afterEach(({ page }) => {
   expect(
     browserErrors.get(page),
     "Browser console, page errors, and failed tRPC requests",
@@ -1009,6 +1010,49 @@ test("Library deck links follow the visual order and open from the keyboard", as
   await expect(page).toHaveURL("/game/1086940");
 });
 
+test("Library deck cards press in, and the hand holds still for reduced motion", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const motion of ["no-preference", "reduce"] as const) {
+    await page.emulateMedia({ reducedMotion: motion });
+    await page.goto("/library");
+    const deck = page.getByRole("group", {
+      name: "Library games",
+      exact: true,
+    });
+    await expect(deck.getByRole("link")).toHaveCount(3);
+    const outer = deck.locator(".deck-card").last();
+    const resting = await outer.evaluate(
+      (element) => getComputedStyle(element).transform,
+    );
+    // Point at the first card's exposed sliver: the hand fans out, unless
+    // motion is reduced, where it would only snap.
+    const point = await deck.evaluate((element) => {
+      const hit = element.querySelector(".deck-hit");
+      if (!hit) throw new Error("Missing the first card");
+      const box = hit.getBoundingClientRect();
+      for (let y = box.top + box.height / 3; y < box.bottom; y += 8)
+        for (let x = box.left; x < box.right; x += 4)
+          if (document.elementFromPoint(x, y) === hit) return { x, y };
+      throw new Error("The first card has no exposed sliver");
+    });
+    await page.mouse.move(point.x, point.y);
+    await expect(deck.locator(".deck-card").first()).toHaveClass(/is-active/);
+    if (motion === "reduce")
+      await expect(outer).toHaveCSS("transform", resting);
+    else await expect(outer).not.toHaveCSS("transform", resting);
+    // Holding the press sinks the art (released elsewhere, so no click).
+    await page.mouse.down();
+    await expect(deck.locator(".deck-card").first().locator("img")).toHaveCSS(
+      "scale",
+      motion === "reduce" ? "none" : "0.98",
+    );
+    await page.mouse.move(0, 0);
+    await page.mouse.up();
+  }
+});
+
 test("Library deck follows the status filter and search", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -1103,6 +1147,67 @@ test.describe("touch", () => {
   });
 });
 
+test("a full Library hand lifts its outer card without clipping it", async ({
+  page,
+}) => {
+  const games: [number, string][] = [
+    [1091500, "Cyberpunk 2077"],
+    [1245620, "Elden Ring"],
+    [1086940, "Baldur's Gate 3"],
+    [553850, "Helldivers 2"],
+    [1145360, "Hades"],
+    [1174180, "Red Dead Redemption 2"],
+    [292030, "The Witcher 3"],
+    [413150, "Stardew Valley"],
+  ];
+  await page.addInitScript((games) => {
+    localStorage.setItem(
+      "backlog-guest-v1",
+      JSON.stringify({
+        version: 1,
+        exportedAt: "2026-12-01T12:00:00.000Z",
+        items: games.map(([steamAppId, title]) => ({
+          steamAppId,
+          title,
+          isOwned: true,
+          notifyPatches: true,
+          notifyEvents: false,
+        })),
+      }),
+    );
+  }, games);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  for (const width of [1024, 1200, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/library");
+    const deck = page.getByRole("group", { name: "Library games" });
+    await expect(deck.getByRole("link")).toHaveCount(7);
+    const last = deck.getByRole("link").last();
+    const box = await last.boundingBox();
+    if (!box) throw new Error("Missing the outer card");
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
+    const card = deck.locator(".deck-card.is-active");
+    await expect(card).toHaveCount(1);
+    await card.evaluate((element) =>
+      Promise.all(
+        element.getAnimations().map((animation) => animation.finished),
+      ),
+    );
+    // The lifted card's ring (9px) and outline (3px) stay inside the box that
+    // clips the hand, and the page never scrolls sideways.
+    const [cardRight, clipRight, overflow] = await page.evaluate(() => [
+      document.querySelector(".deck-card.is-active")?.getBoundingClientRect()
+        .right ?? Infinity,
+      document.querySelector(".deck-fade")?.getBoundingClientRect().right ?? 0,
+      document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    ]);
+    expect(cardRight + 12, `${width}px`).toBeLessThanOrEqual(clipRight);
+    expect(overflow).toBe(0);
+    await page.mouse.move(0, 0);
+  }
+});
+
 test("compact masthead decks clear the heading and wrapped navigation", async ({
   page,
 }) => {
@@ -1156,6 +1261,25 @@ test("compact masthead decks clear the heading and wrapped navigation", async ({
   }
   await page.setViewportSize({ width: 767, height: 900 });
   await expect(deck).toBeHidden();
+});
+
+test("narrow pages keep navigation and content inside the viewport", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  for (const path of ["/", "/library", "/wishlist", "/deals", "/updates"]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      path,
+    ).toBeLessThanOrEqual(320);
+    if (path === "/updates")
+      await expect(
+        page.getByRole("combobox", { name: "Show news for" }),
+      ).toBeVisible();
+  }
 });
 
 test("clearing sample games keeps games the guest added", async ({ page }) => {
@@ -1386,7 +1510,11 @@ for (const [steamPrice, copy] of [
     if (steamPrice === 35) {
       await expect(radar.locator(".price-radar-coverage")).toHaveText(copy);
       await expect(radar).toContainText("1 can’t compare");
-      await expect(radar.getByRole("link")).toHaveCount(1);
+      // The contact and the "Biggest saving" link to the same deal.
+      await expect(radar.getByRole("link")).toHaveCount(2);
+      await expect(radar.locator(".hud-radar-best-value")).toContainText(
+        "Matched game",
+      );
     } else {
       await expect(radar).toHaveCount(0);
       await expect(page.locator(".page-heading-visual")).toHaveCount(0);
@@ -1456,7 +1584,11 @@ test("Deals radar plots verified savings, title matches and ties", async ({
   await expect(
     page.getByRole("heading", { name: "On sale at Steam" }),
   ).toBeVisible();
-  await expect(radar.getByRole("link")).toHaveCount(3);
+  await expect(radar.getByRole("link")).toHaveCount(4);
+  await expect(radar.locator(".hud-radar-best-value")).toHaveAttribute(
+    "href",
+    "#offer-deal-1",
+  );
   // Contacts jump to their deal card; the biggest dollar saving is marked.
   await expect(hades).toHaveAttribute("href", "#offer-deal-1");
   await expect(hades).toHaveAttribute("data-best", "true");
@@ -1487,7 +1619,18 @@ test("Deals radar plots verified savings, title matches and ties", async ({
     page.locator("#offer-deal-2").getByRole("link").first(),
   ).toBeFocused();
   await expect(page.locator("#offer-deal-2")).toBeInViewport();
+  // A split window stacks the radar under the heading, at full size.
   await page.setViewportSize({ width: 840, height: 900 });
+  await expect(radar).toBeVisible();
+  await expect(page.locator(".hud-radar-canvas")).toHaveCSS("width", "216px");
+  // Measured in one pass: the earlier jump may still be scrolling.
+  const [headingBottom, radarTop] = await page.evaluate(() => [
+    document.querySelector(".page-heading-content")?.getBoundingClientRect()
+      .bottom ?? 0,
+    document.querySelector(".hud-radar")?.getBoundingClientRect().top ?? 0,
+  ]);
+  expect(radarTop).toBeGreaterThanOrEqual(headingBottom);
+  await page.setViewportSize({ width: 600, height: 900 });
   await expect(radar).toBeHidden();
   await expect(page.locator(".deals-stat-coverage")).toHaveText(coverage);
 });
@@ -1976,7 +2119,8 @@ for (const width of [840, 1024, 1440]) {
     await expect(wishlist).toHaveCSS("background-color", "rgb(32, 36, 28)");
     if (width === 840) {
       await expect(art).toHaveCSS("opacity", "0.3");
-      await expect(page.locator(".price-radar")).toBeHidden();
+      // The radar stacks under the heading in a split window.
+      await expect(page.locator(".price-radar")).toBeVisible();
     } else {
       const artBounds = await art.boundingBox();
       const actionsBounds = await bill.locator(".deal-actions").boundingBox();
@@ -2454,6 +2598,7 @@ test("deal controls change color instantly and the Library masthead drifts in 25
   await expect(
     page.getByRole("button", { name: "Under $15", exact: true }),
   ).toHaveCSS("transition-duration", "0s");
+  await expect(page.getByTestId("deal-card").first()).toBeVisible();
   await page.locator(".store-picker summary").click();
   await expect(
     page.getByRole("button", { name: "All stores", exact: true }),
@@ -2753,6 +2898,53 @@ test("updates merge your games, filter by game, and keep tabs keyboard friendly"
   await expect(
     page.getByRole("button", { name: "Elden Ring", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
+  // The tab is part of the URL, so a reload keeps Events.
+  await expect(page.getByTestId("tab-events")).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+});
+
+test("the Updates header traces 30 days of posts and jumps to one", async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date("2026-10-29T12:00:00Z"));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/updates");
+  const trace = page.getByRole("group", { name: /^Posts in the last 30 days/ });
+  const posts = trace
+    .getByRole("list", { name: "Timeline posts" })
+    .getByRole("button");
+  await expect(posts.first()).toBeAttached();
+  const count = await posts.count();
+  // Each day stacks up to five blips; "+n" stands for the rest.
+  const shown = await trace.locator(".updates-timeline-blip").count();
+  const more = await trace
+    .locator(".updates-timeline-more")
+    .evaluateAll((spans) =>
+      spans.reduce((sum, span) => sum + Number(span.textContent.slice(1)), 0),
+    );
+  expect(shown + more).toBe(count);
+  // One tab stop (the latest post); arrows walk the trace.
+  await expect(trace.locator('button[tabindex="0"]')).toHaveCount(1);
+  await trace.locator('button[tabindex="0"]').focus();
+  const readout = trace.locator(".updates-timeline-post[data-locked]");
+  await expect(readout).toBeVisible();
+  await expect(trace.locator(".is-locked")).toHaveCount(1);
+  await page.keyboard.press("ArrowLeft");
+  // The lock follows focus, including onto a day's "+n".
+  await expect(trace.locator(".is-locked")).toHaveCount(1);
+  const picked = trace.locator("button:focus");
+  const name = (await picked.textContent()) ?? "";
+  const title = await readout.locator(".updates-timeline-title").textContent();
+  expect(name).toContain(title ?? "-");
+  // Enter shows the post in the feed, switching tabs when it's the other kind.
+  await page.keyboard.press("Enter");
+  const flashed = page.locator(".news-entry[data-flash]");
+  await expect(flashed).toHaveCount(1);
+  await expect(flashed).toContainText(title ?? "-");
+  await expect(flashed).toBeInViewport();
 });
 
 test("updates count recent categories and link classified patch summaries", async ({
@@ -5309,10 +5501,10 @@ for (const width of [390, 1440]) {
       await expect(page.locator("html")).toHaveClass(/light/);
       const hero = page.locator(".patch-hero");
       await expect(hero).toBeVisible();
-      // Compact on phones (208px), 220px from the small breakpoint up.
+      // Compact on phones (160px), 168px from the small breakpoint up.
       await expect(hero).toHaveCSS(
         "min-height",
-        width < 640 ? "208px" : "220px",
+        width < 640 ? "160px" : "168px",
       );
       await expect(hero).toHaveCSS("background-color", "rgb(18, 20, 17)");
       await expect(hero.locator("h1")).toHaveCSS("color", "rgb(242, 244, 235)");
@@ -5726,6 +5918,7 @@ test("deal filter pickers open one at a time and close on outside click or Escap
   await page.goto("/deals");
   const stores = page.locator("details.store-picker");
   const more = page.locator("details.more-filters");
+  await expect(page.getByTestId("deal-card").first()).toBeVisible();
   await page.locator(".store-picker summary").click();
   await expect(stores).toHaveAttribute("open", "");
   // Opening the other picker closes the first, so the panels never overlap.
@@ -6625,7 +6818,7 @@ test("Home has no card deck; the backlog balance links each status to Library", 
   for (const [label, status] of [
     ["playing", "playing"],
     ["unplayed", "backlog"],
-    ["finished", "completed"],
+    ["completed", "completed"],
   ] as const) {
     await expect(
       legend.getByRole("link", { name: new RegExp(`^\\d+ ${label}$`) }),
@@ -6636,6 +6829,14 @@ test("Home has no card deck; the backlog balance links each status to Library", 
     "aria-hidden",
     "true",
   );
+  // One of three samples is completed, read as progress.
+  await expect(counts.locator(".backlog-cleared")).toHaveText("33% cleared");
+  // A legend link lights its own segment and dims the rest.
+  await legend.getByRole("link", { name: /unplayed$/ }).hover();
+  const segment = (status: string) =>
+    counts.locator(`.backlog-balance > [data-status="${status}"]`);
+  await expect(segment("backlog")).toHaveCSS("opacity", "1");
+  await expect(segment("playing")).toHaveCSS("opacity", "0.3");
 });
 
 test("Updates has no card deck and keeps Mark all as read in its header", async ({

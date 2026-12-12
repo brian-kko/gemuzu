@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 
 import type { NewsTab } from "../_components/backlog-feed";
 import { AddGameButton } from "~/components/add-game";
@@ -9,10 +10,12 @@ import { followedGames } from "~/components/collection";
 import { EmptyArt } from "~/components/empty-art";
 import { PageHeading } from "~/components/game-ui";
 import { markNewsSeen, readNewsSeen } from "~/components/news-seen";
+import { UpdatesTimeline } from "~/components/updates-timeline";
 import {
   BacklogFeed,
   CollectionFeed,
   ownPosts,
+  postAnchor,
   useCollectionFeed,
 } from "../_components/backlog-feed";
 
@@ -25,13 +28,21 @@ function readGame() {
 
 export default function UpdatesPage() {
   const { items, isLoading } = useBacklog();
+  const router = useRouter();
   const games = followedGames(items);
   const [selected, setSelected] = useState<number | "all">("all");
   const [tab, setTab] = useState<NewsTab>("patches");
   // Posts newer than the previous visit stay marked "New" during this visit.
   const [newSince, setNewSince] = useState<number | null>(null);
   useEffect(() => {
-    const restore = () => setSelected(readGame());
+    const restore = () => {
+      setSelected(readGame());
+      setTab(
+        new URLSearchParams(window.location.search).get("tab") === "events"
+          ? "events"
+          : "patches",
+      );
+    };
     restore();
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
@@ -47,10 +58,15 @@ export default function UpdatesPage() {
     // First visit: start tracking from now rather than flagging everything.
     if (stored === 0) markNewsSeen();
   }, [newSince]);
-  function choose(value: number | "all") {
+  function choose(value: number | "all", category = tab) {
     setSelected(value);
-    const url = value === "all" ? "/updates" : `/updates?game=${value}`;
-    window.history.pushState(null, "", url);
+    setTab(category);
+    const query = new URLSearchParams();
+    if (value !== "all") query.set("game", String(value));
+    if (category === "events") query.set("tab", "events");
+    const url = query.size ? `/updates?${query.toString()}` : "/updates";
+    if (window.location.pathname + window.location.search !== url)
+      window.history.pushState(null, "", url);
   }
   const current =
     selected === "all"
@@ -69,6 +85,42 @@ export default function UpdatesPage() {
         : item.category !== "patch_note") &&
       item.publishedAt.getTime() > countSince,
   );
+  // The header's trace: every kind of post in the last 30 days, for the
+  // picked game when there is one.
+  const tracePosts = posts.filter(
+    (item) =>
+      item.publishedAt.getTime() > countSince &&
+      (selected === "all" || item.steamAppId === selected),
+  );
+  function jumpTo(post: (typeof posts)[number]) {
+    const category = post.category === "patch_note" ? "patches" : "events";
+    if (category !== tab) choose(selected, category);
+    // Let the feed render the tab before looking for the entry.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const entry = document.getElementById(postAnchor(post));
+        if (!entry) {
+          if (post.category === "patch_note")
+            router.push(`/patch/${post.steamAppId}/${post.id}`);
+          return;
+        }
+        const reduce = window.matchMedia(
+          "(prefers-reduced-motion: reduce)",
+        ).matches;
+        entry.scrollIntoView({
+          block: "center",
+          behavior: reduce ? "auto" : "smooth",
+        });
+        entry
+          .querySelector<HTMLElement>("a[href]:not([tabindex='-1'])")
+          ?.focus({ preventScroll: true });
+        entry.removeAttribute("data-flash");
+        void entry.offsetWidth;
+        entry.setAttribute("data-flash", "");
+        window.setTimeout(() => entry.removeAttribute("data-flash"), 1200);
+      }),
+    );
+  }
   const recent = new Map<number, number>();
   for (const item of recentPosts)
     recent.set(item.steamAppId, (recent.get(item.steamAppId) ?? 0) + 1);
@@ -84,7 +136,11 @@ export default function UpdatesPage() {
       <PageHeading
         title="Updates"
         stat={
-          feed.data ? (
+          current ? (
+            <span>
+              {current.title} · {countLabel.toLowerCase()}
+            </span>
+          ) : feed.data ? (
             <>
               <strong>{recentPosts.length}</strong>{" "}
               {tab === "patches"
@@ -113,9 +169,24 @@ export default function UpdatesPage() {
             </button>
           ) : undefined
         }
+        visual={
+          games.length > 0 &&
+          (feed.data ? (
+            <UpdatesTimeline
+              posts={tracePosts}
+              titles={titles}
+              tab={tab}
+              newSince={newSince ?? 0}
+              onJump={jumpTo}
+            />
+          ) : (
+            <div className="updates-timeline-space" aria-hidden="true" />
+          ))
+        }
       >
-        Official patch notes and events from the games you own and watch, in one
-        feed. Store promotions are left out.
+        {current
+          ? "Official posts for this game, excluding store promotions."
+          : "Patch notes and events from your library and wishlist."}
       </PageHeading>
       {!isLoading && !games.length ? (
         <div className="empty-state space-y-4">
@@ -137,33 +208,32 @@ export default function UpdatesPage() {
                 {countLabel} in the last 30 days
               </p>
             )}
-            {games.length > 8 ? (
-              <label className="inline-select self-start">
-                Show news for
-                <select
-                  className="form-control"
-                  value={selected}
-                  onChange={(event) =>
-                    choose(
-                      event.target.value === "all"
-                        ? "all"
-                        : Number(event.target.value),
-                    )
-                  }
-                >
-                  <option value="all">
-                    {games.length > maxFollowed
-                      ? `${maxFollowed} prioritized games`
-                      : "All my games"}
+            <label className="inline-select updates-picker self-start">
+              Show news for
+              <select
+                className="form-control"
+                value={selected}
+                onChange={(event) =>
+                  choose(
+                    event.target.value === "all"
+                      ? "all"
+                      : Number(event.target.value),
+                  )
+                }
+              >
+                <option value="all">
+                  {games.length > maxFollowed
+                    ? `${maxFollowed} prioritized games`
+                    : "All my games"}
+                </option>
+                {games.map((game) => (
+                  <option key={game.steamAppId} value={game.steamAppId}>
+                    {game.title}
                   </option>
-                  {games.map((game) => (
-                    <option key={game.steamAppId} value={game.steamAppId}>
-                      {game.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : (
+                ))}
+              </select>
+            </label>
+            {games.length <= 8 && (
               <div
                 role="group"
                 aria-label="Show news for"
@@ -229,15 +299,13 @@ export default function UpdatesPage() {
           </div>
           {current ? (
             <section data-reveal className="space-y-4">
-              <h2 className="text-xl font-semibold tracking-tight">
-                {current.title}
-              </h2>
+              <h2 className="sr-only">{current.title}</h2>
               <BacklogFeed
                 key={current.steamAppId}
                 steamAppId={current.steamAppId}
                 level={2}
                 tab={tab}
-                onTabChange={setTab}
+                onTabChange={(category) => choose(selected, category)}
                 countSince={countSince}
               />
             </section>
@@ -255,7 +323,7 @@ export default function UpdatesPage() {
                 newSince={newSince ?? 0}
                 level={2}
                 tab={tab}
-                onTabChange={setTab}
+                onTabChange={(category) => choose(selected, category)}
                 countSince={countSince}
               />
             </section>

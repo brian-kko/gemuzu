@@ -13,6 +13,7 @@
 @import "./styles/radar-chart.css";
 @import "./styles/hud-radar.css";
 @import "./styles/target-cells.css";
+@import "./styles/updates-timeline.css";
 
 @source "../../../../packages/ui/src/*.{ts,tsx}";
 
@@ -362,6 +363,17 @@
     content: "";
     @apply absolute right-0 -bottom-px left-0 h-0.5;
     background: var(--signal);
+  }
+  /* The new tab's underline draws out from its centre as you switch. */
+  @media (prefers-reduced-motion: no-preference) {
+    .tab[aria-selected="true"]::after {
+      animation: tab-underline-in 180ms var(--ease-out);
+    }
+  }
+  @keyframes tab-underline-in {
+    from {
+      transform: scaleX(0);
+    }
   }
   .tab-count {
     @apply bg-muted rounded-full px-1.5 font-mono text-[12px] font-medium tabular-nums;
@@ -1350,6 +1362,66 @@
     border-radius: 2px;
     vertical-align: 0.05em;
   }
+  /* How much of what you own you've finished, read like a game's progress. */
+  .backlog-cleared {
+    margin-left: auto;
+    color: var(--signal);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  /* A legend link lights its own segment; the others step back. */
+  .backlog-balance > span {
+    transition: opacity 160ms ease-out;
+  }
+  .collection-counts:has(.backlog-legend a:focus-visible)
+    .backlog-balance
+    > span {
+    opacity: 0.3;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .collection-counts:has(.backlog-legend a:hover) .backlog-balance > span {
+      opacity: 0.3;
+    }
+    .collection-counts:has(.backlog-legend a[data-status="playing"]:hover)
+      .backlog-balance
+      > [data-status="playing"],
+    .collection-counts:has(.backlog-legend a[data-status="backlog"]:hover)
+      .backlog-balance
+      > [data-status="backlog"],
+    .collection-counts:has(.backlog-legend a[data-status="completed"]:hover)
+      .backlog-balance
+      > [data-status="completed"] {
+      opacity: 1;
+    }
+  }
+  .collection-counts:has(.backlog-legend a[data-status="playing"]:focus-visible)
+    .backlog-balance
+    > [data-status="playing"],
+  .collection-counts:has(.backlog-legend a[data-status="backlog"]:focus-visible)
+    .backlog-balance
+    > [data-status="backlog"],
+  .collection-counts:has(
+      .backlog-legend a[data-status="completed"]:focus-visible
+    )
+    .backlog-balance
+    > [data-status="completed"] {
+    opacity: 1;
+  }
+  /* The bar fills left to right on first paint, a segment at a time. */
+  @media (prefers-reduced-motion: no-preference) {
+    .backlog-balance > span {
+      transform-origin: left center;
+      animation: balance-fill 420ms var(--ease-out) backwards;
+      animation-delay: calc(var(--seg, 0) * 110ms + 150ms);
+    }
+  }
+  @keyframes balance-fill {
+    from {
+      transform: scaleX(0);
+    }
+  }
   /* Play next spotlight: one game large, a numbered list to switch. */
   .spotlight {
     @apply grid gap-3;
@@ -2321,10 +2393,27 @@
     @apply gap-y-2;
   }
   .guest-actions {
-    @apply flex-nowrap gap-3;
+    @apply w-full flex-wrap gap-x-3 gap-y-2;
   }
   .guest-actions .action {
-    @apply ml-auto min-h-11 px-3;
+    @apply min-h-11 flex-auto px-3;
+  }
+  .guest-actions .text-link {
+    flex: 1 0 auto;
+    text-align: center;
+  }
+  .home-page .backlog-legend {
+    column-gap: 10px;
+    font-size: 13px;
+  }
+  .nav-shell {
+    gap: 8px;
+  }
+  /* 320px phones: the mark alone carries the brand. */
+  @media (width < 360px) {
+    .nav-shell .brand-name {
+      display: none;
+    }
   }
   /* News: art beside the meta line only; headline and excerpt run full width. */
   .news-entry.has-art {
@@ -2354,7 +2443,7 @@
 
   /* Patch reader on phones */
   .patch-hero {
-    @apply min-h-52;
+    @apply min-h-40;
   }
   .patch-changes li {
     @apply grid-cols-1 gap-1;

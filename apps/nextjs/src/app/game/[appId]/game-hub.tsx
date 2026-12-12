@@ -372,7 +372,7 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
     titleCase(
       game.data?.metadata?.name ??
         game.data?.prices?.title ??
-        `Steam app ${steamAppId}`,
+        (game.isPending ? "Loading game…" : `Steam app ${steamAppId}`),
     );
   const priceQuery = usingPriceCheck ? priceCheck : game;
   const state = priceState(prices, {
@@ -421,6 +421,7 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
       ? targetGap(item, prices, state, alertFor(item, prices, connection.now))
       : null;
   const checkedAt = priceCheckedAt(prices);
+  const comparison = steamDelta(prices, state, connection.now);
   const patches = feed?.patchNotes ?? [];
   const events = feed?.events ?? [];
   // Community posts only count when the feed's checkbox is selected.
@@ -447,7 +448,7 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
             logo={!riot}
           />
           <div className={cn(styles.heroDetails, "max-w-4xl")}>
-            <div className="hero-actions flex flex-wrap items-center gap-3">
+            <div className="hero-actions flex flex-wrap items-center gap-2">
               {canLaunch(item) ? (
                 <LaunchLink
                   steamAppId={steamAppId}
@@ -463,9 +464,11 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
                 >
                   Play free at Riot Games <span aria-hidden="true">↗</span>
                 </a>
+              ) : state === "checking" && !item?.isOwned ? (
+                <span className={styles.checking}>Checking stores…</span>
               ) : offer && !item?.isOwned ? (
                 <a
-                  className="action"
+                  className={cn("action", styles.purchase)}
                   href={offer.url}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -478,6 +481,9 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
                   <span aria-hidden="true">↗</span>
                 </a>
               ) : null}
+              {offer && !item?.isOwned && !riot && comparison && (
+                <span className={styles.comparison}>{comparison}</span>
+              )}
               <a
                 className="action secondary"
                 href={riot?.site ?? steamUrl}
@@ -601,7 +607,7 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                   <p className="hub-price">{price(offer.price)}</p>
                   <p className="text-sm font-medium">
-                    {steamDelta(prices, state, connection.now) ??
+                    {comparison ??
                       // Steam-only: the label already says "Steam price".
                       (state === "steam-only" ? null : `at ${offer.store}`)}
                   </p>

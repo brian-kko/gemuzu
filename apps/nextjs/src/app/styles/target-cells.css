@@ -46,9 +46,58 @@
     color: var(--foreground);
   }
 
+  /* The picker: the game's art and title, a chevron, and a transparent
+     select over the lot, so it reads as the game rather than a form. */
+  .watch-picker {
+    position: relative;
+    display: flex;
+    flex: 1;
+    align-items: center;
+    min-width: 0;
+    height: 100%;
+    border-radius: 6px;
+  }
+  .watch-picker:has(select)::after {
+    content: "";
+    flex: none;
+    width: 7px;
+    height: 7px;
+    margin: 0 10px 4px;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    rotate: 45deg;
+    pointer-events: none;
+  }
+  .watch-picker:has(select:focus-visible) {
+    outline: 2px solid var(--signal);
+    outline-offset: 3px;
+  }
+  .watch-identity {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    font-size: 16px;
+    line-height: 1.25;
+  }
+  .watch-identity img {
+    flex: none;
+    width: 66px;
+    height: 31px;
+    border-radius: 4px;
+    object-fit: cover;
+  }
   .target-cells-game {
-    height: var(--cells-control);
-    padding-inline: 6px;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .watch-picker:has(select):hover {
+      color: var(--signal);
+    }
   }
 
   .target-cells-cycle {
@@ -201,6 +250,23 @@
       animation: target-cell-in 180ms var(--ease-out) calc(var(--i, 0) * 4ms)
         both;
     }
+    /* The next game arrives from the side you browsed towards. */
+    .watch-identity {
+      animation: watch-arrive 200ms var(--ease-out);
+    }
+    .target-cells-cycle {
+      transition: scale 100ms var(--ease-out);
+    }
+    .target-cells-cycle:active:not(:disabled) {
+      scale: 0.94;
+    }
+  }
+
+  @keyframes watch-arrive {
+    from {
+      opacity: 0;
+      translate: var(--watch-shift, 10px) 0;
+    }
   }
 
   @keyframes target-cell-in {
@@ -219,8 +285,7 @@
       border-radius: inherit;
       background: color-mix(in oklab, white 70%, transparent);
       opacity: 0;
-      animation: target-cell-glint 4.8s linear calc(var(--i, 0) * 45ms)
-        infinite;
+      animation: target-cell-glint 4.8s linear calc(var(--i, 0) * 45ms) infinite;
     }
 
     .target-cells-steam,
