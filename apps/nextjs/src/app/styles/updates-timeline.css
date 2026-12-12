@@ -1,0 +1,236 @@
+@layer components {
+  /* ---------- Updates header: the last 30 days as a signal trace ---------- */
+  .updates-timeline {
+    --blip: 7px;
+    display: grid;
+    gap: 10px;
+    width: 100%;
+    margin: 0;
+  }
+
+  /* Holds the trace's height while the feed loads, so nothing shifts. */
+  .updates-timeline-space {
+    height: 169px;
+  }
+
+  /* Three steady lines, so moving between blips never shifts the trace. */
+  .updates-timeline-readout {
+    min-height: 66px;
+  }
+  .updates-timeline-post {
+    display: grid;
+    gap: 3px;
+  }
+  .updates-timeline-title {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    overflow-wrap: anywhere;
+  }
+  .updates-timeline-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    color: var(--muted-foreground);
+    font-size: 13px;
+  }
+
+  .updates-timeline-stage {
+    position: relative;
+    padding-top: 6px;
+    touch-action: manipulation;
+  }
+  .updates-timeline-columns {
+    display: grid;
+    grid-template-columns: repeat(30, minmax(0, 1fr));
+    gap: 3px;
+    /* As tall as the busiest day, so a quiet month doesn't leave a gap. */
+    min-height: 34px;
+    align-items: end;
+  }
+  .updates-timeline-day {
+    position: relative;
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 3px;
+    padding-bottom: 8px;
+  }
+  /* The ruler under the trace: a tick per day, a taller one each week back
+     from today, and today itself in lime. */
+  .updates-timeline-day::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 2px;
+    background: var(--border);
+  }
+  .updates-timeline-day:nth-child(7n + 2)::after {
+    background: color-mix(in srgb, var(--muted-foreground) 55%, transparent);
+  }
+  .updates-timeline-day[data-today]::after {
+    height: 3px;
+    background: var(--signal);
+  }
+
+  .updates-timeline-blip {
+    position: relative;
+    flex: none;
+    height: var(--blip);
+    border-radius: 2px;
+    background: var(--signal);
+  }
+  .updates-timeline-blip[data-kind="event"] {
+    background: color-mix(in srgb, var(--muted-foreground) 62%, transparent);
+  }
+  /* The tab you're reading leads; the other kind steps back. */
+  .updates-timeline[data-tab="patches"]
+    .updates-timeline-blip[data-kind="event"],
+  .updates-timeline[data-tab="events"]
+    .updates-timeline-blip[data-kind="patch"] {
+    opacity: 0.55;
+  }
+  /* Unread since your last visit: a lime cap above the blip. */
+  .updates-timeline-blip[data-new]::before {
+    content: "";
+    position: absolute;
+    inset: -4px 30% auto;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--signal);
+  }
+  .updates-timeline-stage:has(.is-locked)
+    .updates-timeline-blip:not(.is-locked) {
+    opacity: 0.4;
+  }
+  .updates-timeline-blip.is-locked {
+    opacity: 1;
+    outline: 2px solid var(--signal);
+    outline-offset: 2px;
+    translate: 0 -2px;
+  }
+  .updates-timeline-blip[data-kind="event"].is-locked {
+    background: var(--foreground);
+  }
+  .updates-timeline-more.is-locked {
+    border-radius: 2px;
+    color: var(--foreground);
+    outline: 2px solid var(--signal);
+    outline-offset: 2px;
+  }
+  .updates-timeline-more {
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: 9px;
+    line-height: 1;
+    text-align: center;
+  }
+
+  .updates-timeline-axis {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 6px;
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: 11px;
+  }
+  .updates-timeline-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    color: var(--muted-foreground);
+    font-size: 13px;
+  }
+  .updates-timeline-legend li {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .updates-timeline-legend li::before {
+    content: "";
+    width: 8px;
+    height: var(--blip);
+    border-radius: 2px;
+    background: var(--signal);
+  }
+  .updates-timeline-legend li[data-kind="event"]::before {
+    background: color-mix(in srgb, var(--muted-foreground) 62%, transparent);
+  }
+
+  @media (min-width: 768px) {
+    .updates-timeline {
+      width: 320px;
+    }
+  }
+  @media (min-width: 1024px) {
+    .updates-timeline {
+      --blip: 10px;
+      width: 420px;
+    }
+  }
+
+  /* The trace prints left to right when the posts arrive; each blip rises
+     from the ruler. A readout change fades in. */
+  @media (prefers-reduced-motion: no-preference) {
+    .updates-timeline-blip {
+      transform-origin: 50% 100%;
+      animation: timeline-blip-in 320ms var(--ease-out) backwards;
+      animation-delay: calc(var(--day) * 12ms);
+      transition:
+        translate 140ms var(--ease-out),
+        opacity 160ms ease-out;
+    }
+    .updates-timeline-post {
+      animation: timeline-readout-in 140ms var(--ease-out);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .updates-timeline-blip {
+      animation: timeline-fade 200ms ease-out backwards;
+    }
+    .updates-timeline-blip.is-locked {
+      translate: none;
+    }
+  }
+  @keyframes timeline-blip-in {
+    from {
+      opacity: 0;
+      transform: scaleY(0);
+    }
+  }
+  @keyframes timeline-readout-in {
+    from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
+  }
+  @keyframes timeline-fade {
+    from {
+      opacity: 0;
+    }
+  }
+
+  /* A post the trace jumped to flashes once in the feed. */
+  .news-entry {
+    position: relative;
+  }
+  .news-entry[data-flash]::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
+    border: 2px solid var(--signal);
+    border-radius: 10px;
+    pointer-events: none;
+    opacity: 0;
+    animation: post-flash 1100ms var(--ease-out);
+  }
+  @keyframes post-flash {
+    15%,
+    55% {
+      opacity: 1;
+    }
+  }
+}

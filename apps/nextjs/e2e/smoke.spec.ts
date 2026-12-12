@@ -2789,6 +2789,48 @@ test("updates merge your games, filter by game, and keep tabs keyboard friendly"
   );
 });
 
+test("the Updates header traces 30 days of posts and jumps to one", async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date("2026-10-29T12:00:00Z"));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/updates");
+  const trace = page.getByRole("group", { name: /^Posts in the last 30 days/ });
+  const posts = trace
+    .getByRole("list", { name: "Timeline posts" })
+    .getByRole("button");
+  await expect(posts.first()).toBeAttached();
+  const count = await posts.count();
+  // Each day stacks up to five blips; "+n" stands for the rest.
+  const shown = await trace.locator(".updates-timeline-blip").count();
+  const more = await trace
+    .locator(".updates-timeline-more")
+    .evaluateAll((spans) =>
+      spans.reduce((sum, span) => sum + Number(span.textContent.slice(1)), 0),
+    );
+  expect(shown + more).toBe(count);
+  // One tab stop (the latest post); arrows walk the trace.
+  await expect(trace.locator('button[tabindex="0"]')).toHaveCount(1);
+  await trace.locator('button[tabindex="0"]').focus();
+  const readout = trace.locator(".updates-timeline-post[data-locked]");
+  await expect(readout).toBeVisible();
+  await expect(trace.locator(".is-locked")).toHaveCount(1);
+  await page.keyboard.press("ArrowLeft");
+  // The lock follows focus, including onto a day's "+n".
+  await expect(trace.locator(".is-locked")).toHaveCount(1);
+  const picked = trace.locator("button:focus");
+  const name = (await picked.textContent()) ?? "";
+  const title = await readout.locator(".updates-timeline-title").textContent();
+  expect(name).toContain(title ?? "-");
+  // Enter shows the post in the feed, switching tabs when it's the other kind.
+  await page.keyboard.press("Enter");
+  const flashed = page.locator(".news-entry[data-flash]");
+  await expect(flashed).toHaveCount(1);
+  await expect(flashed).toContainText(title ?? "-");
+  await expect(flashed).toBeInViewport();
+});
+
 test("updates count recent categories and link classified patch summaries", async ({
   page,
 }) => {

@@ -15,6 +15,10 @@ type Feed = RouterOutputs["backlog"]["getSteamFeed"];
 type NewsItem = Feed["events"][number];
 export type NewsTab = "patches" | "events";
 
+/** The feed entry's element id, so the Updates timeline can jump to it. */
+export const postAnchor = (item: { steamAppId: number; id: string }) =>
+  `post-${item.steamAppId}-${item.id}`;
+
 interface NewsTabControls {
   tab?: NewsTab;
   onTabChange?: (tab: NewsTab) => void;
@@ -96,6 +100,7 @@ export function NewsCards({
         return (
           <article
             key={`${item.steamAppId}-${item.id}`}
+            id={postAnchor(item)}
             className={cn("news-entry", titles && "has-art")}
           >
             {titles && (

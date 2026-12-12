@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 
 import type { NewsTab } from "../_components/backlog-feed";
 import { AddGameButton } from "~/components/add-game";
@@ -9,10 +10,12 @@ import { followedGames } from "~/components/collection";
 import { EmptyArt } from "~/components/empty-art";
 import { PageHeading } from "~/components/game-ui";
 import { markNewsSeen, readNewsSeen } from "~/components/news-seen";
+import { UpdatesTimeline } from "~/components/updates-timeline";
 import {
   BacklogFeed,
   CollectionFeed,
   ownPosts,
+  postAnchor,
   useCollectionFeed,
 } from "../_components/backlog-feed";
 
@@ -25,6 +28,7 @@ function readGame() {
 
 export default function UpdatesPage() {
   const { items, isLoading } = useBacklog();
+  const router = useRouter();
   const games = followedGames(items);
   const [selected, setSelected] = useState<number | "all">("all");
   const [tab, setTab] = useState<NewsTab>("patches");
@@ -81,6 +85,42 @@ export default function UpdatesPage() {
         : item.category !== "patch_note") &&
       item.publishedAt.getTime() > countSince,
   );
+  // The header's trace: every kind of post in the last 30 days, for the
+  // picked game when there is one.
+  const tracePosts = posts.filter(
+    (item) =>
+      item.publishedAt.getTime() > countSince &&
+      (selected === "all" || item.steamAppId === selected),
+  );
+  function jumpTo(post: (typeof posts)[number]) {
+    const category = post.category === "patch_note" ? "patches" : "events";
+    if (category !== tab) choose(selected, category);
+    // Let the feed render the tab before looking for the entry.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const entry = document.getElementById(postAnchor(post));
+        if (!entry) {
+          if (post.category === "patch_note")
+            router.push(`/patch/${post.steamAppId}/${post.id}`);
+          return;
+        }
+        const reduce = window.matchMedia(
+          "(prefers-reduced-motion: reduce)",
+        ).matches;
+        entry.scrollIntoView({
+          block: "center",
+          behavior: reduce ? "auto" : "smooth",
+        });
+        entry
+          .querySelector<HTMLElement>("a[href]:not([tabindex='-1'])")
+          ?.focus({ preventScroll: true });
+        entry.removeAttribute("data-flash");
+        void entry.offsetWidth;
+        entry.setAttribute("data-flash", "");
+        window.setTimeout(() => entry.removeAttribute("data-flash"), 1200);
+      }),
+    );
+  }
   const recent = new Map<number, number>();
   for (const item of recentPosts)
     recent.set(item.steamAppId, (recent.get(item.steamAppId) ?? 0) + 1);
@@ -128,6 +168,20 @@ export default function UpdatesPage() {
               Mark all as read
             </button>
           ) : undefined
+        }
+        visual={
+          games.length > 0 &&
+          (feed.data ? (
+            <UpdatesTimeline
+              posts={tracePosts}
+              titles={titles}
+              tab={tab}
+              newSince={newSince ?? 0}
+              onJump={jumpTo}
+            />
+          ) : (
+            <div className="updates-timeline-space" aria-hidden="true" />
+          ))
         }
       >
         {current

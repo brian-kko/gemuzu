@@ -13,6 +13,7 @@
 @import "./styles/radar-chart.css";
 @import "./styles/hud-radar.css";
 @import "./styles/target-cells.css";
+@import "./styles/updates-timeline.css";
 
 @source "../../../../packages/ui/src/*.{ts,tsx}";
 
