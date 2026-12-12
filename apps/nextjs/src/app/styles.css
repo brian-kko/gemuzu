@@ -364,6 +364,17 @@
     @apply absolute right-0 -bottom-px left-0 h-0.5;
     background: var(--signal);
   }
+  /* The new tab's underline draws out from its centre as you switch. */
+  @media (prefers-reduced-motion: no-preference) {
+    .tab[aria-selected="true"]::after {
+      animation: tab-underline-in 180ms var(--ease-out);
+    }
+  }
+  @keyframes tab-underline-in {
+    from {
+      transform: scaleX(0);
+    }
+  }
   .tab-count {
     @apply bg-muted rounded-full px-1.5 font-mono text-[12px] font-medium tabular-nums;
   }
