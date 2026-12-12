@@ -689,6 +689,16 @@ export default function WishlistPage() {
         a.item.title.localeCompare(b.item.title),
     );
   const alertCount = plural(alerts.length, "price alert");
+  // The count features the next alert in the price watch (the first, or the
+  // one after the game on show), so a player can always get back to it.
+  const alertIds = alerts.map((row) => row.item.steamAppId);
+  const nextAlertId =
+    alertIds[
+      (alertIds.indexOf(gauge.game?.steamAppId ?? -1) + 1) % alertIds.length
+    ];
+  const nextAlertTitle = gauge.games.find(
+    (game) => game.steamAppId === nextAlertId,
+  )?.title;
   const mastheadVerdict = offline
     ? "Prices refresh when you reconnect"
     : pending
@@ -717,7 +727,21 @@ export default function WishlistPage() {
         stat={
           hasPriceWatches ? (
             <span className="block max-sm:min-h-[2lh] md:max-lg:min-h-[2lh]">
-              {mastheadVerdict ?? "\u00a0"}
+              {mastheadVerdict &&
+              !offline &&
+              nextAlertId !== undefined &&
+              nextAlertTitle ? (
+                <button
+                  type="button"
+                  className="text-link"
+                  aria-label={`${mastheadVerdict}: show ${nextAlertTitle} in the price watch`}
+                  onClick={() => gauge.selectGame(nextAlertId)}
+                >
+                  {mastheadVerdict}
+                </button>
+              ) : (
+                (mastheadVerdict ?? "\u00a0")
+              )}
             </span>
           ) : null
         }
