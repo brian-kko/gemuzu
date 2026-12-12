@@ -1,0 +1,394 @@
+@layer components {
+  .target-gauge {
+    --gauge-header: 32px;
+    display: grid;
+    grid-template-rows: var(--gauge-header) 48px 26px 22px;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    color: var(--foreground);
+    font-size: 13px;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .target-gauge-header,
+  .target-gauge-actions {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .target-gauge-title,
+  .target-gauge-game {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+  }
+
+  .target-gauge-game,
+  .target-gauge-cycle,
+  .target-gauge-actions input,
+  .target-gauge-cancel {
+    border: 1px solid var(--control-border);
+    border-radius: 6px;
+    background: var(--background);
+    color: var(--foreground);
+  }
+
+  .target-gauge-game {
+    height: var(--gauge-header);
+    padding-inline: 5px;
+  }
+
+  .target-gauge-cycle {
+    display: grid;
+    flex: 0 0 var(--gauge-header);
+    place-items: center;
+    width: var(--gauge-header);
+    height: var(--gauge-header);
+  }
+
+  .target-gauge :is(button, select):not(:disabled) {
+    cursor: pointer;
+  }
+
+  .target-gauge :is(button, select, input, [role="slider"]):focus-visible {
+    outline: 2px solid var(--signal);
+    outline-offset: 2px;
+  }
+
+  .target-gauge :is(button, select):disabled {
+    opacity: 0.6;
+  }
+
+  .target-gauge-cycle:hover,
+  .target-gauge-cancel:hover {
+    background: var(--muted);
+  }
+
+  .target-gauge-verdict {
+    position: relative;
+    display: grid;
+    justify-items: end;
+    margin-inline-start: auto;
+    white-space: nowrap;
+  }
+
+  .target-gauge-chip {
+    grid-area: 1 / 1;
+    padding: 4px 7px;
+    border-radius: 9999px;
+    background: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    animation: target-gauge-verdict-in 150ms var(--ease-out) both;
+  }
+
+  .target-gauge-chip[data-positive] {
+    background: var(--signal);
+    color: var(--primary-foreground);
+  }
+
+  .target-gauge-chip[aria-hidden] {
+    position: absolute;
+    inset-inline-end: 0;
+    pointer-events: none;
+    animation: target-gauge-verdict-out 150ms var(--ease-out) both;
+  }
+
+  @keyframes target-gauge-verdict-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes target-gauge-verdict-out {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+      visibility: hidden;
+    }
+  }
+
+  .target-gauge-scale {
+    position: relative;
+  }
+
+  .target-gauge-surface {
+    position: absolute;
+    inset: -4px 22px auto;
+    display: grid;
+    align-items: center;
+    height: 44px;
+  }
+
+  .target-gauge-surface[data-editable] {
+    touch-action: pan-y;
+    cursor: crosshair;
+  }
+
+  .target-gauge-track {
+    position: relative;
+    height: 12px;
+    border-radius: 9999px;
+    background: var(--muted);
+  }
+
+  .target-gauge-fill {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: color-mix(in oklab, var(--signal) 40%, transparent);
+    transform: scaleX(var(--fill));
+    transform-origin: left;
+    transition: transform 300ms var(--ease-out);
+  }
+
+  .target-gauge-marker {
+    position: absolute;
+    inset: 0 auto 0 calc(var(--marker-size) / -2);
+    display: grid;
+    align-content: center;
+    width: var(--marker-size);
+    pointer-events: none;
+    transform: translateX(var(--x));
+    transition:
+      transform 300ms var(--ease-out),
+      opacity 300ms var(--ease-out);
+
+    @starting-style {
+      opacity: 0;
+      transform: translateX(calc(var(--x) - 8px));
+    }
+  }
+
+  .target-gauge-marker::before {
+    content: "";
+    justify-self: start;
+    grid-area: 1 / 1;
+  }
+
+  .target-gauge-steam {
+    --marker-size: 1px;
+  }
+
+  .target-gauge-steam::before {
+    width: 1px;
+    height: 16px;
+    background: currentColor;
+  }
+
+  .target-gauge-now {
+    --marker-size: 12px;
+  }
+
+  .target-gauge-now::before {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  .target-gauge-low {
+    --marker-size: 10px;
+    /* Under the target pin when they meet; the low's own label row names it. */
+    z-index: 1;
+  }
+
+  .target-gauge-pin {
+    z-index: 3;
+  }
+
+  .target-gauge-low::before {
+    width: 10px;
+    height: 10px;
+    border: 1px solid currentColor;
+    background: var(--background);
+    transform: rotate(45deg);
+  }
+
+  .target-gauge-pin {
+    z-index: 2;
+    inset: -16px auto auto -22px;
+    width: 44px;
+    height: 44px;
+    border-radius: 6px;
+    pointer-events: auto;
+    touch-action: none;
+    cursor: grab;
+  }
+
+  .target-gauge-pin::before {
+    justify-self: center;
+    width: 4px;
+    height: 28px;
+    border-radius: 2px;
+    background: var(--signal);
+    transform: none;
+  }
+
+  .target-gauge-pin[aria-disabled="true"] {
+    cursor: default;
+  }
+
+  .target-gauge[data-dragging] {
+    user-select: none;
+  }
+
+  .target-gauge[data-dragging] :is(.target-gauge-pin, .target-gauge-fill) {
+    transition: none;
+  }
+
+  .target-gauge[data-dragging] .target-gauge-pin {
+    cursor: grabbing;
+  }
+
+  .target-gauge-labels {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-rows: 24px 12px 12px;
+    pointer-events: none;
+  }
+
+  .target-gauge-label-row {
+    position: relative;
+  }
+
+  .target-gauge-label {
+    position: absolute;
+    left: 0;
+    width: max-content;
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    line-height: 12px;
+  }
+
+  .target-gauge-target-label {
+    max-width: 30%;
+    color: var(--foreground);
+    font-weight: 600;
+  }
+
+  .target-gauge-now-label {
+    max-width: calc(68% - 20px);
+    color: var(--foreground);
+  }
+
+  .target-gauge-label-row:first-child .target-gauge-now-label {
+    max-width: calc(70% - 4px);
+  }
+
+  .target-gauge-steam-label {
+    max-width: 30%;
+  }
+
+  .target-gauge-message {
+    min-width: 0;
+    font-size: 13px;
+    line-height: 13px;
+  }
+
+  .target-gauge-actions {
+    gap: 4px;
+  }
+
+  .target-gauge-actions input {
+    width: 74px;
+    height: 22px;
+    padding-inline: 4px;
+  }
+
+  .target-gauge-actions :is(.target-gauge-save, .target-gauge-cancel) {
+    min-height: 22px;
+    padding-inline: 6px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .target-gauge-save {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+
+  .target-gauge-save:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--primary) 88%, white);
+  }
+
+  .target-gauge-link {
+    font-size: 12px;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    white-space: nowrap;
+  }
+
+  @media (pointer: coarse), (width <= 480px) {
+    .target-gauge {
+      --gauge-header: 44px;
+    }
+  }
+
+  @media (width < 900px) {
+    .wishlist-page .page-heading:has(.target-gauge) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 3px;
+      padding-block: 0;
+    }
+
+    .wishlist-page .page-heading:has(.target-gauge) > .page-heading-visual {
+      grid-area: auto;
+    }
+  }
+
+  /* Phones: the cards keep their own target field, so the gauge drops the
+     number box and stays short; the header keeps its normal stack. */
+  @media (width <= 480px) {
+    .target-gauge-actions input {
+      display: none;
+    }
+  }
+
+  @media (width >= 900px) {
+    .page-heading-visual:has(.target-gauge) {
+      width: 400px;
+    }
+
+    .target-gauge {
+      grid-template-rows: var(--gauge-header) 64px 30px 28px;
+    }
+
+    .target-gauge-surface {
+      top: 6px;
+    }
+
+    .target-gauge-labels {
+      grid-template-rows: 34px 14px 16px;
+    }
+
+    .target-gauge-label {
+      font-size: 12px;
+      line-height: 14px;
+    }
+
+    .target-gauge-message {
+      line-height: 15px;
+    }
+  }
+}
