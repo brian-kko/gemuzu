@@ -1515,7 +1515,18 @@ test("Deals radar plots verified savings, title matches and ties", async ({
     page.locator("#offer-deal-2").getByRole("link").first(),
   ).toBeFocused();
   await expect(page.locator("#offer-deal-2")).toBeInViewport();
+  // A split window stacks the radar under the heading, at full size.
   await page.setViewportSize({ width: 840, height: 900 });
+  await expect(radar).toBeVisible();
+  await expect(page.locator(".hud-radar-canvas")).toHaveCSS("width", "216px");
+  // Measured in one pass: the earlier jump may still be scrolling.
+  const [headingBottom, radarTop] = await page.evaluate(() => [
+    document.querySelector(".page-heading-content")?.getBoundingClientRect()
+      .bottom ?? 0,
+    document.querySelector(".hud-radar")?.getBoundingClientRect().top ?? 0,
+  ]);
+  expect(radarTop).toBeGreaterThanOrEqual(headingBottom);
+  await page.setViewportSize({ width: 600, height: 900 });
   await expect(radar).toBeHidden();
   await expect(page.locator(".deals-stat-coverage")).toHaveText(coverage);
 });
@@ -2004,7 +2015,8 @@ for (const width of [840, 1024, 1440]) {
     await expect(wishlist).toHaveCSS("background-color", "rgb(32, 36, 28)");
     if (width === 840) {
       await expect(art).toHaveCSS("opacity", "0.3");
-      await expect(page.locator(".price-radar")).toBeHidden();
+      // The radar stacks under the heading in a split window.
+      await expect(page.locator(".price-radar")).toBeVisible();
     } else {
       const artBounds = await art.boundingBox();
       const actionsBounds = await bill.locator(".deal-actions").boundingBox();

@@ -154,6 +154,22 @@
     color: var(--muted-foreground);
     font-size: 12px;
   }
+  .hud-radar-hint {
+    flex-basis: 100%;
+    margin-top: 4px;
+    color: var(--signal);
+  }
+  .hud-radar-hint [data-pointer="coarse"] {
+    display: none;
+  }
+  @media (pointer: coarse) {
+    .hud-radar-hint [data-pointer="fine"] {
+      display: none;
+    }
+    .hud-radar-hint [data-pointer="coarse"] {
+      display: inline;
+    }
+  }
   .hud-radar-view {
     justify-self: start;
     min-height: 32px;

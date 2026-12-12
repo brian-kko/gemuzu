@@ -638,6 +638,12 @@ export function HudRadar({
             {ties > 0 && <li>• same as Steam</li>}
             <li>Rings: % below Steam</li>
             {hidden > 0 && <li>Deepest {maxContacts} shown</li>}
+            {/* Says the dots answer back; keyboard users get the group's
+                own "use arrow keys". */}
+            <li className="hud-radar-hint" aria-hidden="true">
+              <span data-pointer="fine">Point at a dot for the deal</span>
+              <span data-pointer="coarse">Tap a dot for the deal</span>
+            </li>
           </ul>
         </div>
         {activeContact && (
