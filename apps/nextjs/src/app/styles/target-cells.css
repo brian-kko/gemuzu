@@ -458,6 +458,14 @@
     display: none;
   }
 
+  /* This game's draft isn't saved yet (each game keeps its own). */
+  .target-cells-unsaved {
+    color: var(--muted-foreground);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
   .target-cells-link {
     font-size: 12px;
     text-decoration: underline;

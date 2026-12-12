@@ -1,7 +1,7 @@
 "use client";
 
 import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 
 import { toCents } from "@acme/validators";
 
@@ -34,6 +34,14 @@ const inset = 12;
 
 type Kind = "idle" | "price" | "gap" | "zone" | "hit" | "saved" | "empty";
 
+/** An unsaved target for one game, kept while the player browses others. */
+interface Draft {
+  input: string;
+  cents: number | undefined;
+  /** Its last save failed; shown until it's edited, saved or cancelled. */
+  error?: string;
+}
+
 const legendText: Partial<Record<Kind, string>> = {
   saved: "Saved vs Steam",
   hit: "Under your target",
@@ -46,15 +54,17 @@ const legendText: Partial<Record<Kind, string>> = {
  * price fills the bar (outlined where it's already within your target, grey
  * where it still has to drop); lime cells past it are what you save against
  * Steam. Drag the notch, use the arrow keys, or type an exact target; nothing
- * saves until Save. Pricing rules match the cards': a low is "Lowest ever"
- * only from a fresh history read, a fresh CheapShark read and a current offer
- * at or above it.
+ * saves until Save, and each game keeps its own unsaved draft while you
+ * browse. The verdict is the cards' alert (`alertFor`), so "Lowest ever"
+ * needs the same live CheapShark read; the dated low below it says
+ * "Previously recorded" once our history read ages out.
  */
 export function TargetCells({
   game,
   games,
   selectGame,
   current,
+  alert,
   target,
   steamPrice,
   history,
@@ -70,11 +80,7 @@ export function TargetCells({
   onSaveTarget,
 }: CellsProps) {
   const [width, setWidth] = useState(0);
-  const [draft, setDraft] = useState<{
-    game: typeof game;
-    input: string;
-    cents: number | undefined;
-  }>();
+  const [drafts, setDrafts] = useState<Partial<Record<number, Draft>>>({});
   const [preview, setPreview] = useState<number>();
   const [feedback, setFeedback] = useState<{
     game: typeof game;
@@ -95,9 +101,10 @@ export function TargetCells({
     frame: number;
   }>(null);
 
+  const unsavedId = useId();
   const sameGame = (other: typeof game) =>
     other?.steamAppId === game?.steamAppId && other?.title === game?.title;
-  const activeDraft = sameGame(draft?.game) ? draft : undefined;
+  const activeDraft = game ? drafts[game.steamAppId] : undefined;
   const saved = target === undefined ? undefined : toCents(target);
   const busy = pending && !offline;
   const liveOffer = !busy && !offline && !unavailable ? current : undefined;
@@ -165,12 +172,10 @@ export function TargetCells({
     shownTarget !== undefined && liveOffer
       ? liveOffer.cents - shownTarget
       : undefined;
-  const atLow = Boolean(
-    shownTarget !== undefined &&
-      liveOffer &&
-      !retained &&
-      liveOffer.cents === allTimeLowCents,
-  );
+  // The saved state takes the cards' alert; while a target is being edited
+  // the verdict follows the draft instead.
+  const editing = dirty || preview !== undefined;
+  const atLow = Boolean(liveOffer && !editing && alert === "ALL_TIME_LOW");
   const verdict = busy
     ? "Checking…"
     : offline
@@ -203,8 +208,9 @@ export function TargetCells({
           : undefined
       : undefined;
   const saveStatus =
-    !busy && !offline && preview === undefined && sameGame(feedback?.game)
-      ? feedback?.text
+    !busy && !offline && preview === undefined
+      ? (activeDraft?.error ??
+        (sameGame(feedback?.game) ? feedback?.text : undefined))
       : undefined;
 
   useLayoutEffect(() => {
@@ -267,19 +273,28 @@ export function TargetCells({
     input = cents === undefined ? "" : String(cents / 100),
   ) {
     if (!game) return;
-    selectGame(game.steamAppId);
+    const id = game.steamAppId;
+    selectGame(id);
     setFeedback(undefined);
-    setDraft({ game, cents, input });
+    setDrafts((all) => ({ ...all, [id]: { cents, input } }));
+  }
+
+  function forget(steamAppId: number) {
+    setDrafts((all) => {
+      const { [steamAppId]: _dropped, ...rest } = all;
+      return rest;
+    });
   }
 
   function cancel() {
-    setDraft(undefined);
+    if (game) forget(game.steamAppId);
     setFeedback(undefined);
   }
 
+  // Browsing keeps every game's draft; only Save or Cancel clears one.
   function switchGame(steamAppId: number) {
     if (drag.current) finishDrag(drag.current.id, false);
-    cancel();
+    setFeedback(undefined);
     selectGame(steamAppId);
   }
 
@@ -293,18 +308,24 @@ export function TargetCells({
 
   async function saveTarget(cents: number | undefined) {
     if (!game || saving || drag.current) return;
-    selectGame(game.steamAppId);
+    const id = game.steamAppId;
+    const fromDraft = activeDraft !== undefined;
+    selectGame(id);
     setSaving(true);
     setFeedback(undefined);
     try {
-      await onSaveTarget(
-        game.steamAppId,
-        cents === undefined ? undefined : cents / 100,
-      );
-      setDraft(undefined);
+      await onSaveTarget(id, cents === undefined ? undefined : cents / 100);
+      forget(id);
       setFeedback({ game, text: "Target saved." });
     } catch {
-      setFeedback({ game, text: "Couldn’t save. Please try again." });
+      const error = "Couldn’t save. Please try again.";
+      // A failed draft keeps its value and its error with its game.
+      if (fromDraft)
+        setDrafts((all) => {
+          const draft = all[id];
+          return draft ? { ...all, [id]: { ...draft, error } } : all;
+        });
+      else setFeedback({ game, text: error });
     } finally {
       setSaving(false);
     }
@@ -563,6 +584,7 @@ export function TargetCells({
                 aria-valuemax={max / 100}
                 aria-valuenow={shownTarget / 100}
                 aria-valuetext={`${amount(shownTarget)} target`}
+                aria-describedby={dirty ? unsavedId : undefined}
                 aria-disabled={readOnly || undefined}
                 onKeyDown={onSliderKey}
               />
@@ -643,6 +665,7 @@ export function TargetCells({
             max={maxTargetCents / 100}
             value={activeDraft?.input ?? target ?? ""}
             placeholder="Target $"
+            aria-describedby={dirty ? unsavedId : undefined}
             disabled={saving}
             onChange={(event) => {
               const input = event.currentTarget;
@@ -658,6 +681,9 @@ export function TargetCells({
         )}
         {dirty && (
           <>
+            <span id={unsavedId} className="target-cells-unsaved">
+              Unsaved
+            </span>
             <button
               type="button"
               className="target-cells-save"

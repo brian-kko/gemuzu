@@ -123,6 +123,9 @@ export function useWishlistPriceChart(
           : undefined,
       segments: segmentCount(points),
       gap: gapToTarget(target, current),
+      // The cards' alert, so the header never gives a second verdict.
+      alert: row.alert,
+      buyNow: row.buyNow,
     };
   });
   const closest = watches.reduce<(typeof watches)[number] | undefined>(
@@ -143,12 +146,16 @@ export function useWishlistPriceChart(
     fallback,
   );
   const selected = watches.find(({ game }) => game.steamAppId === selectedGame);
-  const chosen = selected ?? richest;
+  // Until the player picks a game, a price alert leads (the first, in list
+  // order), so the header shows what the count and the cards flag.
+  const firstAlert = watches.find(({ buyNow }) => buyNow);
+  const featured = selected ?? firstAlert;
+  const chosen = featured ?? richest;
   const historyPending = histories.some(({ isPending }) => isPending);
   const loading =
     !offline &&
-    (selected
-      ? Boolean(selected.history?.isPending)
+    (featured
+      ? Boolean(featured.history?.isPending)
       : historyPending && !richest?.segments);
   const recorded = chosen?.points[0];
   const lowestCents = chosen?.lowestCents;
@@ -222,6 +229,7 @@ export function useWishlistPriceChart(
     games: watches.map(({ game }) => game),
     selectGame,
     current: chosen?.current,
+    alert: chosen?.alert ?? null,
     target: chosen?.target,
     steamPrice: chosen?.steamPrice,
     history: chosen?.history?.data,

@@ -7387,6 +7387,226 @@ test("Price watch takes an exact target, plots Steam at its own price and lets a
   await expect(gauge.getByRole("slider")).toHaveCSS("touch-action", "none");
 });
 
+test("Price watch features the price alert with the cards' verdict and keeps a manual choice", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => {
+    if (localStorage.getItem("backlog-guest-v1")) return;
+    localStorage.setItem(
+      "backlog-guest-v1",
+      JSON.stringify({
+        version: 1,
+        exportedAt: "2026-12-01T12:00:00.000Z",
+        items: [
+          // The richer price history, but above its target.
+          {
+            steamAppId: 553850,
+            title: "Helldivers 2",
+            isOwned: false,
+            targetPrice: 25,
+          },
+          // No target, at its lowest recorded price: the one alert.
+          { steamAppId: 1145360, title: "Hades", isOwned: false },
+        ],
+      }),
+    );
+  });
+  priceFixtureOverrides.set(page, (id) => {
+    const prices = fixturePrices(id);
+    const current = id === 1145360 ? 4.15 : 31.99;
+    return {
+      ...prices,
+      currentPrice: current,
+      historicalLow: id === 1145360 ? 4.15 : 14.99,
+      deals: prices.deals.map((deal) => ({ ...deal, price: current })),
+    };
+  });
+  await page.goto("/wishlist");
+  const gauge = page.getByRole("group", { name: "Price watch" });
+  const game = gauge.getByRole("combobox", { name: "Game" });
+  const status = gauge.getByRole("status");
+  const hades = page
+    .locator(".watch-card")
+    .filter({ has: page.getByRole("heading", { name: "Hades", exact: true }) });
+
+  // The header, its count and the card agree on the same alert.
+  await expect(page.locator(".page-stat")).toHaveText("1 price alert");
+  await expect(
+    hades.locator('[data-alert-state="ALL_TIME_LOW"]'),
+  ).toBeVisible();
+  await expect(game).toHaveValue("1145360");
+  await expect(gauge.locator(".target-cells-price")).toHaveText(
+    "$4.15 at Steam",
+  );
+  await expect(status).toHaveText("Lowest ever");
+  await expect(gauge).toHaveAttribute("data-met", "true");
+
+  // A manual choice holds through a price check.
+  await game.selectOption({ label: "Helldivers 2" });
+  await expect(status).toHaveText("$6.99 above your target");
+  await page
+    .locator(".checked-at")
+    .getByRole("button", { name: "Check prices now" })
+    .click();
+  await expect(page.locator(".checked-at")).toContainText("Check prices now");
+  await expect(game).toHaveValue("553850");
+
+  // The count goes back to the alert.
+  await page
+    .locator(".page-stat")
+    .getByRole("button", { name: /^1 price alert/ })
+    .click();
+  await expect(game).toHaveValue("1145360");
+  await expect(status).toHaveText("Lowest ever");
+});
+
+test("the Wishlist count steps through several price alerts in the Price watch", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // Both targets are met: Helldivers at $19.99 (target $25), Hades at $4.15.
+  await seedWishlistWatch(page, 25, 10);
+  priceFixtureOverrides.set(page, (id) => {
+    const prices = fixturePrices(id);
+    const current = id === 1145360 ? 4.15 : 19.99;
+    return {
+      ...prices,
+      currentPrice: current,
+      deals: prices.deals.map((deal) => ({ ...deal, price: current })),
+    };
+  });
+  await page.goto("/wishlist");
+  const gauge = page.getByRole("group", { name: "Price watch" });
+  const game = gauge.getByRole("combobox", { name: "Game" });
+  const count = page.locator(".page-stat").getByRole("button");
+
+  await expect(game).toHaveValue("553850");
+  await expect(gauge.getByRole("status")).toHaveText("At your price");
+  await expect(count).toHaveText("2 of 2 at your price");
+  await expect(count).toHaveAccessibleName(
+    "2 of 2 at your price: show Hades in the price watch",
+  );
+  await count.click();
+  await expect(game).toHaveValue("1145360");
+  await expect(gauge.getByRole("status")).toHaveText("At your price");
+  await count.click();
+  await expect(game).toHaveValue("553850");
+});
+
+test("Price watch keeps an unsaved target with its own game while browsing", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await seedWishlistWatch(page, 25, 10);
+  await page.goto("/wishlist");
+  const gauge = page.getByRole("group", { name: "Price watch" });
+  const game = gauge.getByRole("combobox", { name: "Game" });
+  const input = gauge.getByRole("spinbutton", { name: "Target price" });
+  const unsaved = gauge.getByText("Unsaved", { exact: true });
+  const save = gauge.getByRole("button", { name: "Save target" });
+  const card = (title: string) =>
+    page
+      .locator(".watch-card")
+      .filter({ has: page.getByRole("heading", { name: title, exact: true }) })
+      .locator('[data-field="target"]');
+
+  await expect(game).toHaveValue("553850");
+  await input.fill("21");
+  await expect(unsaved).toBeVisible();
+  await expect(input).toHaveAccessibleDescription("Unsaved");
+
+  // Another game opens on its own saved target and takes its own draft.
+  await gauge.getByRole("button", { name: "Next game" }).click();
+  await expect(game).toHaveValue("1145360");
+  await expect(input).toHaveValue("10");
+  await expect(unsaved).toHaveCount(0);
+  await expect(save).toHaveCount(0);
+  await input.fill("8");
+  await expect(unsaved).toBeVisible();
+
+  // Each draft is still there on the way back.
+  await gauge.getByRole("button", { name: "Previous game" }).click();
+  await expect(game).toHaveValue("553850");
+  await expect(input).toHaveValue("21");
+  await expect(unsaved).toBeVisible();
+  await expect(gauge.getByText("Target $21.00", { exact: true })).toBeVisible();
+  await expect(card("Helldivers 2")).toContainText("$25.00");
+
+  // Saving clears only that game's draft.
+  await save.click();
+  await expect(gauge.getByRole("status")).toHaveText(
+    "Target saved. At your price",
+  );
+  await expect(unsaved).toHaveCount(0);
+  await expect(card("Helldivers 2")).toContainText("$21.00");
+  await game.selectOption({ label: "Hades" });
+  await expect(input).toHaveValue("8");
+  await expect(unsaved).toBeVisible();
+  await expect(card("Hades")).toContainText("$10.00");
+
+  // Cancel drops it, back to the saved target.
+  await gauge.getByRole("button", { name: "Cancel" }).click();
+  await expect(input).toHaveValue("10");
+  await expect(unsaved).toHaveCount(0);
+});
+
+test("Price watch keeps a draft through a failed save and saves it on retry", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  accountSeedFixtures.set(page, [
+    {
+      steamAppId: 553850,
+      title: "Helldivers 2",
+      isOwned: false,
+      targetPrice: 25,
+    },
+    { steamAppId: 1145360, title: "Hades", isOwned: false, targetPrice: 10 },
+  ]);
+  await page.context().addCookies([sessionCookie]);
+  await page.route("**/api/auth/get-session**", (route) =>
+    route.fulfill({ json: signedInSession }),
+  );
+  await page.goto("/wishlist");
+  const gauge = page.getByRole("group", { name: "Price watch" });
+  const game = gauge.getByRole("combobox", { name: "Game" });
+  const input = gauge.getByRole("spinbutton", { name: "Target price" });
+  const status = gauge.getByRole("status");
+  const save = gauge.getByRole("button", { name: "Save target" });
+  const target = page
+    .locator(".watch-card")
+    .filter({
+      has: page.getByRole("heading", { name: "Helldivers 2", exact: true }),
+    })
+    .locator('[data-field="target"]');
+
+  await expect(game).toHaveValue("553850");
+  await input.fill("21");
+  await page.route("**/api/trpc/**upsertBacklogItem**", (route) =>
+    route.fulfill({ status: 500, body: "{}" }),
+  );
+  await save.click();
+  await expect(status).toContainText("Couldn’t save. Please try again.");
+  await expect(gauge.getByText("Unsaved", { exact: true })).toBeVisible();
+  await expect(input).toHaveValue("21");
+
+  // The draft and its error stay with the game while browsing.
+  await gauge.getByRole("button", { name: "Next game" }).click();
+  await expect(input).toHaveValue("10");
+  await expect(status).not.toContainText("Couldn’t save");
+  await gauge.getByRole("button", { name: "Previous game" }).click();
+  await expect(input).toHaveValue("21");
+  await expect(status).toContainText("Couldn’t save. Please try again.");
+
+  await page.unroute("**/api/trpc/**upsertBacklogItem**");
+  await save.click();
+  await expect(status).toHaveText("Target saved. At your price");
+  await expect(gauge.getByText("Unsaved", { exact: true })).toHaveCount(0);
+  await expect(target).toContainText("$21.00");
+  browserErrors.get(page)?.splice(0);
+});
+
 test("Price watch shows a free game without a slider", async ({ page }) => {
   await seedWishlistWatch(page, 25);
   priceFixtureOverrides.set(page, (id) => {
