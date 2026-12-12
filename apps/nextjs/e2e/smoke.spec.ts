@@ -1104,6 +1104,67 @@ test.describe("touch", () => {
   });
 });
 
+test("a full Library hand lifts its outer card without clipping it", async ({
+  page,
+}) => {
+  const games: [number, string][] = [
+    [1091500, "Cyberpunk 2077"],
+    [1245620, "Elden Ring"],
+    [1086940, "Baldur's Gate 3"],
+    [553850, "Helldivers 2"],
+    [1145360, "Hades"],
+    [1174180, "Red Dead Redemption 2"],
+    [292030, "The Witcher 3"],
+    [413150, "Stardew Valley"],
+  ];
+  await page.addInitScript((games) => {
+    localStorage.setItem(
+      "backlog-guest-v1",
+      JSON.stringify({
+        version: 1,
+        exportedAt: "2026-12-01T12:00:00.000Z",
+        items: games.map(([steamAppId, title]) => ({
+          steamAppId,
+          title,
+          isOwned: true,
+          notifyPatches: true,
+          notifyEvents: false,
+        })),
+      }),
+    );
+  }, games);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  for (const width of [1024, 1200, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/library");
+    const deck = page.getByRole("group", { name: "Library games" });
+    await expect(deck.getByRole("link")).toHaveCount(7);
+    const last = deck.getByRole("link").last();
+    const box = await last.boundingBox();
+    if (!box) throw new Error("Missing the outer card");
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
+    const card = deck.locator(".deck-card.is-active");
+    await expect(card).toHaveCount(1);
+    await card.evaluate((element) =>
+      Promise.all(
+        element.getAnimations().map((animation) => animation.finished),
+      ),
+    );
+    // The lifted card's ring (9px) and outline (3px) stay inside the box that
+    // clips the hand, and the page never scrolls sideways.
+    const [cardRight, clipRight, overflow] = await page.evaluate(() => [
+      document.querySelector(".deck-card.is-active")?.getBoundingClientRect()
+        .right ?? Infinity,
+      document.querySelector(".deck-fade")?.getBoundingClientRect().right ?? 0,
+      document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    ]);
+    expect(cardRight + 12, `${width}px`).toBeLessThanOrEqual(clipRight);
+    expect(overflow).toBe(0);
+    await page.mouse.move(0, 0);
+  }
+});
+
 test("compact masthead decks clear the heading and wrapped navigation", async ({
   page,
 }) => {
