@@ -38,7 +38,7 @@ import {
 import { EmptyArt } from "~/components/empty-art";
 import { GameArt, PageHeading, plural, price } from "~/components/game-ui";
 import { closeOnEscape } from "~/components/picker-menus";
-import { PriceRadar } from "~/components/price-radar";
+import { HudRadar } from "~/components/hud-radar";
 import {
   bestOffer,
   hasFreshPrices,
@@ -945,7 +945,7 @@ export default function DealsPage() {
         }
         visual={
           showRadar ? (
-            <PriceRadar
+            <HudRadar
               groups={groups}
               beatSteam={beatSteam}
               comparisonCoverage={comparisonCoverage}

@@ -1,0 +1,240 @@
+/* Deals header: the canvas HUD radar (hud-radar.tsx). Thin lines, mono
+   readouts, one lime signal colour; motion is transform/opacity only. It
+   shows from 900px, in the heading's 518px slot: readout, then the stage. */
+@layer components {
+  .hud-radar {
+    display: grid;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    color: var(--foreground);
+    font-size: 13px;
+    line-height: 1.3;
+    grid-template-columns: minmax(0, 1fr) 336px;
+    align-items: center;
+    gap: 16px;
+  }
+  .hud-kicker {
+    color: var(--signal);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  .hud-radar-readout {
+    display: grid;
+    align-content: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .hud-radar-summary,
+  .hud-radar-contact {
+    display: grid;
+    gap: 6px;
+  }
+  .hud-radar-big {
+    font-family: var(--font-mono);
+    font-size: 30px;
+    line-height: 1;
+  }
+  .hud-radar-big span {
+    color: var(--muted-foreground);
+    font-size: 13px;
+  }
+  .hud-radar-title {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+  .hud-radar-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 8px;
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+  .hud-radar-row strong {
+    min-width: 0;
+    color: var(--foreground);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .hud-radar-row strong[data-tone="go"] {
+    color: var(--signal);
+  }
+  /* "Biggest saving" names a dollar amount and a game: label above, value below. */
+  .hud-radar-best {
+    display: grid;
+  }
+  .hud-radar-best-value {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .hud-radar-counts,
+  .hud-radar-note {
+    color: var(--muted-foreground);
+    font-size: 12px;
+  }
+  .hud-radar .price-radar-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+    color: var(--muted-foreground);
+    font-size: 12px;
+  }
+  .hud-radar-view {
+    justify-self: start;
+    min-height: 32px;
+    padding: 4px 10px;
+    border: 1px solid var(--signal);
+    border-radius: 6px;
+    color: var(--signal);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .hud-radar-view:focus-visible {
+    outline: 2px solid var(--signal);
+    outline-offset: 2px;
+  }
+  @media (pointer: coarse) {
+    .hud-radar-view {
+      min-height: 44px;
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .hud-radar-view:hover {
+      background: color-mix(in oklab, var(--signal) 14%, transparent);
+    }
+  }
+
+  .hud-radar-stage {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 336px;
+    height: 240px;
+  }
+  .hud-radar[data-focus] .hud-radar-canvas {
+    outline: 2px solid var(--signal);
+    outline-offset: 2px;
+    border-radius: 50%;
+  }
+  .hud-radar .hud-radar-canvas {
+    width: 216px;
+    height: 216px;
+    /* Pan the page with a finger; taps still reach the contacts. */
+    touch-action: pan-y;
+  }
+  /* Store labels on the diagonals, anchored away from the rim. */
+  .hud-radar-sector {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    max-width: 84px;
+    padding: 2px 4px;
+    transform: translate(calc(var(--x) * 80px), calc(var(--y) * 80px))
+      translate(-50%, -50%);
+    color: var(--muted-foreground);
+    font-size: 12px;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+  button.hud-radar-sector {
+    min-height: 24px;
+    border-radius: 4px;
+    text-align: inherit;
+  }
+  .hud-radar-sector[data-side="right"] {
+    transform: translate(calc(var(--x) * 80px), calc(var(--y) * 80px))
+      translate(0, -50%);
+    text-align: left;
+  }
+  .hud-radar-sector[data-side="left"] {
+    transform: translate(calc(var(--x) * 80px), calc(var(--y) * 80px))
+      translate(-100%, -50%);
+    text-align: right;
+  }
+  button.hud-radar-sector[aria-pressed="true"] {
+    color: var(--signal);
+    font-weight: 600;
+  }
+  button.hud-radar-sector:focus-visible {
+    outline: 2px solid var(--signal);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    button.hud-radar-sector:hover {
+      color: var(--foreground);
+      text-decoration: underline;
+    }
+  }
+
+  /* The deal card the lock-on points at. */
+  [data-radar-active] {
+    outline: 2px solid var(--signal);
+    outline-offset: 2px;
+  }
+
+  /* The sonar ripple: two rings drawn at full size and scaled up from 3%,
+     so the browser rasters each once (no will-change: it blurs in Chrome). */
+  .radar-ping-layer {
+    position: fixed;
+    z-index: 40;
+    inset: 0;
+    overflow: hidden;
+    contain: layout paint;
+    pointer-events: none;
+  }
+  .radar-ping-ring {
+    position: absolute;
+    box-sizing: border-box;
+    border: 2px solid var(--signal);
+    border-radius: 50%;
+    background: radial-gradient(
+      closest-side,
+      transparent 88%,
+      color-mix(in oklab, var(--signal) 16%, transparent) 99%,
+      transparent 100%
+    );
+    opacity: 0;
+    transform: scale(0.03);
+    animation:
+      radar-ping-grow 1400ms var(--ease-out) both,
+      radar-ping-fade 1400ms linear both;
+  }
+  .radar-ping-ring + .radar-ping-ring {
+    animation-delay: 180ms;
+    --ping-peak: 0.4;
+  }
+  @keyframes radar-ping-grow {
+    from {
+      transform: scale(0.03);
+    }
+    to {
+      transform: scale(1);
+    }
+  }
+  @keyframes radar-ping-fade {
+    0% {
+      opacity: var(--ping-peak, 0.7);
+    }
+    65% {
+      opacity: calc(var(--ping-peak, 0.7) * 0.35);
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .radar-ping-layer {
+      display: none;
+    }
+  }
+}

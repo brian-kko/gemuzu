@@ -1363,8 +1363,12 @@ test("Deals radar plots verified savings, title matches and ties", async ({
     page.getByRole("heading", { name: "On sale at Steam" }),
   ).toBeVisible();
   await expect(radar.getByRole("link")).toHaveCount(3);
-  await expect(hades).toHaveAttribute("href", "/game/1001");
-  await expect(hades.locator(".price-radar-best")).toHaveCount(1);
+  // Contacts jump to their deal card; the biggest dollar saving is marked.
+  await expect(hades).toHaveAttribute("href", "#offer-deal-1");
+  await expect(hades).toHaveAttribute("data-best", "true");
+  await expect(radar.locator(".hud-radar-best")).toHaveText(
+    "Biggest saving$15.00 · Hades",
+  );
   await expect(edition).toHaveAttribute("href", "#offer-deal-2");
   await expect(edition).toHaveAttribute("data-match", "title");
   await expect(tie).toHaveAttribute("data-saving", "tie");
@@ -1383,11 +1387,95 @@ test("Deals radar plots verified savings, title matches and ties", async ({
   await expect(hades).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByTestId("deal-search-input")).toBeFocused();
-  await edition.click();
-  await expect(page).toHaveURL(/#offer-deal-2$/);
+  await edition.press("Enter");
+  // Choosing a contact brings its deal card into view and focuses it.
+  await expect(
+    page.locator("#offer-deal-2").getByRole("link").first(),
+  ).toBeFocused();
+  await expect(page.locator("#offer-deal-2")).toBeInViewport();
   await page.setViewportSize({ width: 840, height: 900 });
   await expect(radar).toBeHidden();
   await expect(page.locator(".deals-stat-coverage")).toHaveText(coverage);
+});
+
+/** Where a radar contact sits on screen, from its link's polar data. */
+async function contactPoint(page: Page, name: RegExp) {
+  const link = page
+    .getByRole("group", { name: /^Price Radar:/ })
+    .getByRole("link", { name });
+  const angle = Number(await link.getAttribute("data-angle"));
+  const radius = Number(await link.getAttribute("data-radius"));
+  const box = await page.locator(".hud-radar-canvas").boundingBox();
+  if (!box) throw new Error("Radar canvas missing");
+  const half = box.width / 2;
+  return {
+    x: box.x + half + Math.cos(angle) * radius * (half - 16),
+    y: box.y + half + Math.sin(angle) * radius * (half - 16),
+  };
+}
+
+const radarOffers = () =>
+  deals.slice(1, 3).map((deal, index) => ({
+    ...deal,
+    title: index === 0 ? "Hades" : "Celeste",
+    cheapestPrice: 9.99,
+    storeId: "7",
+    source: "cheapshark" as const,
+  }));
+
+test.describe("Deals radar on touch", () => {
+  test.use({ viewport: { width: 1024, height: 900 }, hasTouch: true });
+
+  test("the first tap inspects a contact, the second jumps", async ({
+    page,
+  }) => {
+    await mockDealResults(page, radarOffers(), { 1001: 24.99, 1002: 19.99 });
+    await page.goto("/deals");
+    const readout = page.locator(".hud-radar-readout");
+    await expect(readout).toContainText("Biggest saving");
+    const hades = await contactPoint(page, /^Hades:/);
+    await page.touchscreen.tap(hades.x, hades.y);
+    await expect(readout).toContainText("Contact locked");
+    await expect(readout.locator(".hud-radar-title")).toHaveText("Hades");
+    await expect(readout).toContainText("−$15.00 (60%)");
+    await expect(page.locator("#offer-deal-1")).toHaveAttribute(
+      "data-radar-active",
+      "",
+    );
+    // Nothing jumped yet: the card's link isn't focused.
+    const cardLink = page.locator("#offer-deal-1").getByRole("link").first();
+    await expect(cardLink).not.toBeFocused();
+    await page.touchscreen.tap(hades.x, hades.y);
+    await expect(cardLink).toBeFocused();
+  });
+
+  test("View deal jumps from the inspected contact", async ({ page }) => {
+    await mockDealResults(page, radarOffers(), { 1001: 24.99, 1002: 19.99 });
+    await page.goto("/deals");
+    const celeste = await contactPoint(page, /^Celeste:/);
+    await page.touchscreen.tap(celeste.x, celeste.y);
+    await page.getByRole("button", { name: "View deal ↓" }).tap();
+    await expect(
+      page.locator("#offer-deal-2").getByRole("link").first(),
+    ).toBeFocused();
+  });
+});
+
+test("Deals radar: a mouse click on a contact jumps straight to its deal", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockDealResults(page, radarOffers(), { 1001: 24.99, 1002: 19.99 });
+  await page.goto("/deals");
+  const hades = await contactPoint(page, /^Hades:/);
+  await page.mouse.move(hades.x, hades.y);
+  await expect(page.locator(".hud-radar-readout")).toContainText(
+    "Contact locked",
+  );
+  await page.mouse.click(hades.x, hades.y);
+  await expect(
+    page.locator("#offer-deal-1").getByRole("link").first(),
+  ).toBeFocused();
 });
 
 for (const width of [768, 1024, 1440]) {
