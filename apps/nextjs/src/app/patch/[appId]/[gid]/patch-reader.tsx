@@ -88,19 +88,21 @@ function ProportionBar({ counts }: { counts: PatchData["summary"]["counts"] }) {
   if (!total) return null;
   return (
     <figure className="patch-bar">
-      <div className="patch-bar-track" aria-hidden="true">
-        {values
-          .filter((value) => value.count)
-          .map((value) => (
-            <span
-              key={value.kind}
-              className="patch-bar-segment"
-              data-kind={value.kind}
-              style={{ flexGrow: value.count }}
-              title={`${kinds[value.kind].label}: ${value.count}`}
-            />
-          ))}
-      </div>
+      {values.filter((value) => value.count).length > 1 && (
+        <div className="patch-bar-track" aria-hidden="true">
+          {values
+            .filter((value) => value.count)
+            .map((value) => (
+              <span
+                key={value.kind}
+                className="patch-bar-segment"
+                data-kind={value.kind}
+                style={{ flexGrow: value.count }}
+                title={`${kinds[value.kind].label}: ${value.count}`}
+              />
+            ))}
+        </div>
+      )}
       <figcaption>
         <ul className="patch-legend">
           {values
@@ -455,6 +457,11 @@ export function PatchReader({
   if (patch.isPending)
     return (
       <main className="page-shell">
+        <BackLink
+          fallbackHref={`/updates?game=${steamAppId}`}
+          fallbackLabel="Updates"
+        />
+        <h1 className="text-xl font-semibold">{game} patch notes</h1>
         <p role="status">Loading patch notes…</p>
       </main>
     );
@@ -465,6 +472,7 @@ export function PatchReader({
           fallbackHref={`/updates?game=${steamAppId}`}
           fallbackLabel="Updates"
         />
+        <h1 className="text-xl font-semibold">{game} patch notes</h1>
         <p role="alert">
           {patch.error.data?.code === "NOT_FOUND"
             ? "This post is no longer in the game's recent Steam news."
@@ -478,6 +486,8 @@ export function PatchReader({
 
   const data = patch.data;
   const { summary } = data;
+  const singleKind =
+    Object.values(summary.counts).filter((count) => count > 0).length === 1;
   const date = data.publishedAt.toLocaleDateString("en-US", {
     year: "numeric",
     month: "long",
@@ -500,7 +510,7 @@ export function PatchReader({
         />
         <div className="patch-hero-copy">
           <p className="patch-game">{game}</p>
-          {data.patch.version ? (
+          {data.patch.version && !data.title.includes(data.patch.version) ? (
             <>
               <h1>
                 <span className="patch-version">{data.patch.version}</span>
@@ -523,38 +533,46 @@ export function PatchReader({
 
       <section
         data-reveal
-        className="patch-glance"
+        className={
+          singleKind ? "patch-glance patch-glance-compact" : "patch-glance"
+        }
         aria-labelledby="glance-title"
       >
         <div className="section-heading patch-count-heading">
-          <h2 id="glance-title">Patch at a glance</h2>
+          <h2 id="glance-title" className={singleKind ? "sr-only" : undefined}>
+            Patch at a glance
+          </h2>
           {aiGroups && (
             <span className="premium-badge">Sorted by AI summary</span>
           )}
         </div>
-        {(() => {
-          const changes =
-            summary.counts.new +
-            summary.counts.buff +
-            summary.counts.nerf +
-            summary.counts.adjusted +
-            summary.counts.removed +
-            summary.counts.fix;
-          const items = data.patch.sections.reduce(
-            (sum, section) =>
-              sum +
-              section.subjects.filter((subject) => subject.changes.length)
-                .length,
-            0,
-          );
-          return changes ? (
-            <p className="glance-caption">
-              {changes} {changes === 1 ? "change" : "changes"} across {items}{" "}
-              {items === 1 ? "item" : "items"}, sorted automatically from the
-              notes
-            </p>
-          ) : null;
-        })()}
+        {singleKind ? (
+          <p className="glance-caption">Grouped automatically</p>
+        ) : (
+          (() => {
+            const changes =
+              summary.counts.new +
+              summary.counts.buff +
+              summary.counts.nerf +
+              summary.counts.adjusted +
+              summary.counts.removed +
+              summary.counts.fix;
+            const items = data.patch.sections.reduce(
+              (sum, section) =>
+                sum +
+                section.subjects.filter((subject) => subject.changes.length)
+                  .length,
+              0,
+            );
+            return changes ? (
+              <p className="glance-caption">
+                {changes} {changes === 1 ? "change" : "changes"} across {items}{" "}
+                {items === 1 ? "item" : "items"}, sorted automatically from the
+                notes
+              </p>
+            ) : null;
+          })()
+        )}
         <ProportionBar counts={summary.counts} />
         {!summary.groups.length && (
           <p className="filter-help">

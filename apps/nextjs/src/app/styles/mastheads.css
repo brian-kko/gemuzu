@@ -294,7 +294,7 @@
     object-fit: cover;
   }
 
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
     /* The hand fans out when the pointer reaches it… */
     /* A 15° fan keeps the hand inside the content edge at laptop widths. */
     .cover-deck:hover {
@@ -303,8 +303,12 @@
     }
   }
 
-  .cover-deck:not(:has(.deck-hit:focus-visible)) .deck-card.is-active,
-  .deck-slot:has(> .deck-hit:focus-visible) > .deck-card {
+  .cover-mosaic:not(.is-tucked)
+    .cover-deck:not(:has(.deck-hit:focus-visible))
+    .deck-card.is-active,
+  .cover-mosaic:not(.is-tucked)
+    .deck-slot:has(> .deck-hit:focus-visible)
+    > .deck-card {
     --lift: var(--active-lift, -32px);
     --pop: var(--active-pop, 1.05);
     z-index: 10;
@@ -431,6 +435,142 @@
       --card-w: 196px;
       --card-h: 294px;
       bottom: calc(var(--deck-tuck) - 138px);
+    }
+  }
+
+  /* Library: stack toward the inspected card from both sides. Each link
+     shares the face's pivot, lift and depth, including during reversals. */
+  .is-tucked .deck-slot {
+    --depth: var(--i);
+    --travel: 220ms;
+  }
+  .is-tucked .is-raised ~ .deck-slot {
+    --depth: calc(var(--count) - var(--i));
+  }
+  .is-tucked .deck-slot.is-raised {
+    --depth: 9;
+    --travel: 180ms;
+    --lift: -26px;
+    --pop: 1.025;
+  }
+  .is-tucked .deck-slot :is(.deck-card, .deck-hit) {
+    z-index: var(--depth);
+    transform: translateX(calc(var(--o) * var(--spread)))
+      rotate(calc(var(--o) * var(--tilt))) translateY(var(--lift, 0px))
+      scale(var(--pop, 1));
+    transition:
+      transform var(--travel) var(--ease-out),
+      translate 260ms var(--ease-out) var(--deal-delay, 0ms),
+      opacity 200ms var(--ease-out) var(--deal-delay, 0ms);
+  }
+  .is-tucked .deck-hit::before {
+    content: none;
+  }
+  .is-tucked .deck-card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--signal) 80%, transparent),
+      0 16px 30px rgb(0 0 0 / 0.42);
+    opacity: 0;
+    transition: opacity 100ms ease-out;
+  }
+  .is-tucked .is-raised .deck-card::before {
+    opacity: 1;
+  }
+  .is-tucked .deck-slot:has(.deck-hit:focus-visible) .deck-card {
+    outline: 3px solid var(--signal);
+    outline-offset: 3px;
+  }
+  .is-tucked .deck-slot:has(.deck-hit:active) .deck-card img {
+    scale: 0.98;
+  }
+  .is-tucked .deck-card img {
+    transition: scale 80ms ease-out;
+  }
+
+  .deck-wash {
+    position: absolute;
+    inset: -12% 0 0 -16%;
+    width: 116%;
+    max-width: none;
+    height: 125%;
+    object-fit: cover;
+    filter: blur(32px) saturate(1.25);
+    mask-image: radial-gradient(closest-side, black 25%, transparent);
+    opacity: 0;
+    transition: opacity 240ms ease-out;
+  }
+  .deck-wash.is-lit {
+    opacity: 0.38;
+    transition-delay: 120ms;
+  }
+  .is-tucked:has(.is-raised) .cover-mosaic-hero {
+    opacity: 0.06;
+  }
+  .is-tucked .cover-mosaic-hero {
+    transition:
+      opacity 240ms ease-out 120ms,
+      transform 250ms var(--ease-out);
+  }
+
+  .deck-description {
+    position: relative;
+  }
+  .deck-preview {
+    display: none;
+  }
+  @media (min-width: 768px) {
+    .deck-description:has(.deck-preview) > span:first-child {
+      visibility: hidden;
+    }
+    .deck-preview {
+      position: absolute;
+      inset: 0 0 auto;
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+    }
+    .deck-preview strong {
+      color: var(--foreground);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .deck-preview span {
+      flex: none;
+      font-size: 13px;
+    }
+    .deck-preview span::before {
+      content: "·";
+      color: var(--signal);
+      margin-right: 12px;
+      font-weight: 700;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .deck-preview {
+      animation: deck-reveal 140ms var(--ease-out);
+    }
+  }
+  @keyframes deck-reveal {
+    from {
+      opacity: 0.35;
+      transform: translateY(2px);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .is-tucked .deck-slot.is-raised {
+      --lift: 0px;
+      --pop: 1;
+    }
+    .is-tucked .deck-slot :is(.deck-hit, .deck-card, .deck-card img) {
+      transition: none;
+    }
+    .is-tucked .deck-slot:has(.deck-hit:active) .deck-card img {
+      scale: none;
     }
   }
 

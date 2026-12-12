@@ -699,6 +699,7 @@ export default function WishlistPage() {
   const nextAlertTitle = gauge.games.find(
     (game) => game.steamAppId === nextAlertId,
   )?.title;
+  const highlight = gauge.firstAlert ?? gauge.closest;
   const mastheadVerdict = offline
     ? "Prices refresh when you reconnect"
     : pending
@@ -726,7 +727,7 @@ export default function WishlistPage() {
         title="Wishlist"
         stat={
           hasPriceWatches ? (
-            <span className="block max-sm:min-h-[2lh] md:max-lg:min-h-[2lh]">
+            <span className="block">
               {mastheadVerdict &&
               !offline &&
               nextAlertId !== undefined &&
@@ -772,9 +773,28 @@ export default function WishlistPage() {
           )
         }
       >
-        {following.length && !hasPriceWatches
-          ? "Follow updates for Riot games you’ve saved."
-          : "Set the price you’re willing to pay. Each time you open Gemuzu it compares stores and flags games at your target or their lowest price ever."}
+        {following.length && !hasPriceWatches ? (
+          "Follow updates for Riot games you’ve saved."
+        ) : !pending &&
+          !offline &&
+          highlight?.current &&
+          (highlight.buyNow || (highlight.gap ?? 0) > 0) ? (
+          <>
+            <button
+              className="wishlist-highlight"
+              type="button"
+              onClick={() => gauge.selectGame(highlight.game.steamAppId)}
+              aria-label={`Show ${highlight.game.title} in the price watch`}
+            >
+              {highlight.game.title}
+            </button>
+            {highlight.buyNow
+              ? ` is ${highlight.alert === "ALL_TIME_LOW" ? "at its lowest recorded price" : "at your price"} · ${price(highlight.current.cents / 100)} at ${highlight.current.store}.`
+              : ` is closest to your target, ${price((highlight.gap ?? 0) / 100)} away.`}
+          </>
+        ) : (
+          "Set a target to track price drops. We’ll also flag games at their lowest recorded price."
+        )}
       </PageHeading>
       <GuestBanner compact />
       {hasPriceWatches && offline && (
@@ -792,7 +812,7 @@ export default function WishlistPage() {
               : pending
                 ? "Checking prices across stores…"
                 : alerts.length
-                  ? `${plural(alerts.length, "game")} worth buying now.`
+                  ? `${plural(alerts.length, "price alert")} on your wishlist.`
                   : checked.length
                     ? noHits
                     : partial.length

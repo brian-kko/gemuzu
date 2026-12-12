@@ -2,7 +2,6 @@
 
 import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 
 import type { ComparedDeal } from "./deal-cards";
 import { offerAnchor } from "./deal-cards";
@@ -422,17 +421,13 @@ export function HudRadar({
         const contact = bestRef.current;
         const box = scope.current?.getBoundingClientRect();
         if (!contact || !box) return;
-        const x = box.left + contact.x;
-        const y = box.top + contact.y;
-        if (y < -40 || y > window.innerHeight + 40) return;
-        const far = Math.max(
-          Math.hypot(x, y),
-          Math.hypot(window.innerWidth - x, y),
-          Math.hypot(x, window.innerHeight - y),
-          Math.hypot(window.innerWidth - x, window.innerHeight - y),
-        );
-        const d = Math.min(3200, far * 2);
-        setRipple({ width: d, height: d, left: x - d / 2, top: y - d / 2 });
+        const d = 2 * box.width;
+        setRipple({
+          width: d,
+          height: d,
+          left: contact.x - d / 2,
+          top: contact.y - d / 2,
+        });
       },
       (target?.turn ?? 0) * introMs,
     );
@@ -593,18 +588,26 @@ export function HudRadar({
           <p className="hud-kicker" aria-hidden="true">
             Price radar
           </p>
-          <p className="hud-radar-big" aria-hidden="true">
-            {beatSteam}
-            <span> beat Steam</span>
-          </p>
+          {selectedStore && (
+            <button
+              className="text-link text-left"
+              onClick={() => setSelectedStore(undefined)}
+            >
+              Highlighting{" "}
+              {sectors.find((sector) => sector.id === selectedStore)?.name} ×
+            </button>
+          )}
           {best && (
             <p className="hud-radar-row hud-radar-best">
               <span>Biggest saving</span>
-              <span className="hud-radar-best-value">
+              <a
+                className="hud-radar-best-value"
+                href={`#${offerAnchor(best.deal)}`}
+              >
                 <strong data-tone="go">{price(best.savingCents / 100)}</strong>
                 {" · "}
                 {best.deal.title}
-              </span>
+              </a>
             </p>
           )}
           {counts.length > 0 && (
@@ -702,6 +705,18 @@ export function HudRadar({
           }}
           onClick={onClick}
         >
+          {ripple && (
+            <div className="radar-ping-layer" aria-hidden="true">
+              <div
+                className="radar-ping-ring"
+                style={ripple}
+                onAnimationEnd={(event) => {
+                  if (event.animationName === "radar-ping-fade")
+                    setRipple(undefined);
+                }}
+              />
+            </div>
+          )}
           <canvas
             ref={canvas}
             className="price-radar-plot hud-radar-canvas"
@@ -826,21 +841,6 @@ export function HudRadar({
           </li>
         ))}
       </ul>
-      {ripple &&
-        createPortal(
-          <div className="radar-ping-layer" aria-hidden="true">
-            <div className="radar-ping-ring" style={ripple} />
-            <div
-              className="radar-ping-ring"
-              style={ripple}
-              onAnimationEnd={(event) => {
-                if (event.animationName === "radar-ping-fade")
-                  setRipple(undefined);
-              }}
-            />
-          </div>,
-          document.body,
-        )}
     </figure>
   );
 }

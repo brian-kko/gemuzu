@@ -3,10 +3,10 @@
    the masthead still. Motion: the cells charge in when the game changes. */
 @layer components {
   .target-cells {
-    --cells-control: 32px;
+    --cells-control: 36px;
     display: grid;
     grid-template-rows:
-      var(--cells-control) 28px 16px 56px 16px 16px
+      var(--cells-control) 34px 16px 56px 16px 16px
       var(--cells-actions, 28px);
     row-gap: 4px;
     width: 100%;
@@ -46,9 +46,92 @@
     color: var(--foreground);
   }
 
+  .watch-picker {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    border-radius: 5px;
+  }
+  .watch-picker:has(select)::after {
+    content: "";
+    width: 7px;
+    height: 7px;
+    flex: none;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    rotate: 45deg;
+    margin: 0 10px 4px;
+    pointer-events: none;
+  }
+  .watch-picker:has(:focus-visible) {
+    outline: 2px solid var(--signal);
+    outline-offset: 3px;
+  }
+  .watch-identity {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    font-size: 17px;
+    line-height: 1.25;
+  }
+  .watch-identity img {
+    width: 66px;
+    height: 32px;
+    border-radius: 4px;
+    object-fit: cover;
+  }
   .target-cells-game {
-    height: var(--cells-control);
-    padding-inline: 6px;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+  }
+  .wishlist-highlight {
+    color: var(--foreground);
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: var(--control-border);
+    text-underline-offset: 4px;
+    cursor: pointer;
+  }
+  .wishlist-highlight:hover,
+  .watch-picker:has(select):hover {
+    color: var(--signal);
+  }
+  .watch-art {
+    position: absolute;
+    inset: -24px 0 -24px 28%;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: -1;
+    mask-image: radial-gradient(
+      ellipse closest-side at 50% 50%,
+      black 25%,
+      transparent 100%
+    );
+  }
+  .watch-art img {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0;
+  }
+  .watch-art img.is-ready {
+    opacity: 0.16;
+  }
+  @media (width < 900px) {
+    .wishlist-page .page-description {
+      min-height: 2lh;
+    }
+    .watch-art {
+      inset: 0 0 0 5%;
+    }
   }
 
   .target-cells-cycle {
@@ -94,7 +177,7 @@
   .target-cells-price strong {
     color: var(--foreground);
     font-family: var(--font-mono);
-    font-size: 24px;
+    font-size: 28px;
     font-weight: 600;
     letter-spacing: -0.01em;
   }
@@ -211,16 +294,29 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    /* A soft glint runs through the savings every few seconds. */
-    .target-cell:is([data-kind="saved"], [data-kind="hit"])::after {
+    .watch-art img {
+      transition: opacity 350ms ease;
+    }
+    .watch-identity {
+      animation: watch-arrive 200ms var(--ease-out);
+    }
+    .target-cells-cycle:active {
+      scale: 0.94;
+    }
+    .target-cells-cycle {
+      transition: scale 100ms var(--ease-out);
+    }
+    .target-cells[data-reached]
+      .target-cells-cells
+      .target-cell:is([data-kind="zone"], [data-kind="hit"])::after {
       content: "";
       position: absolute;
       inset: 0;
       border-radius: inherit;
-      background: color-mix(in oklab, white 70%, transparent);
+      background: var(--signal);
       opacity: 0;
-      animation: target-cell-glint 4.8s linear calc(var(--i, 0) * 45ms)
-        infinite;
+      animation: target-cell-glint 340ms ease-in-out
+        calc(160ms + var(--i, 0) * 14ms);
     }
 
     .target-cells-steam,
@@ -231,7 +327,7 @@
 
     /* Typed and arrow-key targets glide; a drag follows the finger. */
     .target-cells:not([data-dragging]) .target-cells-handle {
-      transition: transform 200ms var(--ease-out);
+      transition: transform 150ms var(--ease-out);
     }
 
     .target-cells-swap {
@@ -251,15 +347,20 @@
     0% {
       opacity: 0;
     }
-    4% {
-      opacity: 0.4;
+    45% {
+      opacity: 0.28;
     }
-    12%,
     100% {
       opacity: 0;
     }
   }
 
+  @keyframes watch-arrive {
+    from {
+      opacity: 0.35;
+      translate: var(--watch-shift) 0;
+    }
+  }
   @keyframes target-cells-swap {
     from {
       opacity: 0;
@@ -419,10 +520,55 @@
     height: 10px;
   }
 
+  .watch-editor {
+    display: flex;
+    align-items: center;
+    font-size: 12px;
+    color: var(--muted-foreground);
+    white-space: nowrap;
+    cursor: text;
+  }
   .target-cells-actions input {
-    width: 84px;
+    width: 76px;
     height: 28px;
     padding-inline: 6px;
+  }
+  .target-cells:not(
+      [data-editing],
+      [data-dragging],
+      :has(
+        .target-cells-actions:focus-within,
+        .target-cells-handle:focus-visible
+      )
+    )
+    .target-cells-legend {
+    visibility: hidden;
+  }
+  .target-cells:not([data-editing])
+    .target-cells-actions:not(:focus-within)
+    .watch-editor
+    input {
+    border-color: transparent;
+    background: transparent;
+    text-decoration: underline dotted var(--muted-foreground);
+    text-underline-offset: 4px;
+  }
+  .target-cells-actions:not(:focus-within):has(input) .watch-clear {
+    visibility: hidden;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .target-cells-surface[data-editable] .target-cell:hover {
+      box-shadow: inset 0 0 0 1px var(--signal);
+      background-color: color-mix(in srgb, var(--signal) 46%, transparent);
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .target-cells-handle::before {
+      transition: scale 150ms var(--ease-out);
+    }
+    .target-cells[data-dragging] .target-cells-handle::before {
+      scale: 1.25 1.12;
+    }
   }
 
   .target-cells-actions :is(.target-cells-save, .target-cells-cancel) {
@@ -499,45 +645,30 @@
     }
   }
 
-  /* Phones: the cards keep their own target field and the colours are
-     named by the verdict, so the number box and the key drop out. */
+  /* Keep exact entry available even when the legend won't fit. */
   @media (width <= 480px) {
-    /* Price and verdict share a row to keep the masthead short. */
     .target-cells {
-      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-columns: minmax(0, 1fr);
       grid-template-rows:
-        var(--cells-control) 28px 56px 16px
-        var(--cells-actions);
-      column-gap: 8px;
+        var(--cells-control) 32px 16px 56px 16px
+        minmax(var(--cells-actions), auto);
     }
 
-    .target-cells > *,
-    .target-cells-low {
-      grid-column: 1 / -1;
+    .target-cells-actions {
+      flex-wrap: wrap;
     }
-
-    .target-cells > .target-cells-price {
-      grid-column: 1;
+    .target-cells-actions input {
+      width: 70px;
+      font-size: 16px;
     }
-
-    .target-cells > .target-cells-verdict {
-      grid-row: 2;
-      grid-column: 2;
-      align-self: center;
-      max-width: 48vw;
+    .watch-identity img {
+      width: 48px;
+      height: 28px;
     }
-
-    /* Without a live price the status line says it all. */
-    .target-cells:not([data-live]) > .target-cells-price {
-      display: none;
+    .target-cells-actions :is(input, button) {
+      min-height: 40px;
     }
-
-    .target-cells:not([data-live]) > .target-cells-verdict {
-      grid-column: 1 / -1;
-      max-width: none;
-    }
-
-    .target-cells-actions input,
+    .target-cells[data-editing] .watch-editor span,
     .target-cells-legend {
       display: none;
     }

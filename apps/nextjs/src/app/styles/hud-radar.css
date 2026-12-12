@@ -90,15 +90,6 @@
     display: grid;
     gap: 6px;
   }
-  .hud-radar-big {
-    font-family: var(--font-mono);
-    font-size: 30px;
-    line-height: 1;
-  }
-  .hud-radar-big span {
-    color: var(--muted-foreground);
-    font-size: 13px;
-  }
   /* Two lines always, so a short title doesn't pull the rows up. */
   .hud-radar-title {
     display: -webkit-box;
@@ -134,13 +125,16 @@
     display: grid;
   }
   .hud-radar-best-value {
-    display: -webkit-box;
-    overflow: hidden;
+    overflow-wrap: anywhere;
     color: var(--foreground);
     font-family: var(--font-sans);
     font-size: 13px;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
+    text-decoration: underline;
+    text-decoration-color: var(--control-border);
+    text-underline-offset: 3px;
+  }
+  .hud-radar-best-value:hover {
+    text-decoration-color: var(--signal);
   }
   .hud-radar-counts,
   .hud-radar-note {
@@ -486,11 +480,10 @@
     outline-offset: 2px;
   }
 
-  /* The sonar ripple: two rings drawn at full size and scaled up from 3%,
-     so the browser rasters each once (no will-change: it blurs in Chrome). */
+  /* Keep the scan inside the circular plot, including during scroll. */
   .radar-ping-layer {
-    position: fixed;
-    z-index: 40;
+    border-radius: 50%;
+    --ping-peak: 0.32;
     inset: 0;
     overflow: hidden;
     contain: layout paint;
@@ -512,10 +505,6 @@
     animation:
       radar-ping-grow 1400ms var(--ease-out) both,
       radar-ping-fade 1400ms linear both;
-  }
-  .radar-ping-ring + .radar-ping-ring {
-    animation-delay: 180ms;
-    --ping-peak: 0.4;
   }
   @keyframes radar-ping-grow {
     from {

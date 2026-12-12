@@ -57,9 +57,26 @@
     }
   }
 
-  @media (min-width: 1024px) and (max-width: 1199px) {
+  @media (min-width: 900px) {
+    .dash-hero .page-heading {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(320px, 36%);
+      align-items: center;
+    }
     .dash-hero .page-heading > .page-actions {
       width: 100%;
+    }
+    .dash-hero .collection-counts {
+      width: 100%;
+      gap: 12px;
+    }
+    .dash-hero .backlog-legend {
+      justify-content: space-between;
+      column-gap: 8px;
+    }
+    .dash-hero .collection-counts-line strong {
+      font-size: 22px;
+      letter-spacing: -0.03em;
     }
   }
 
