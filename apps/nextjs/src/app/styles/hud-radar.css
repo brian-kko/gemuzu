@@ -1,8 +1,12 @@
-/* Deals header: the canvas HUD radar (hud-radar.tsx). Thin lines, mono
-   readouts, one lime signal colour; motion is transform/opacity only. It
-   shows from 900px, in the heading's 518px slot: readout, then the stage. */
+/* Deals header: the HUD radar (hud-radar.tsx). Thin lines, mono readouts,
+   one lime signal colour. It shows from 900px, in the heading's 518px slot:
+   readout, then the stage. The rings are a still canvas; the sweep, arcs,
+   contacts and lock are CSS layers animated with transform/opacity only. */
 @layer components {
   .hud-radar {
+    /* One scan per period; contacts glow as the sweep passes them. */
+    --period: 9s;
+    --lead: 0s;
     display: grid;
     width: 100%;
     min-width: 0;
@@ -21,14 +25,68 @@
     letter-spacing: 0.12em;
     text-transform: uppercase;
   }
+  .hud-radar[data-sweep="play"] {
+    --lead: 1.8s;
+  }
+  /* Summary and locked contact share one fixed cell and fade between each
+     other, so hovering never moves the text around. */
   .hud-radar-readout {
     display: grid;
+    align-items: center;
+    min-width: 0;
+    min-height: 240px;
+  }
+  .hud-radar-summary,
+  .hud-radar-contact {
+    display: grid;
+    grid-area: 1 / 1;
     align-content: center;
     gap: 6px;
     min-width: 0;
   }
-  .hud-radar-summary,
-  .hud-radar-contact {
+  .hud-radar-summary {
+    transition: opacity 180ms var(--ease-out);
+  }
+  .hud-radar-summary[data-hidden] {
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 120ms var(--ease-out),
+      visibility 0s 120ms;
+  }
+  .hud-radar-contact-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .hud-radar-close {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    margin: -6px -6px -6px 0;
+    border-radius: 6px;
+    color: var(--muted-foreground);
+  }
+  .hud-radar-close:focus-visible {
+    outline: 2px solid var(--signal);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .hud-radar-close:hover {
+      background: var(--muted);
+      color: var(--foreground);
+    }
+  }
+  @media (pointer: coarse) {
+    .hud-radar-close {
+      width: 44px;
+      height: 44px;
+      margin: -14px -14px -14px 0;
+    }
+  }
+  .hud-radar-contact-body {
     display: grid;
     gap: 6px;
   }
@@ -41,11 +99,17 @@
     color: var(--muted-foreground);
     font-size: 13px;
   }
+  /* Two lines always, so a short title doesn't pull the rows up. */
   .hud-radar-title {
+    display: -webkit-box;
+    min-height: 2lh;
+    overflow: hidden;
     font-size: 15px;
     font-weight: 600;
     line-height: 1.25;
     overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
   }
   .hud-radar-row {
     display: flex;
@@ -82,6 +146,9 @@
   .hud-radar-note {
     color: var(--muted-foreground);
     font-size: 12px;
+  }
+  .hud-radar-note {
+    min-height: 1lh;
   }
   .hud-radar .price-radar-legend {
     display: flex;
@@ -122,26 +189,265 @@
     width: 336px;
     height: 240px;
   }
-  .hud-radar[data-focus] .hud-radar-canvas {
-    outline: 2px solid var(--signal);
-    outline-offset: 2px;
-    border-radius: 50%;
-  }
-  .hud-radar .hud-radar-canvas {
+  .hud-radar-scope {
+    position: relative;
     width: 216px;
     height: 216px;
+    border-radius: 50%;
     /* Pan the page with a finger; taps still reach the contacts. */
     touch-action: pan-y;
   }
+  .hud-radar[data-focus] .hud-radar-scope {
+    outline: 2px solid var(--signal);
+    outline-offset: 2px;
+  }
+  .hud-radar-scope > * {
+    position: absolute;
+    pointer-events: none;
+  }
+  .hud-radar .hud-radar-canvas {
+    inset: 0;
+    width: 216px;
+    height: 216px;
+  }
+  .hud-radar-arcs {
+    inset: 0;
+    fill: none;
+    stroke: var(--signal);
+    stroke-width: 2px;
+    opacity: 0.55;
+  }
+  /* The sweep: a phosphor wedge trailing a bright leading edge. */
+  .hud-radar-sweep {
+    top: 16px;
+    left: 16px;
+    width: 184px;
+    height: 184px;
+    border-radius: 50%;
+    background: conic-gradient(
+      transparent 0deg 290deg,
+      color-mix(in oklab, var(--signal) 32%, transparent) 360deg
+    );
+    opacity: 0;
+    transform: rotate(var(--start));
+  }
+  .hud-radar-sweep::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: calc(50% - 0.75px);
+    width: 1.5px;
+    height: 50%;
+    background: var(--signal);
+  }
+  .hud-radar-dot {
+    top: 0;
+    left: 0;
+    width: 6px;
+    height: 6px;
+    margin: -3px;
+    border-radius: 50%;
+    background: var(--signal);
+    transform: translate(var(--x), var(--y));
+    transition: opacity 200ms var(--ease-out);
+  }
+  /* Each contact's glow; it flares as the sweep passes. */
+  .hud-radar-dot::before {
+    content: "";
+    position: absolute;
+    inset: -5px;
+    border-radius: 50%;
+    background: radial-gradient(
+      closest-side,
+      color-mix(in oklab, var(--signal) 55%, transparent),
+      transparent
+    );
+    opacity: 0.18;
+  }
+  .hud-radar-dot[data-saving="tie"] {
+    width: 5px;
+    height: 5px;
+    margin: -2.5px;
+    background: var(--muted-foreground);
+  }
+  .hud-radar-dot[data-saving="tie"]::before {
+    display: none;
+  }
+  .hud-radar-dot[data-match="title"] {
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--signal);
+  }
+  .hud-radar-dot[data-dim] {
+    opacity: 0.22;
+  }
+  /* Lock-on brackets: they glide to the contact and stay on it. */
+  .hud-radar-lock {
+    --c: var(--signal);
+    top: 0;
+    left: 0;
+    width: 30px;
+    height: 30px;
+    margin: -15px;
+    background:
+      linear-gradient(var(--c) 0 0) top left / 7px 1.5px no-repeat,
+      linear-gradient(var(--c) 0 0) top left / 1.5px 7px no-repeat,
+      linear-gradient(var(--c) 0 0) top right / 7px 1.5px no-repeat,
+      linear-gradient(var(--c) 0 0) top right / 1.5px 7px no-repeat,
+      linear-gradient(var(--c) 0 0) bottom left / 7px 1.5px no-repeat,
+      linear-gradient(var(--c) 0 0) bottom left / 1.5px 7px no-repeat,
+      linear-gradient(var(--c) 0 0) bottom right / 7px 1.5px no-repeat,
+      linear-gradient(var(--c) 0 0) bottom right / 1.5px 7px no-repeat;
+    transform: translate(var(--x), var(--y));
+  }
+  .hud-radar-lock[data-locked] {
+    --c: var(--foreground);
+    scale: 0.8;
+  }
+  .hud-radar-lock[data-locked]::after {
+    content: "";
+    position: absolute;
+    inset: 8px;
+    border: 1.5px solid var(--signal);
+    border-radius: 50%;
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .hud-radar-arcs {
+      animation: hud-turn 60s linear infinite;
+    }
+    .hud-radar-sweep {
+      animation: hud-sweep var(--period) linear var(--lead) infinite;
+    }
+    .hud-radar[data-sweep="play"] .hud-radar-sweep {
+      animation:
+        hud-sweep-intro 1.8s linear,
+        hud-sweep var(--period) linear var(--lead) infinite;
+    }
+    .hud-radar-dot::before {
+      animation: hud-dot-flare var(--period) linear
+        calc(var(--lead) + var(--turn) * var(--period)) infinite;
+    }
+    .hud-radar[data-sweep="play"] .hud-radar-dot {
+      animation: hud-dot-in 360ms var(--ease-out) calc(var(--turn) * 1.8s)
+        backwards;
+    }
+    .hud-radar-lock {
+      transition:
+        transform 320ms var(--ease-out),
+        scale 320ms var(--ease-out);
+    }
+    .hud-radar[data-sweep="play"] .hud-radar-lock:not([data-locked]) {
+      animation: hud-lock-in 320ms var(--ease-out)
+        calc(var(--turn) * 1.8s + 120ms) backwards;
+    }
+    .hud-radar-lock[data-locked]::after {
+      animation: hud-lock-pulse 1.8s var(--ease-out) infinite;
+    }
+    .hud-radar-contact {
+      animation: hud-readout-in 200ms var(--ease-out) both;
+    }
+    .hud-radar-contact-body {
+      animation: hud-readout-swap 200ms var(--ease-out) both;
+    }
+    /* Off screen, the scan holds still. */
+    .hud-radar[data-idle]
+      :is(
+        .hud-radar-arcs,
+        .hud-radar-sweep,
+        .hud-radar-dot,
+        .hud-radar-dot::before,
+        .hud-radar-lock::after
+      ) {
+      animation-play-state: paused;
+    }
+  }
+  @keyframes hud-turn {
+    to {
+      rotate: 1turn;
+    }
+  }
+  @keyframes hud-sweep-intro {
+    from {
+      opacity: 0.9;
+      transform: rotate(var(--start));
+    }
+    85% {
+      opacity: 0.85;
+    }
+    to {
+      opacity: 0.45;
+      transform: rotate(calc(var(--start) + 1turn));
+    }
+  }
+  @keyframes hud-sweep {
+    from {
+      opacity: 0.45;
+      transform: rotate(var(--start));
+    }
+    to {
+      opacity: 0.45;
+      transform: rotate(calc(var(--start) + 1turn));
+    }
+  }
+  @keyframes hud-dot-flare {
+    0% {
+      opacity: 1;
+      scale: 2.2;
+    }
+    9% {
+      opacity: 0.18;
+      scale: 1;
+    }
+    100% {
+      opacity: 0.18;
+      scale: 1;
+    }
+  }
+  @keyframes hud-dot-in {
+    from {
+      opacity: 0;
+      scale: 0.3;
+    }
+  }
+  @keyframes hud-lock-in {
+    from {
+      opacity: 0;
+      scale: 1.6;
+    }
+  }
+  @keyframes hud-lock-pulse {
+    from {
+      opacity: 0.7;
+      scale: 0.4;
+    }
+    to {
+      opacity: 0;
+      scale: 1.6;
+    }
+  }
+  @keyframes hud-readout-in {
+    from {
+      opacity: 0;
+      translate: 0 4px;
+    }
+  }
+  @keyframes hud-readout-swap {
+    from {
+      opacity: 0.3;
+      translate: 0 2px;
+    }
+  }
   /* Store labels on the diagonals, anchored away from the rim. */
+  /* Store names around the bezel, anchored away from it (the component
+     sets each one's offset and room). */
   .hud-radar-sector {
     position: absolute;
     top: 50%;
     left: 50%;
-    max-width: 84px;
+    width: max-content;
     padding: 2px 4px;
-    transform: translate(calc(var(--x) * 80px), calc(var(--y) * 80px))
-      translate(-50%, -50%);
+    transform: translate(var(--lx), var(--ly)) translate(-50%, -50%);
     color: var(--muted-foreground);
     font-size: 12px;
     line-height: 1.25;
@@ -153,13 +459,11 @@
     text-align: inherit;
   }
   .hud-radar-sector[data-side="right"] {
-    transform: translate(calc(var(--x) * 80px), calc(var(--y) * 80px))
-      translate(0, -50%);
+    transform: translate(var(--lx), var(--ly)) translate(0, -50%);
     text-align: left;
   }
   .hud-radar-sector[data-side="left"] {
-    transform: translate(calc(var(--x) * 80px), calc(var(--y) * 80px))
-      translate(-100%, -50%);
+    transform: translate(var(--lx), var(--ly)) translate(-100%, -50%);
     text-align: right;
   }
   button.hud-radar-sector[aria-pressed="true"] {

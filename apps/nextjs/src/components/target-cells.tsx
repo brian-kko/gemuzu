@@ -480,9 +480,10 @@ export function TargetCells({
 
       <p className="target-cells-price">
         {liveOffer ? (
-          <>
+          // Keyed by game: switching games fades the new price in.
+          <span key={game?.steamAppId} className="target-cells-swap">
             <strong>{price(liveOffer.cents / 100)}</strong> at {liveOffer.store}
-          </>
+          </span>
         ) : busy ? (
           <span className="target-cells-placeholder" aria-hidden="true" />
         ) : (

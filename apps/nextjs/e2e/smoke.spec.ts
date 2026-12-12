@@ -1486,6 +1486,72 @@ test.describe("Deals radar on touch", () => {
   });
 });
 
+test("Deals radar keeps the lock on the last hovered contact until it's dismissed", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockDealResults(page, radarOffers(), { 1001: 24.99, 1002: 19.99 });
+  await page.goto("/deals");
+  const readout = page.locator(".hud-radar-readout");
+  const title = readout.locator(".hud-radar-title");
+  const hades = await contactPoint(page, /^Hades:/);
+  const celeste = await contactPoint(page, /^Celeste:/);
+  await page.mouse.move(hades.x, hades.y);
+  await expect(title).toHaveText("Hades");
+  // Leaving the radar keeps the lock (and the card outline) where it was.
+  await page.mouse.move(40, 600);
+  await page.waitForTimeout(300);
+  await expect(title).toHaveText("Hades");
+  await expect(page.locator("#offer-deal-1")).toHaveAttribute(
+    "data-radar-active",
+    "",
+  );
+  await page.mouse.move(celeste.x, celeste.y);
+  await expect(title).toHaveText("Celeste");
+  // The close button returns to the summary.
+  await readout
+    .getByRole("button", { name: "Back to the radar summary" })
+    .click();
+  await expect(readout.locator(".hud-radar-contact")).toHaveCount(0);
+  await expect(readout.locator(".hud-radar-summary")).toBeVisible();
+  // So does Escape from the keyboard, and a click on empty radar space.
+  const radar = page.getByRole("group", { name: /^Price Radar:/ });
+  await radar.getByRole("link", { name: /^Hades:/ }).focus();
+  await expect(title).toHaveText("Hades");
+  await page.keyboard.press("Escape");
+  await expect(readout.locator(".hud-radar-contact")).toHaveCount(0);
+  await page.mouse.move(hades.x, hades.y);
+  await expect(title).toHaveText("Hades");
+  const scope = await page.locator(".hud-radar-scope").boundingBox();
+  if (!scope) throw new Error("Radar scope missing");
+  await page.mouse.click(scope.x + scope.width / 2 + 2, scope.y + 4);
+  await expect(readout.locator(".hud-radar-contact")).toHaveCount(0);
+});
+
+test("Deals radar sweeps and pings again when the filters are reset", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await mockDealResults(page, radarOffers(), { 1001: 24.99, 1002: 19.99 });
+  await page.goto("/deals");
+  const ripple = page.locator(".radar-ping-layer");
+  await expect(ripple).toHaveCount(1);
+  await expect(ripple).toHaveCount(0, { timeout: 5_000 });
+  await page.waitForTimeout(1_000);
+  // Another filter change doesn't ping.
+  await page.getByRole("button", { name: "Under $15" }).click();
+  await expect(page.locator(".hud-radar")).toBeVisible();
+  await page.waitForTimeout(1_500);
+  await expect(ripple).toHaveCount(0);
+  await page.getByRole("button", { name: "Reset filters" }).first().click();
+  await expect(page.locator(".hud-radar")).toHaveAttribute(
+    "data-sweep",
+    "play",
+  );
+  await expect(ripple).toHaveCount(1);
+});
+
 test("Deals radar: a mouse click on a contact jumps straight to its deal", async ({
   page,
 }) => {

@@ -157,10 +157,16 @@
   }
 
   .target-cell {
+    position: relative;
     flex: 1;
     min-width: 0;
     border-radius: 2px;
     background: var(--muted);
+    /* Cells change colour softly as the target or price moves. */
+    transition:
+      background-color 160ms var(--ease-out),
+      box-shadow 160ms var(--ease-out),
+      opacity 160ms var(--ease-out);
   }
 
   .target-cell[data-kind="idle"] {
@@ -201,6 +207,63 @@
     from {
       opacity: 0;
       transform: scaleY(0.4);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    /* A soft glint runs through the savings every few seconds. */
+    .target-cell:is([data-kind="saved"], [data-kind="hit"])::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background: color-mix(in oklab, white 70%, transparent);
+      opacity: 0;
+      animation: target-cell-glint 4.8s linear calc(var(--i, 0) * 45ms)
+        infinite;
+    }
+
+    .target-cells-steam,
+    .target-cells-now,
+    .target-cells-low-mark {
+      transition: transform 300ms var(--ease-out);
+    }
+
+    /* Typed and arrow-key targets glide; a drag follows the finger. */
+    .target-cells:not([data-dragging]) .target-cells-handle {
+      transition: transform 200ms var(--ease-out);
+    }
+
+    .target-cells-swap {
+      animation: target-cells-swap 220ms var(--ease-out) both;
+    }
+
+    .target-cells-verdict {
+      transition: color 200ms var(--ease-out);
+    }
+  }
+
+  .target-cells[data-dragging] .target-cell {
+    transition-duration: 80ms;
+  }
+
+  @keyframes target-cell-glint {
+    0% {
+      opacity: 0;
+    }
+    4% {
+      opacity: 0.4;
+    }
+    12%,
+    100% {
+      opacity: 0;
+    }
+  }
+
+  @keyframes target-cells-swap {
+    from {
+      opacity: 0;
+      translate: 0 3px;
     }
   }
 
