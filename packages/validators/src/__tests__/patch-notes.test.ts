@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   AiPatchSummarySchema,
   classifyChange,
+  classifyNewContentChange,
   parsePatchNotes,
   PatchNotesInputSchema,
   patchVersion,
@@ -351,5 +352,118 @@ describe("classifyChange context notes", () => {
     expect(classifyChange("Fixed a crash introduced in the last update")).toBe(
       "fix",
     );
+  });
+});
+
+// Trimmed from a real Warframe update post ("Warframe: Tau").
+const warframe = `Join us for the start of a brand-new, evolving star system.
+[hr][/hr]
+[h2]67TH WARFRAME: BRYSKO[/h2]
+[img]{STEAM_CLAN_IMAGE}/4437469/brysko.jpg[/img]
+A noir-inspired Warframe working with Albrecht Entrati. Though silent while he chases down leads, this world-weary gumshoe's inner monologue belies a deeper ethos.
+
+[b]Ability 1: Deadman's Hand[/b]
+[b]Laika[/b]
+Brysko rescued her from the trash heap where Entrati had consigned her. Her claws will tear through anything to protect him.
+[hr][/hr]
+[h2]FORNAX[/h2]
+A lawless ring city drenched in unending waves of dangerous black rain.
+[h2]NEW GAMEPLAY[/h2]
+[h3]THE FORNAX ANTE[/h3]
+Complete challenges in each Hub area to progress through a new skill tree. You'll gain useful buffs to increase your damage output.
+[h3]PORTAU[/h3]
+Warframe's first original card game uses a standard deck with unique suits.
+[h2]KNOWN ISSUES[/h2]
+[list][*]Portau tables may not seat a second player[/*][/list]
+[h2]FIXES[/h2]
+[list][*]Fixed a crash when leaving Fornax[/*][/list]`;
+
+describe("New content headings", () => {
+  const parsed = parsePatchNotes(warframe, "Warframe: Tau");
+  const subject = (name: string) =>
+    parsed.sections
+      .flatMap((section) => section.subjects)
+      .find((value) => value.name === name);
+
+  it("files a new Warframe's description under New, not as a note", () => {
+    expect(subject("67TH WARFRAME: BRYSKO")).toMatchObject({
+      group: "new",
+      changes: [{ kind: "new" }],
+    });
+    // A subject under the heading inherits it.
+    expect(subject("Laika")).toMatchObject({
+      group: "new",
+      changes: [{ kind: "new" }],
+    });
+  });
+
+  it("carries a New heading to the sub-headings nested under it", () => {
+    expect(subject("PORTAU")?.changes).toEqual([
+      expect.objectContaining({ kind: "new" }),
+    ]);
+    // A description that mentions buffs is the new thing, not a buff.
+    expect(subject("THE FORNAX ANTE")).toMatchObject({
+      group: "new",
+      changes: [{ kind: "new" }],
+    });
+  });
+
+  it("leaves headings without a new-content signal, known issues and fixes alone", () => {
+    expect(subject("FORNAX")?.changes).toEqual([
+      expect.objectContaining({ kind: "note" }),
+    ]);
+    expect(subject("KNOWN ISSUES")?.changes ?? []).toEqual([]);
+    expect(subject("FIXES")?.changes).toEqual([
+      expect.objectContaining({ kind: "fix" }),
+    ]);
+    expect(summarizePatch(parsed).counts).toMatchObject({
+      new: 4,
+      buff: 0,
+      fix: 1,
+      note: 1,
+    });
+  });
+
+  it("recognises announcing headings but not dates", () => {
+    const kind = (heading: string) =>
+      parsePatchNotes(`[h2]${heading}[/h2]A short description of it.`)
+        .sections[0]?.subjects[0]?.changes[0]?.kind;
+    expect(kind("New Hub: The Lastbloom Lounge")).toBe("new");
+    expect(kind("What's New")).toBe("new");
+    expect(kind("Introducing Ranked Play")).toBe("new");
+    expect(kind("3rd Anniversary")).toBe("new");
+    expect(kind("3rd March Update")).toBe("note");
+    expect(kind("Renewed Contracts")).toBe("note");
+  });
+});
+
+describe("classifyNewContentChange", () => {
+  it("keeps fixes, removals, value intros and listed balance changes", () => {
+    expect(classifyNewContentChange("Fixed a crash in the hub", true)).toBe(
+      "fix",
+    );
+    expect(classifyNewContentChange("Removed the old lobby", true)).toBe(
+      "removed",
+    );
+    expect(classifyNewContentChange("The starting values are:", true)).toBe(
+      "note",
+    );
+    expect(classifyNewContentChange("Increased jump height by 10%", true)).toBe(
+      "buff",
+    );
+    // A short plain line is still read as the change it says it is.
+    expect(classifyNewContentChange("Reduced reload time.", false)).toBe(
+      "buff",
+    );
+  });
+
+  it("treats descriptions as additions", () => {
+    expect(classifyNewContentChange("A silent noir gumshoe", true)).toBe("new");
+    expect(
+      classifyNewContentChange(
+        "Complete challenges to unlock a skill tree. It will increase your damage.",
+        false,
+      ),
+    ).toBe("new");
   });
 });

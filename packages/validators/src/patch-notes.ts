@@ -82,6 +82,11 @@ const contextLabel =
 const knownIssuesHeading = /^\W*known issues?\b/i;
 const systemSection =
   /\b(system|general|gameplay|ui|ux|interface|performance|audio|server|network|quality of life|qol|balance|economy|progression|matchmaking|stability)\b/i;
+// Headings that announce content: "New Hub: …", "What's New", "Introducing
+// …", "Additions", or an ordinal numbering the next entry in a series
+// ("67th Warframe: Brysko"), but not a date ("3rd March").
+const newContentHeading =
+  /\b(?:new|introducing|additions?)\b|^\W*\d+(?:st|nd|rd|th)\s+(?!(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b)[a-z]/i;
 const versionPattern =
   /\b(?:v|version\s*|patch\s*)?(\d+(?:\.\d+){1,3}[a-z]?)\b/i;
 
@@ -117,6 +122,29 @@ export function classifyChange(text: string): ChangeKind {
     fromToPattern.test(text)
     ? "adjusted"
     : "note";
+}
+
+const sentenceEnd = /[.!?…](?:\s|$)/g;
+
+/**
+ * A line under a heading that announces new content. Descriptions there are
+ * additions: a list item with no change verb, or a prose paragraph of two or
+ * more sentences (whose "increase your damage" describes the new thing
+ * rather than a buff). Fixes, removals, value intros, short plain lines and
+ * list items with a change verb keep their own kind.
+ */
+export function classifyNewContentChange(
+  text: string,
+  isItem: boolean,
+): ChangeKind {
+  const kind = classifyChange(text);
+  if (kind === "fix" || kind === "removed" || kind === "new") return kind;
+  if (kind === "note")
+    return text.trim().endsWith(":") || previousPatch.test(text)
+      ? "note"
+      : "new";
+  const sentences = text.match(sentenceEnd)?.length ?? 0;
+  return !isItem && sentences >= 2 ? "new" : kind;
 }
 
 /** Group a subject by what its changes add up to. */
@@ -203,7 +231,8 @@ function splitByPrefix(subjects: PatchSubject[]): PatchSubject[] {
       }
       target.changes.push({
         text: prefix.rest,
-        kind: classifyChange(prefix.rest),
+        // An addition stays one (its heading may be what made it new).
+        kind: change.kind === "new" ? "new" : classifyChange(prefix.rest),
       });
     });
     const remaining =
@@ -228,8 +257,8 @@ export function parsePatchNotes(contents: string, title = ""): ParsedPatch {
   const marked = raw
     .replace(/\[img[^\]]*\][\s\S]*?\[\/img\]/gi, "")
     .replace(/\[previewyoutube[^\]]*\][\s\S]*?\[\/previewyoutube\]/gi, "")
-    .replace(/\[h[1-6]\]([\s\S]*?)\[\/h[1-6]\]/gi, "\n\u0001H $1\n")
-    .replace(/<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/gi, "\n\u0001H $1\n")
+    .replace(/\[h([1-6])\]([\s\S]*?)\[\/h[1-6]\]/gi, "\n\u0001H$1 $2\n")
+    .replace(/<h([1-6])[^>]*>([\s\S]*?)<\/h[1-6]>/gi, "\n\u0001H$1 $2\n")
     .replace(/\[\*\]|<li[^>]*>/gi, "\n\u0001L ")
     .replace(
       /\[\/?(?:p|list|olist|\*|hr|table|tr|td|th|quote|code)\b[^\]]*\]|<\/?(?:p|div|ul|ol|li|br|hr|table|tr|td|blockquote)\b[^>]*>/gi,
@@ -241,6 +270,12 @@ export function parsePatchNotes(contents: string, title = ""): ParsedPatch {
   let section: PatchSection | null = null;
   let subject: PatchSubject | null = null;
   let contextMode = false;
+  // Headings that announce new content, and the ones nested under them
+  // ("New Gameplay" > "Portau"), make their descriptions additions.
+  const headings: { level: number; fresh: boolean }[] = [];
+  const freshSections = new Set<PatchSection>();
+  let freshSubject = false;
+  const underFreshHeading = () => headings.some((heading) => heading.fresh);
 
   const ensureSubject = () => {
     if (!section) {
@@ -272,12 +307,21 @@ export function parsePatchNotes(contents: string, title = ""): ParsedPatch {
       if (!trimmed.startsWith("\u0001")) trimmed = `\u0001L ${trimmed}`;
       pendingItem = false;
     }
-    if (trimmed.startsWith("\u0001H ")) {
-      const heading = stripEmoji(cleanSteamText(trimmed.slice(3)));
+    // "\u0001H2 Title": a heading marker with its level.
+    const level = trimmed.startsWith("\u0001H") ? Number(trimmed.charAt(2)) : 0;
+    if (level >= 1) {
+      const heading = stripEmoji(cleanSteamText(trimmed.slice(4)));
       if (!heading) continue;
+      while ((headings.at(-1)?.level ?? 0) >= level) headings.pop();
+      const fresh =
+        !knownIssuesHeading.test(heading) &&
+        (newContentHeading.test(heading) || underFreshHeading());
+      headings.push({ level, fresh });
       section = { title: heading, subjects: [] };
       sections.push(section);
+      if (fresh) freshSections.add(section);
       subject = null;
+      freshSubject = false;
       contextMode = knownIssuesHeading.test(heading);
       continue;
     }
@@ -308,7 +352,10 @@ export function parsePatchNotes(contents: string, title = ""): ParsedPatch {
         }
         section = { title: stripEmoji(text.slice(0, -1)), subjects: [] };
         sections.push(section);
+        if (newContentHeading.test(section.title) || underFreshHeading())
+          freshSections.add(section);
         subject = null;
+        freshSubject = false;
         contextMode = false;
         continue;
       }
@@ -323,6 +370,7 @@ export function parsePatchNotes(contents: string, title = ""): ParsedPatch {
         context: [],
       };
       section.subjects.push(subject);
+      freshSubject = newContentHeading.test(subject.name);
       contextMode = knownIssuesHeading.test(section.title);
       continue;
     }
@@ -338,7 +386,16 @@ export function parsePatchNotes(contents: string, title = ""): ParsedPatch {
     }
     const target = ensureSubject();
     if (contextMode) target.context.push(text);
-    else target.changes.push({ text, kind: classifyChange(text) });
+    else {
+      const fresh =
+        freshSubject || (section !== null && freshSections.has(section));
+      target.changes.push({
+        text,
+        kind: fresh
+          ? classifyNewContentChange(text, isItem)
+          : classifyChange(text),
+      });
+    }
   }
 
   for (const current of sections) {
@@ -347,7 +404,9 @@ export function parsePatchNotes(contents: string, title = ""): ParsedPatch {
         (value) => value.changes.length || value.context.length,
       ),
     );
-    const systemFallback = systemSection.test(current.title);
+    // "New Gameplay" is new content first, a system second.
+    const systemFallback =
+      systemSection.test(current.title) && !freshSections.has(current);
     for (const value of current.subjects) {
       const isSectionLevel = value.name === current.title;
       value.group =
