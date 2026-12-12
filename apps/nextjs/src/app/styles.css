@@ -864,6 +864,14 @@
   .sign-in-picker .picker-menu .action {
     @apply w-full justify-center;
   }
+  /* Discord-only sign in on phones: the provider under the verb, so the
+     header still fits 390px with 44px touch targets. */
+  .sign-in-stack {
+    @apply flex flex-col items-center leading-tight;
+  }
+  .sign-in-provider {
+    @apply text-muted-foreground text-[12px] font-medium;
+  }
   .picker-value {
     @apply bg-muted rounded-full px-1.5 text-xs;
   }
@@ -2117,6 +2125,9 @@
   }
   .nav-controls .action.secondary {
     @apply px-3;
+  }
+  .nav-controls .sign-in-button {
+    @apply py-1;
   }
   .nav-add .action {
     @apply min-h-9 px-3;

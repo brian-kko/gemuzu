@@ -20,6 +20,11 @@ export default defineConfig({
     env: {
       AUTH_DISCORD_ID: "playwright-discord-id",
       AUTH_DISCORD_SECRET: "playwright-discord-secret",
+      // Discord only, as on CI. Empty values win over a local .env, which
+      // would otherwise swap the header's Discord button for the Sign in
+      // menu and hide layout bugs that only CI sees.
+      AUTH_GOOGLE_ID: "",
+      AUTH_GOOGLE_SECRET: "",
       AUTH_SECRET: "playwright-only-auth-secret-at-least-32-characters",
       POSTGRES_URL: "postgresql://test:test@localhost:5432/backlog_test",
       // That database isn't provisioned for e2e: run without the snapshot
