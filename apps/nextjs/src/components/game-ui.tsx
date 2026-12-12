@@ -975,27 +975,54 @@ function useCoverFallbacks() {
  * card game. Hovering uses fixed, invisible hit areas (one per card, in deck
  * order) that never move or restack, so a lifted card can't cover its
  * neighbours' slivers and the pointer never skips a card.
+ *
+ * With `inView` (Library) the hand holds only the games the page's filters
+ * show: games that join it rise from behind the toolbar, and when nothing
+ * matches the whole hand sinks there instead of leaving the masthead empty.
  */
 function CoverDeck({
   cards: all,
   label,
   tucked = false,
+  inView,
 }: {
   cards: DeckCard[];
   label: string;
   /** Run the hand under a solid toolbar that follows (Library). */
   tucked?: boolean;
+  /** Steam app ids the page currently lists; others leave the hand. */
+  inView?: ReadonlySet<number>;
 }) {
   const covers = useCoverFallbacks();
   const [active, setActive] = useState<string | null>(null);
-  const cards = all
-    .filter(
-      (card, index) =>
-        all.findIndex((other) => deckKey(other) === deckKey(card)) === index,
-    )
-    .slice(0, 7);
+  const deckRef = useRef<HTMLDivElement | null>(null);
+  const pointer = useRef("mouse");
+  const cards = all.filter(
+    (card, index) =>
+      all.findIndex((other) => deckKey(other) === deckKey(card)) === index,
+  );
+  // The backdrop art belongs to the page, so filtering never swaps it.
   const lead = cards.find((card) => card.steamAppId != null)?.steamAppId;
-  const shown = cards.filter((card) => !covers.gone(card));
+  const usable = cards.filter((card) => !covers.gone(card));
+  const matching = inView
+    ? usable.filter(
+        (card) => card.steamAppId != null && inView.has(card.steamAppId),
+      )
+    : usable;
+  const muted = !matching.length;
+  const shown = (muted ? usable : matching).slice(0, 7);
+  const lifted = muted ? null : active;
+
+  // A touch inspection lasts until the next tap outside the hand.
+  useEffect(() => {
+    if (!active || pointer.current !== "touch") return;
+    const release = (event: PointerEvent) => {
+      if (!deckRef.current?.contains(event.target as Node)) setActive(null);
+    };
+    document.addEventListener("pointerdown", release);
+    return () => document.removeEventListener("pointerdown", release);
+  }, [active]);
+
   if (!shown.length) return null;
   return (
     <div className={cn("cover-mosaic is-deck", tucked && "is-tucked")}>
@@ -1003,16 +1030,29 @@ function CoverDeck({
       {/* Fades the hand out as it slides under what follows. */}
       <div className="deck-fade">
         <div
+          ref={(node) => {
+            deckRef.current = node;
+            // Cards added after this first layout rise in (CSS
+            // @starting-style); the ones painted with the page don't.
+            if (node && node.dataset.live == null) {
+              node.getBoundingClientRect();
+              node.dataset.live = "";
+            }
+          }}
           className="cover-deck"
           role="group"
           aria-label={label}
+          data-muted={muted ? "" : undefined}
+          inert={muted}
           style={
             {
               "--deck-count": shown.length,
               "--compact-count": Math.min(shown.length, 4),
             } as React.CSSProperties
           }
-          onPointerLeave={() => setActive(null)}
+          onPointerLeave={(event) => {
+            if (event.pointerType === "mouse") setActive(null);
+          }}
         >
           {shown.map((card, index) => {
             const key = deckKey(card);
@@ -1022,6 +1062,9 @@ function CoverDeck({
               onPointerEnter: (event) => {
                 if (event.pointerType === "mouse") setActive(key);
               },
+              onPointerDown: (event) => {
+                pointer.current = event.pointerType;
+              },
             };
             return (
               <div
@@ -1030,7 +1073,7 @@ function CoverDeck({
                 style={{ "--i": index } as React.CSSProperties}
               >
                 <div
-                  className={cn("deck-card", active === key && "is-active")}
+                  className={cn("deck-card", lifted === key && "is-active")}
                   aria-hidden="true"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1069,6 +1112,19 @@ function CoverDeck({
                     aria-label={card.title}
                     // Its focus ring is drawn on the sibling card (see CSS).
                     data-focus-proxy=".deck-card"
+                    onClick={(event) => {
+                      // Overlapping covers are hard to tell apart under a
+                      // finger: the first tap lifts one, the second opens
+                      // it. Keyboard activation (detail 0) opens directly.
+                      if (
+                        event.detail !== 0 &&
+                        pointer.current === "touch" &&
+                        active !== key
+                      ) {
+                        event.preventDefault();
+                        setActive(key);
+                      }
+                    }}
                   />
                 ) : (
                   <span {...hit} aria-hidden="true" />
@@ -1093,6 +1149,7 @@ export function PageHeading({
   stat,
   deck,
   deckTucked,
+  deckInView,
   visual,
 }: {
   title: string;
@@ -1107,11 +1164,19 @@ export function PageHeading({
       deck?: DeckCard[];
       /** Run the hand under the solid toolbar below. */
       deckTucked?: boolean;
+      /** The games the page's filters show; the hand follows them. */
+      deckInView?: ReadonlySet<number>;
       visual?: never;
     }
-  | { visual?: React.ReactNode; deck?: never; deckTucked?: never }
+  | {
+      visual?: React.ReactNode;
+      deck?: never;
+      deckTucked?: never;
+      deckInView?: never;
+    }
 )) {
-  // The page's own games colour its background glow.
+  // The page's own games colour its background glow (not the filtered hand,
+  // so the page keeps its colour while you filter).
   useAmbientPalette(
     deck?.flatMap((card) => (card.steamAppId != null ? [card.steamAppId] : [])),
   );
@@ -1125,7 +1190,12 @@ export function PageHeading({
       </div>
       {actions && <div className="page-actions">{actions}</div>}
       {!!deck?.length && (
-        <CoverDeck cards={deck} label={`${title} games`} tucked={deckTucked} />
+        <CoverDeck
+          cards={deck}
+          label={`${title} games`}
+          tucked={deckTucked}
+          inView={deckInView}
+        />
       )}
       {visual != null && typeof visual !== "boolean" && (
         <div className="page-heading-visual">{visual}</div>

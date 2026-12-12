@@ -1009,6 +1009,100 @@ test("Library deck links follow the visual order and open from the keyboard", as
   await expect(page).toHaveURL("/game/1086940");
 });
 
+test("Library deck follows the status filter and search", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/library");
+  const deck = page.getByRole("group", { name: "Library games", exact: true });
+  const links = deck.getByRole("link");
+  const filters = page.getByRole("group", { name: "Filter by status" });
+  const search = page.getByPlaceholder("Find in your library…");
+  const rising = () =>
+    deck.evaluate((element) =>
+      [...element.querySelectorAll(".deck-card")].flatMap((card) =>
+        card
+          .getAnimations()
+          .some(
+            (animation) =>
+              animation instanceof CSSTransition &&
+              animation.transitionProperty === "translate",
+          )
+          ? [card.nextElementSibling?.getAttribute("title")]
+          : [],
+      ),
+    );
+  await expect(links).toHaveCount(3);
+  await expect(deck).toHaveAttribute("data-live", "");
+  // The cards painted with the page don't rise in.
+  expect(await rising()).toEqual([]);
+
+  await filters.getByRole("button", { name: /^Completed/ }).click();
+  await expect(links).toHaveCount(1);
+  await expect(links).toHaveAccessibleName("Baldur's Gate 3");
+
+  // Games that rejoin the hand rise into place; the one already there doesn't.
+  await page.addStyleTag({
+    content: ".deck-card { transition-duration: 10s !important; }",
+  });
+  await filters.getByRole("button", { name: /^All/ }).click();
+  await expect(links).toHaveCount(3);
+  expect(await rising()).toEqual(["Cyberpunk 2077", "Elden Ring"]);
+  await page.reload();
+
+  // Nothing matches: the hand sinks behind the toolbar instead of leaving.
+  await search.fill("zzz");
+  await expect(deck).toHaveAttribute("data-muted", "");
+  // Inert: its links can't be focused or tapped (role queries still see them).
+  await expect(deck).toHaveAttribute("inert", "");
+  await expect(deck.locator(".deck-card")).toHaveCount(3);
+  await expect(deck.locator(".deck-card").first()).toHaveCSS(
+    "translate",
+    /^0px \d/,
+  );
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(deck.locator(".deck-card").first()).toHaveCSS(
+    "translate",
+    "none",
+  );
+  await search.fill("");
+  await expect(deck).not.toHaveAttribute("data-muted");
+  await expect(deck).not.toHaveAttribute("inert");
+  await expect(links).toHaveCount(3);
+});
+
+test.describe("touch", () => {
+  test.use({ viewport: { width: 840, height: 900 }, hasTouch: true });
+  test("the first tap on a Library deck card lifts it and the second opens it", async ({
+    page,
+  }) => {
+    await page.goto("/library");
+    const deck = page.getByRole("group", { name: "Library games" });
+    await expect(deck.getByRole("link")).toHaveCount(3);
+    const lifted = deck.locator(".deck-slot:has(.is-active) .deck-hit");
+    // Cards overlap: tap the part of each one that's exposed.
+    const tap = async (title: string) => {
+      const point = await deck.evaluate((element, name) => {
+        const hit = element.querySelector(`.deck-hit[title="${name}"]`);
+        if (!hit) throw new Error(`No deck card for ${name}`);
+        const box = hit.getBoundingClientRect();
+        for (let y = box.top + box.height / 3; y < box.bottom; y += 8)
+          for (let x = box.left; x < box.right; x += 4)
+            if (document.elementFromPoint(x, y) === hit) return { x, y };
+        throw new Error(`${name} has no exposed sliver`);
+      }, title);
+      await page.touchscreen.tap(point.x, point.y);
+    };
+    await tap("Elden Ring");
+    await expect(page).toHaveURL("/library");
+    await expect(lifted).toHaveAttribute("title", "Elden Ring");
+    await tap("Cyberpunk 2077");
+    await expect(page).toHaveURL("/library");
+    await expect(lifted).toHaveAttribute("title", "Cyberpunk 2077");
+    await tap("Cyberpunk 2077");
+    await expect(page).toHaveURL("/game/1091500");
+  });
+});
+
 test("compact masthead decks clear the heading and wrapped navigation", async ({
   page,
 }) => {

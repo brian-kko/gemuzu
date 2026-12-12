@@ -241,12 +241,48 @@
   }
 
   .deck-card {
+    /* Joining and sinking cards follow each other left to right. */
+    --deal-delay: calc(var(--i) * 30ms);
     pointer-events: none;
     transform: translateX(calc(var(--o) * var(--spread)))
       rotate(calc(var(--o) * var(--tilt))) translateY(var(--lift, 0px))
       scale(var(--pop, 1));
-    transition: transform 260ms var(--ease-out);
+    transition:
+      transform 260ms var(--ease-out),
+      translate 260ms var(--ease-out) var(--deal-delay),
+      opacity 200ms var(--ease-out) var(--deal-delay);
     box-shadow: 0 6px 18px rgb(0 0 0 / 0.35);
+  }
+
+  /* Dims a sunk hand with a scrim, so overlapping covers stay opaque
+     instead of showing through each other. */
+  .deck-card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 12px;
+    background: var(--background);
+    opacity: 0;
+    transition: opacity 200ms var(--ease-out) var(--deal-delay);
+  }
+
+  /* Nothing in view matches the filter or search: the hand sinks behind
+     the toolbar and dims, and the heading keeps its place. */
+  .cover-deck[data-muted] .deck-card {
+    translate: 0 calc(var(--card-h) * 0.3);
+  }
+  .cover-deck[data-muted] .deck-card::after {
+    opacity: 0.6;
+  }
+
+  /* Games that join the hand after it first paints (a filter or search
+     changed) rise into place from behind the toolbar. Without
+     @starting-style they simply appear. */
+  @starting-style {
+    .cover-deck[data-live] .deck-card {
+      opacity: 0;
+      translate: 0 calc(var(--card-h) * 0.35);
+    }
   }
 
   .deck-card img {
@@ -287,9 +323,20 @@
       --active-lift: 0px;
       --active-pop: 1;
     }
-    .deck-card,
+    /* No movement: joining cards and the sunk hand's scrim only fade. */
+    .deck-card {
+      transition: opacity 200ms var(--ease-out);
+    }
     .deck-hit {
       transition: none;
+    }
+    .cover-deck[data-muted] .deck-card {
+      translate: none;
+    }
+    @starting-style {
+      .cover-deck[data-live] .deck-card {
+        translate: none;
+      }
     }
   }
 
