@@ -6725,6 +6725,14 @@ test("Home has no card deck; the backlog balance links each status to Library", 
     "aria-hidden",
     "true",
   );
+  // One of three samples is completed, read as progress.
+  await expect(counts.locator(".backlog-cleared")).toHaveText("33% cleared");
+  // A legend link lights its own segment and dims the rest.
+  await legend.getByRole("link", { name: /unplayed$/ }).hover();
+  const segment = (status: string) =>
+    counts.locator(`.backlog-balance > [data-status="${status}"]`);
+  await expect(segment("backlog")).toHaveCSS("opacity", "1");
+  await expect(segment("playing")).toHaveCSS("opacity", "0.3");
 });
 
 test("Updates has no card deck and keeps Mark all as read in its header", async ({

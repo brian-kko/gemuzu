@@ -1351,6 +1351,66 @@
     border-radius: 2px;
     vertical-align: 0.05em;
   }
+  /* How much of what you own you've finished, read like a game's progress. */
+  .backlog-cleared {
+    margin-left: auto;
+    color: var(--signal);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  /* A legend link lights its own segment; the others step back. */
+  .backlog-balance > span {
+    transition: opacity 160ms ease-out;
+  }
+  .collection-counts:has(.backlog-legend a:focus-visible)
+    .backlog-balance
+    > span {
+    opacity: 0.3;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .collection-counts:has(.backlog-legend a:hover) .backlog-balance > span {
+      opacity: 0.3;
+    }
+    .collection-counts:has(.backlog-legend a[data-status="playing"]:hover)
+      .backlog-balance
+      > [data-status="playing"],
+    .collection-counts:has(.backlog-legend a[data-status="backlog"]:hover)
+      .backlog-balance
+      > [data-status="backlog"],
+    .collection-counts:has(.backlog-legend a[data-status="completed"]:hover)
+      .backlog-balance
+      > [data-status="completed"] {
+      opacity: 1;
+    }
+  }
+  .collection-counts:has(.backlog-legend a[data-status="playing"]:focus-visible)
+    .backlog-balance
+    > [data-status="playing"],
+  .collection-counts:has(.backlog-legend a[data-status="backlog"]:focus-visible)
+    .backlog-balance
+    > [data-status="backlog"],
+  .collection-counts:has(
+      .backlog-legend a[data-status="completed"]:focus-visible
+    )
+    .backlog-balance
+    > [data-status="completed"] {
+    opacity: 1;
+  }
+  /* The bar fills left to right on first paint, a segment at a time. */
+  @media (prefers-reduced-motion: no-preference) {
+    .backlog-balance > span {
+      transform-origin: left center;
+      animation: balance-fill 420ms var(--ease-out) backwards;
+      animation-delay: calc(var(--seg, 0) * 110ms + 150ms);
+    }
+  }
+  @keyframes balance-fill {
+    from {
+      transform: scaleX(0);
+    }
+  }
   /* Play next spotlight: one game large, a numbered list to switch. */
   .spotlight {
     @apply grid gap-3;

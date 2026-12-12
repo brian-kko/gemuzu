@@ -1,5 +1,6 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -428,24 +429,35 @@ function CollectionCounts({ items }: { items: BacklogItem[] }) {
         <Link href="/wishlist">
           <strong>{wished}</strong> on your wishlist
         </Link>
+        {owned.length > 0 && (
+          <span className="backlog-cleared">
+            {Math.round((finished / owned.length) * 100)}% cleared
+          </span>
+        )}
       </p>
       {owned.length > 0 && (
         <>
+          {/* A health bar that fills on load (CSS); a legend link lights
+              its own segment. */}
           <div className="backlog-balance" aria-hidden="true">
             {balance.map(
-              ({ status, count }) =>
+              ({ status, count }, index) =>
                 count > 0 && (
                   <span
                     key={status}
                     data-status={status}
-                    style={{ flexGrow: count }}
+                    style={{ flexGrow: count, "--seg": index } as CSSProperties}
                   />
                 ),
             )}
           </div>
           <p className="backlog-legend">
             {balance.map(({ status, count, label }) => (
-              <Link key={status} href={`/library?status=${status}`}>
+              <Link
+                key={status}
+                href={`/library?status=${status}`}
+                data-status={status}
+              >
                 <span className="backlog-key" data-status={status} />
                 <strong>{count}</strong> {label}
               </Link>
