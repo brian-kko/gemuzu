@@ -515,9 +515,9 @@ function deckGames(
     completionStatus?: string | null;
   }[],
 ) {
+  // Not capped here: the hand takes its seven from the games in view.
   return [...items]
     .sort((a, b) => deckRank(a.completionStatus) - deckRank(b.completionStatus))
-    .slice(0, 7)
     .map(({ steamAppId, title }) => ({ steamAppId, title }));
 }
 
@@ -613,6 +613,7 @@ export default function LibraryPage() {
         }
         deck={deckGames(ownedAll)}
         deckTucked
+        deckInView={new Set(owned.map((item) => item.steamAppId))}
       >
         Every game you own, how far you’ve got, and what you paid at each store.
       </PageHeading>
