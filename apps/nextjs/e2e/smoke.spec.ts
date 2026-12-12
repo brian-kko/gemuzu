@@ -1423,6 +1423,31 @@ const radarOffers = () =>
     source: "cheapshark" as const,
   }));
 
+test("Deals radar replays its sweep and ripple on every page load, not on in-app visits", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await mockDealResults(page, radarOffers(), { 1001: 24.99, 1002: 19.99 });
+  const radar = page.locator(".hud-radar");
+  const ripple = page.locator(".radar-ping-layer");
+  for (const load of ["first visit", "refresh"]) {
+    if (load === "first visit") await page.goto("/deals");
+    else await page.reload();
+    await expect(radar, load).toHaveAttribute("data-sweep", "play");
+    await expect(ripple, load).toHaveCount(1);
+    // The ripple clears itself once its rings have faded.
+    await expect(ripple, load).toHaveCount(0, { timeout: 5_000 });
+  }
+  // Let the sweep finish, then come back through the navbar: no replay.
+  await page.waitForTimeout(2_000);
+  await page.getByTestId("nav-home").click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.getByTestId("nav-deals").click();
+  await expect(radar).toHaveAttribute("data-sweep", "done");
+  await expect(ripple).toHaveCount(0);
+});
+
 test.describe("Deals radar on touch", () => {
   test.use({ viewport: { width: 1024, height: 900 }, hasTouch: true });
 

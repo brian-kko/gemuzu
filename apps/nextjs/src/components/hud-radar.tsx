@@ -11,7 +11,9 @@ import { price, storeName } from "./game-ui";
 const tau = Math.PI * 2;
 const introMs = 1800;
 const reducedMotion = "(prefers-reduced-motion: reduce)";
-const sweepKey = "gemuzu-radar-swept";
+/** The intro plays once per page load: a refresh plays it again, moving
+ *  around within the app doesn't. Set when a sweep finishes. */
+const introRun = { played: false };
 const percent = new Intl.NumberFormat("en-US", {
   style: "percent",
   maximumFractionDigits: 0,
@@ -138,7 +140,7 @@ function glowSprite(color: string) {
 /**
  * Deals header: a HUD radar of offers that beat or tie Steam. Distance from
  * the centre is the share below Steam (rings at −50/−75/−90%); sectors are
- * stores. One intro sweep per session finds each contact; the sonar ripple
+ * stores. One intro sweep per page load finds each contact; the sonar ripple
  * leaves from the biggest dollar saving. Hover or focus locks on and fills
  * the readout; click jumps to the deal (on touch, the first tap inspects).
  * The canvas is decoration: an accessible list of links carries the data.
@@ -225,11 +227,7 @@ export function HudRadar({
       else if (a.introStart >= 0) {
         a.introStart = -1;
         a.sweep = start;
-        try {
-          sessionStorage.setItem(sweepKey, "1");
-        } catch {
-          // Storage blocked: the sweep may play again next visit.
-        }
+        introRun.played = true;
       }
 
       // Range rings, labelled with the share below Steam.
@@ -488,17 +486,11 @@ export function HudRadar({
     };
   }, [run]);
 
-  // One intro sweep per session, never with reduced motion.
+  // One intro sweep per page load, never with reduced motion. It's marked
+  // played when it ends (see draw), so a remount mid-sweep plays it again.
   useEffect(() => {
     const a = anim.current;
-    let play = !window.matchMedia(reducedMotion).matches;
-    try {
-      // Marked as seen when the sweep ends (see draw), so a remount
-      // mid-sweep plays it again rather than skipping it.
-      if (sessionStorage.getItem(sweepKey)) play = false;
-    } catch {
-      play = false;
-    }
+    const play = !introRun.played && !window.matchMedia(reducedMotion).matches;
     a.pings = new Map();
     a.rippled = false;
     a.introStart = play ? performance.now() : -1;
