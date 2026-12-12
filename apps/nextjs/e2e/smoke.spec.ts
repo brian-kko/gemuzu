@@ -5381,6 +5381,11 @@ for (const width of [390, 1440]) {
         caret: "initial",
       });
     }
+    // Discord is the only provider here (as on CI): the header still names
+    // it and keeps it on screen. One line "Sign in (Discord)" overflowed 390px.
+    await expect(
+      page.getByRole("button", { name: "Sign in with Discord", exact: true }),
+    ).toBeInViewport({ ratio: 1 });
     await page
       .getByRole("button", { name: "Add game", exact: true })
       .first()

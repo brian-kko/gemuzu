@@ -263,11 +263,16 @@ export function Navbar({ google = false }: { google?: boolean }) {
             </details>
           ) : (
             <button
-              className="action secondary"
+              className="action secondary sign-in-button"
               onClick={() => void signInWith("discord")}
             >
-              {/* Names the provider on phones too. */}
-              <span className="sm:hidden">Sign in (Discord)</span>
+              {/* Names the provider on phones too, on a second line: one line
+                  "Sign in (Discord)" pushed the header past 390px. */}
+              <span className="sign-in-stack sm:hidden">
+                <span>Sign in</span>
+                <span className="sr-only"> with </span>
+                <span className="sign-in-provider">Discord</span>
+              </span>
               <span className="hidden sm:inline">Sign in with Discord</span>
             </button>
           )}
