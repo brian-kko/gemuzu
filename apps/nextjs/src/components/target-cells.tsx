@@ -6,7 +6,7 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import { toCents } from "@acme/validators";
 
 import type { useWishlistPriceChart } from "./price-chart";
-import { money, price } from "./game-ui";
+import { headerArt, money, price } from "./game-ui";
 
 type CellsProps = ReturnType<typeof useWishlistPriceChart> & {
   pending: boolean;
@@ -80,6 +80,8 @@ export function TargetCells({
   onSaveTarget,
 }: CellsProps) {
   const [width, setWidth] = useState(0);
+  // Which way the last game change went, so the next game slides in from it.
+  const [direction, setDirection] = useState(1);
   const [drafts, setDrafts] = useState<Partial<Record<number, Draft>>>({});
   const [preview, setPreview] = useState<number>();
   const [feedback, setFeedback] = useState<{
@@ -303,7 +305,9 @@ export function TargetCells({
       ({ steamAppId }) => steamAppId === game?.steamAppId,
     );
     const next = games[(index + offset + games.length) % games.length];
-    if (next) switchGame(next.steamAppId);
+    if (!next) return;
+    setDirection(offset);
+    switchGame(next.steamAppId);
   }
 
   async function saveTarget(cents: number | undefined) {
@@ -448,18 +452,44 @@ export function TargetCells({
       aria-busy={busy}
       data-met={positive || undefined}
       data-live={liveOffer ? "" : undefined}
+      style={{ "--watch-shift": `${direction * 10}px` } as CSSProperties}
     >
       <div className="target-cells-header">
-        {game && games.length > 1 ? (
-          <>
+        {/* The game reads as itself (art and title); a transparent select
+            over it picks another. */}
+        <div className="watch-picker">
+          {game && (
+            <div
+              key={game.steamAppId}
+              className="watch-identity"
+              aria-hidden={games.length > 1}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={headerArt(game.steamAppId)}
+                alt=""
+                width={66}
+                height={31}
+                onError={(event) => {
+                  event.currentTarget.hidden = true;
+                }}
+              />
+              <span className="target-cells-title">{game.title}</span>
+            </div>
+          )}
+          {game && games.length > 1 && (
             <select
               className="target-cells-game"
               aria-label="Game"
               value={game.steamAppId}
               disabled={saving}
-              onChange={(event) =>
-                switchGame(Number(event.currentTarget.value))
-              }
+              onChange={(event) => {
+                const from = games.findIndex(
+                  ({ steamAppId }) => steamAppId === game.steamAppId,
+                );
+                setDirection(event.currentTarget.selectedIndex < from ? -1 : 1);
+                switchGame(Number(event.currentTarget.value));
+              }}
             >
               {games.map(({ steamAppId, title }) => (
                 <option key={steamAppId} value={steamAppId}>
@@ -467,6 +497,10 @@ export function TargetCells({
                 </option>
               ))}
             </select>
+          )}
+        </div>
+        {game && games.length > 1 && (
+          <>
             {([-1, 1] as const).map((direction) => (
               <button
                 key={direction}
@@ -494,8 +528,6 @@ export function TargetCells({
               </button>
             ))}
           </>
-        ) : (
-          <p className="target-cells-title">{game?.title}</p>
         )}
       </div>
 
