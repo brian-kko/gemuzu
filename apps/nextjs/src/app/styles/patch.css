@@ -15,7 +15,7 @@
   }
 
   .patch-page .patch-hero {
-    min-height: 220px;
+    min-height: 168px;
     background: var(--background);
   }
 
@@ -95,6 +95,26 @@
 
   .patch-page .patch-glance > * {
     margin-block: 0;
+  }
+  .patch-page .patch-glance-compact {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    padding: 0;
+    background: transparent;
+    border: none;
+  }
+  .patch-glance-compact .patch-bar {
+    order: -1;
+  }
+  .patch-glance-compact .patch-count-heading:not(:has(.premium-badge)) {
+    position: absolute;
+  }
+  .patch-page .patch-hero .patch-headline {
+    font-size: clamp(28px, 4vw, 46px);
+    line-height: 1.1;
+    text-wrap: balance;
   }
 
   .patch-page .patch-count-heading h2 {

@@ -2321,10 +2321,27 @@
     @apply gap-y-2;
   }
   .guest-actions {
-    @apply flex-nowrap gap-3;
+    @apply w-full flex-wrap gap-x-3 gap-y-2;
   }
   .guest-actions .action {
-    @apply ml-auto min-h-11 px-3;
+    @apply min-h-11 flex-auto px-3;
+  }
+  .guest-actions .text-link {
+    flex: 1 0 auto;
+    text-align: center;
+  }
+  .home-page .backlog-legend {
+    column-gap: 10px;
+    font-size: 13px;
+  }
+  .nav-shell {
+    gap: 8px;
+  }
+  /* 320px phones: the mark alone carries the brand. */
+  @media (width < 360px) {
+    .nav-shell .brand-name {
+      display: none;
+    }
   }
   /* News: art beside the meta line only; headline and excerpt run full width. */
   .news-entry.has-art {
@@ -2354,7 +2371,7 @@
 
   /* Patch reader on phones */
   .patch-hero {
-    @apply min-h-52;
+    @apply min-h-40;
   }
   .patch-changes li {
     @apply grid-cols-1 gap-1;

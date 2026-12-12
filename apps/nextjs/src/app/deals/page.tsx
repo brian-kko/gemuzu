@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -37,8 +37,8 @@ import {
 } from "~/components/deal-comparison";
 import { EmptyArt } from "~/components/empty-art";
 import { GameArt, PageHeading, plural, price } from "~/components/game-ui";
-import { closeOnEscape } from "~/components/picker-menus";
 import { HudRadar, scanRadar } from "~/components/hud-radar";
+import { closeOnEscape } from "~/components/picker-menus";
 import {
   bestOffer,
   hasFreshPrices,
@@ -337,13 +337,16 @@ export default function DealsPage() {
   // Owned games hidden by "Hide games I already own", snapshotted so a game
   // marked owned during this visit stays put until the filters change.
   const [hiddenOwned, setHiddenOwned] = useState<Set<number> | null>(null);
-  const ownedNow = () =>
-    new Set(
-      items.filter((item) => item.isOwned).map((item) => item.steamAppId),
-    );
+  const ownedNow = useCallback(
+    () =>
+      new Set(
+        items.filter((item) => item.isOwned).map((item) => item.steamAppId),
+      ),
+    [items],
+  );
   useEffect(() => {
     if (!isLoading && hiddenOwned === null) setHiddenOwned(ownedNow());
-  });
+  }, [isLoading, hiddenOwned, ownedNow]);
   const [search, setSearch] = useState("");
   const [ready, setReady] = useState(false);
   useEffect(() => {

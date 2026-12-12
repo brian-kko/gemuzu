@@ -505,6 +505,14 @@ function readStatus(): Filter {
     : "all";
 }
 
+// The empty state names what was searched within.
+const emptySearch: Record<Filter, string> = {
+  all: "No games",
+  playing: "No games you’re playing",
+  backlog: "No unplayed games",
+  completed: "No completed games",
+};
+
 // Playing first, then the backlog, then finished games: the hand you'd play.
 const deckRank = (status?: string | null) =>
   status === "playing" ? 0 : status === "completed" ? 2 : 1;
@@ -537,7 +545,6 @@ export default function LibraryPage() {
   useEffect(() => {
     const restore = () => setFilter(readStatus());
     // URL and storage can only be read after hydration.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     restore();
     try {
       // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -607,7 +614,7 @@ export default function LibraryPage() {
                   ).length
                 }
               </strong>{" "}
-              of {ownedAll.length} finished
+              of {ownedAll.length} completed
             </>
           ) : null
         }
@@ -700,7 +707,17 @@ export default function LibraryPage() {
         </div>
       ) : !owned.length ? (
         <p className="empty-state">
-          No games match this view.{" "}
+          {search.trim()
+            ? `${emptySearch[filter]} match “${search.trim()}”.`
+            : "No games match this view."}{" "}
+          {filter !== "all" && search.trim() && (
+            <button
+              className="text-link mr-4"
+              onClick={() => chooseFilter("all")}
+            >
+              Search all statuses
+            </button>
+          )}
           <button
             className="text-link"
             onClick={() => {

@@ -417,7 +417,7 @@ function CollectionCounts({ items }: { items: BacklogItem[] }) {
   const balance = [
     { status: "playing", count: playing, label: "playing" },
     { status: "backlog", count: unplayed, label: "unplayed" },
-    { status: "completed", count: finished, label: "finished" },
+    { status: "completed", count: finished, label: "completed" },
   ] as const;
   return (
     <div className="collection-counts">

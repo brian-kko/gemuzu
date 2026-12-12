@@ -90,15 +90,6 @@
     display: grid;
     gap: 6px;
   }
-  .hud-radar-big {
-    font-family: var(--font-mono);
-    font-size: 30px;
-    line-height: 1;
-  }
-  .hud-radar-big span {
-    color: var(--muted-foreground);
-    font-size: 13px;
-  }
   /* Two lines always, so a short title doesn't pull the rows up. */
   .hud-radar-title {
     display: -webkit-box;
@@ -141,6 +132,12 @@
     font-size: 13px;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
+    text-decoration: underline;
+    text-decoration-color: var(--control-border);
+    text-underline-offset: 3px;
+  }
+  .hud-radar-best-value:hover {
+    text-decoration-color: var(--signal);
   }
   .hud-radar-counts,
   .hud-radar-note {
