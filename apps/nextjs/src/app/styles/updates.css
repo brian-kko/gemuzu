@@ -1,4 +1,31 @@
 @layer components {
+  .updates-filter .updates-picker {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    white-space: nowrap;
+  }
+  .updates-picker select {
+    min-width: 0;
+    flex: 1;
+  }
+  @media (width < 1200px) {
+    .updates-page .updates-filter :is(.chip-scroller, .updates-count-help) {
+      display: none;
+    }
+    .updates-page .updates-layout {
+      gap: 14px;
+    }
+  }
+  @media (min-width: 1200px) {
+    .updates-filter:has(.chip-scroller) .updates-picker {
+      display: none;
+    }
+    .updates-filter .updates-picker {
+      flex-direction: column;
+      align-items: stretch;
+    }
+  }
   .news-digest-meta {
     display: flex;
     flex-wrap: wrap;

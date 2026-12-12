@@ -31,7 +31,14 @@ export default function UpdatesPage() {
   // Posts newer than the previous visit stay marked "New" during this visit.
   const [newSince, setNewSince] = useState<number | null>(null);
   useEffect(() => {
-    const restore = () => setSelected(readGame());
+    const restore = () => {
+      setSelected(readGame());
+      setTab(
+        new URLSearchParams(window.location.search).get("tab") === "events"
+          ? "events"
+          : "patches",
+      );
+    };
     restore();
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
@@ -47,10 +54,15 @@ export default function UpdatesPage() {
     // First visit: start tracking from now rather than flagging everything.
     if (stored === 0) markNewsSeen();
   }, [newSince]);
-  function choose(value: number | "all") {
+  function choose(value: number | "all", category = tab) {
     setSelected(value);
-    const url = value === "all" ? "/updates" : `/updates?game=${value}`;
-    window.history.pushState(null, "", url);
+    setTab(category);
+    const query = new URLSearchParams();
+    if (value !== "all") query.set("game", String(value));
+    if (category === "events") query.set("tab", "events");
+    const url = query.size ? `/updates?${query.toString()}` : "/updates";
+    if (window.location.pathname + window.location.search !== url)
+      window.history.pushState(null, "", url);
   }
   const current =
     selected === "all"
@@ -84,7 +96,11 @@ export default function UpdatesPage() {
       <PageHeading
         title="Updates"
         stat={
-          feed.data ? (
+          current ? (
+            <span>
+              {current.title} · {countLabel.toLowerCase()}
+            </span>
+          ) : feed.data ? (
             <>
               <strong>{recentPosts.length}</strong>{" "}
               {tab === "patches"
@@ -114,8 +130,9 @@ export default function UpdatesPage() {
           ) : undefined
         }
       >
-        Official patch notes and events from the games you own and watch, in one
-        feed. Store promotions are left out.
+        {current
+          ? "Official posts for this game, excluding store promotions."
+          : "Patch notes and events from your library and wishlist."}
       </PageHeading>
       {!isLoading && !games.length ? (
         <div className="empty-state space-y-4">
@@ -137,33 +154,32 @@ export default function UpdatesPage() {
                 {countLabel} in the last 30 days
               </p>
             )}
-            {games.length > 8 ? (
-              <label className="inline-select self-start">
-                Show news for
-                <select
-                  className="form-control"
-                  value={selected}
-                  onChange={(event) =>
-                    choose(
-                      event.target.value === "all"
-                        ? "all"
-                        : Number(event.target.value),
-                    )
-                  }
-                >
-                  <option value="all">
-                    {games.length > maxFollowed
-                      ? `${maxFollowed} prioritized games`
-                      : "All my games"}
+            <label className="inline-select updates-picker self-start">
+              Show news for
+              <select
+                className="form-control"
+                value={selected}
+                onChange={(event) =>
+                  choose(
+                    event.target.value === "all"
+                      ? "all"
+                      : Number(event.target.value),
+                  )
+                }
+              >
+                <option value="all">
+                  {games.length > maxFollowed
+                    ? `${maxFollowed} prioritized games`
+                    : "All my games"}
+                </option>
+                {games.map((game) => (
+                  <option key={game.steamAppId} value={game.steamAppId}>
+                    {game.title}
                   </option>
-                  {games.map((game) => (
-                    <option key={game.steamAppId} value={game.steamAppId}>
-                      {game.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : (
+                ))}
+              </select>
+            </label>
+            {games.length <= 8 && (
               <div
                 role="group"
                 aria-label="Show news for"
@@ -229,15 +245,13 @@ export default function UpdatesPage() {
           </div>
           {current ? (
             <section data-reveal className="space-y-4">
-              <h2 className="text-xl font-semibold tracking-tight">
-                {current.title}
-              </h2>
+              <h2 className="sr-only">{current.title}</h2>
               <BacklogFeed
                 key={current.steamAppId}
                 steamAppId={current.steamAppId}
                 level={2}
                 tab={tab}
-                onTabChange={setTab}
+                onTabChange={(category) => choose(selected, category)}
                 countSince={countSince}
               />
             </section>
@@ -255,7 +269,7 @@ export default function UpdatesPage() {
                 newSince={newSince ?? 0}
                 level={2}
                 tab={tab}
-                onTabChange={setTab}
+                onTabChange={(category) => choose(selected, category)}
                 countSince={countSince}
               />
             </section>

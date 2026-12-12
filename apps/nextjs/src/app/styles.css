@@ -2321,10 +2321,50 @@
     @apply gap-y-2;
   }
   .guest-actions {
-    @apply flex-nowrap gap-3;
+    @apply flex-wrap gap-x-3 gap-y-2;
   }
   .guest-actions .action {
-    @apply ml-auto min-h-11 px-3;
+    @apply min-h-11 flex-auto px-3;
+  }
+  .guest-actions {
+    width: 100%;
+  }
+  .guest-actions .text-link {
+    flex: 1 0 auto;
+    text-align: center;
+  }
+  .home-page .backlog-legend {
+    column-gap: 10px;
+    font-size: 13px;
+  }
+  .nav-shell {
+    gap: 8px;
+  }
+  @media (width < 360px) {
+    .nav-shell .brand-name {
+      display: none;
+    }
+  }
+  .collection-toolbar .chip-scroller,
+  .filter-row .deal-preset-scroller {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: 0;
+    padding: 0;
+    mask-image: none;
+    overflow: visible;
+  }
+  .collection-toolbar .filter-pill,
+  .deal-preset-scroller .filter-pill {
+    min-height: 44px;
+    justify-content: center;
+    padding-inline: 6px;
+    white-space: normal;
+  }
+  .collection-toolbar .filter-pill {
+    justify-content: space-between;
+    padding-inline: 12px;
   }
   /* News: art beside the meta line only; headline and excerpt run full width. */
   .news-entry.has-art {
@@ -2354,7 +2394,7 @@
 
   /* Patch reader on phones */
   .patch-hero {
-    @apply min-h-52;
+    @apply min-h-40;
   }
   .patch-changes li {
     @apply grid-cols-1 gap-1;

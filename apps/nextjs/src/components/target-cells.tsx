@@ -6,7 +6,7 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import { toCents } from "@acme/validators";
 
 import type { useWishlistPriceChart } from "./price-chart";
-import { money, price } from "./game-ui";
+import { headerArt, isFallbackArt, libraryHero, money, price } from "./game-ui";
 
 type CellsProps = ReturnType<typeof useWishlistPriceChart> & {
   pending: boolean;
@@ -31,6 +31,43 @@ const amount = (cents: number) => money(cents / 100);
 const cellSizes = [50, 100, 200, 500, 1000, 2000, 5000, 10_000, 50_000];
 /** The cells row sits this far inside the scale, so the handle never overflows. */
 const inset = 12;
+
+// Keep the last decoded landscape under the incoming one during the fade.
+function WatchArtwork({ id }: { id: number }) {
+  const [loaded, setLoaded] = useState<number[]>([]);
+  const visible = loaded.includes(id) ? id : loaded.at(-1);
+  function show(image: HTMLImageElement) {
+    if (image.naturalWidth && !isFallbackArt(image)) {
+      setLoaded((last) => (last.includes(id) ? last : [...last.slice(-1), id]));
+    } else {
+      setLoaded((last) => (last.length ? [] : last));
+    }
+  }
+  return (
+    <div className="watch-art" aria-hidden="true">
+      {[...new Set([...loaded, id])].map((appId) => (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          key={appId}
+          src={libraryHero(appId)}
+          alt=""
+          decoding="async"
+          ref={(image) => {
+            // A cached landscape may have loaded before hydration.
+            if (image?.complete && appId === id && visible !== id) show(image);
+          }}
+          onLoad={({ currentTarget }) => {
+            if (appId === id) show(currentTarget);
+          }}
+          onError={() => {
+            if (appId === id) setLoaded([]);
+          }}
+          className={appId === visible ? "is-ready" : undefined}
+        />
+      ))}
+    </div>
+  );
+}
 
 type Kind = "idle" | "price" | "gap" | "zone" | "hit" | "saved" | "empty";
 
@@ -80,6 +117,7 @@ export function TargetCells({
   onSaveTarget,
 }: CellsProps) {
   const [width, setWidth] = useState(0);
+  const [direction, setDirection] = useState(1);
   const [drafts, setDrafts] = useState<Partial<Record<number, Draft>>>({});
   const [preview, setPreview] = useState<number>();
   const [feedback, setFeedback] = useState<{
@@ -303,7 +341,10 @@ export function TargetCells({
       ({ steamAppId }) => steamAppId === game?.steamAppId,
     );
     const next = games[(index + offset + games.length) % games.length];
-    if (next) switchGame(next.steamAppId);
+    if (next) {
+      setDirection(offset);
+      switchGame(next.steamAppId);
+    }
   }
 
   async function saveTarget(cents: number | undefined) {
@@ -383,7 +424,14 @@ export function TargetCells({
     if (!active) return;
     const raw = ((clientX - active.left) / active.width) * active.max;
     const limit = Math.floor(Math.min(maxTargetCents, active.max) / 50) * 50;
-    active.cents = Math.min(limit, Math.max(0, Math.round(raw / 50) * 50));
+    // Within five display pixels the diamond offers an exact-cent stop.
+    const nearLow =
+      low !== undefined &&
+      !retained &&
+      (Math.abs(raw - low) * active.width) / active.max <= 5;
+    active.cents = nearLow
+      ? low
+      : Math.min(limit, Math.max(0, Math.round(raw / 50) * 50));
     if (handle.current)
       handle.current.style.transform = `translateX(${(active.cents / active.max) * active.width}px)`;
     if (active.frame === 0) {
@@ -447,19 +495,50 @@ export function TargetCells({
       aria-label="Price watch"
       aria-busy={busy}
       data-met={positive || undefined}
+      data-reached={
+        !editing && liveOffer && alert === "TARGET_MET" ? "" : undefined
+      }
+      data-editing={editing || undefined}
+      style={{ "--watch-shift": `${direction * 10}px` } as CSSProperties}
       data-live={liveOffer ? "" : undefined}
     >
+      {game && <WatchArtwork id={game.steamAppId} />}
       <div className="target-cells-header">
-        {game && games.length > 1 ? (
-          <>
+        <div className="watch-picker">
+          {game && (
+            <div
+              key={game.steamAppId}
+              className="watch-identity"
+              aria-hidden={games.length > 1}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={headerArt(game.steamAppId)}
+                alt=""
+                onError={(event) => {
+                  event.currentTarget.hidden = true;
+                }}
+              />
+              <span className="target-cells-title">{game.title}</span>
+            </div>
+          )}
+          {game && games.length > 1 && (
             <select
               className="target-cells-game"
               aria-label="Game"
               value={game.steamAppId}
               disabled={saving}
-              onChange={(event) =>
-                switchGame(Number(event.currentTarget.value))
-              }
+              onChange={(event) => {
+                setDirection(
+                  event.currentTarget.selectedIndex <
+                    games.findIndex(
+                      (item) => item.steamAppId === game.steamAppId,
+                    )
+                    ? -1
+                    : 1,
+                );
+                switchGame(Number(event.currentTarget.value));
+              }}
             >
               {games.map(({ steamAppId, title }) => (
                 <option key={steamAppId} value={steamAppId}>
@@ -467,6 +546,10 @@ export function TargetCells({
                 </option>
               ))}
             </select>
+          )}
+        </div>
+        {game && games.length > 1 && (
+          <>
             {([-1, 1] as const).map((direction) => (
               <button
                 key={direction}
@@ -494,8 +577,6 @@ export function TargetCells({
               </button>
             ))}
           </>
-        ) : (
-          <p className="target-cells-title">{game?.title}</p>
         )}
       </div>
 
@@ -656,28 +737,31 @@ export function TargetCells({
 
       <div className="target-cells-actions">
         {canEdit && (
-          <input
-            aria-label="Target price"
-            type="number"
-            inputMode="decimal"
-            step="0.01"
-            min={0}
-            max={maxTargetCents / 100}
-            value={activeDraft?.input ?? target ?? ""}
-            placeholder="Target $"
-            aria-describedby={dirty ? unsavedId : undefined}
-            disabled={saving}
-            onChange={(event) => {
-              const input = event.currentTarget;
-              edit(
-                input.validity.valid && Number.isFinite(input.valueAsNumber)
-                  ? toCents(input.valueAsNumber)
-                  : undefined,
-                input.value,
-              );
-            }}
-            onKeyDown={onEditorKey}
-          />
+          <label className="watch-editor">
+            <span>{saved === undefined ? "Set target" : "Edit target"} $</span>
+            <input
+              aria-label="Target price"
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min={0}
+              max={maxTargetCents / 100}
+              value={activeDraft?.input ?? target ?? ""}
+              placeholder="0.00"
+              aria-describedby={dirty ? unsavedId : undefined}
+              disabled={saving}
+              onChange={(event) => {
+                const input = event.currentTarget;
+                edit(
+                  input.validity.valid && Number.isFinite(input.valueAsNumber)
+                    ? toCents(input.valueAsNumber)
+                    : undefined,
+                  input.value,
+                );
+              }}
+              onKeyDown={onEditorKey}
+            />
+          </label>
         )}
         {dirty && (
           <>
@@ -717,7 +801,7 @@ export function TargetCells({
         {!busy && !free && saved !== undefined && !dirty && (
           <button
             type="button"
-            className="target-cells-link"
+            className="target-cells-link watch-clear"
             disabled={saving || offline}
             onClick={() => void saveTarget(undefined)}
           >

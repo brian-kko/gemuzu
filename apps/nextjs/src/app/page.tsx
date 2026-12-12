@@ -417,7 +417,7 @@ function CollectionCounts({ items }: { items: BacklogItem[] }) {
   const balance = [
     { status: "playing", count: playing, label: "playing" },
     { status: "backlog", count: unplayed, label: "unplayed" },
-    { status: "completed", count: finished, label: "finished" },
+    { status: "completed", count: finished, label: "completed" },
   ] as const;
   return (
     <div className="collection-counts">
@@ -614,17 +614,19 @@ export default function HomePage() {
         <PageHeading
           title="Home"
           stat={
-            ready && !pending
-              ? alerts.length
-                ? plural(alerts.length, "price alert")
-                : steamOnly
-                  ? "Steam prices only right now"
-                  : partial.length
-                    ? "Some prices checked on Steam only"
-                    : checked.length
-                      ? "No price alerts right now"
-                      : null
-              : null
+            ready && !pending ? (
+              alerts.length ? (
+                <Link href="/wishlist" className="home-alert-prompt">
+                  {plural(alerts.length, "price alert")}
+                </Link>
+              ) : steamOnly ? (
+                "Steam prices only right now"
+              ) : partial.length ? (
+                "Some prices checked on Steam only"
+              ) : checked.length ? (
+                "No price alerts right now"
+              ) : null
+            ) : null
           }
           actions={
             // Always mounted (and min-height reserved in home.css), so the
@@ -633,9 +635,11 @@ export default function HomePage() {
             <CollectionCounts items={isLoading ? [] : items} />
           }
         >
-          What’s worth buying, what changed in your games, and what to play
-          next. When stores respond, Gemuzu checks prices from{" "}
-          {Object.keys(storeNames).length} stores, not just Steam.
+          {steamOnly || partial.length
+            ? `When stores respond, Gemuzu checks prices from up to ${Object.keys(storeNames).length} stores.`
+            : items.length
+              ? "Price drops, game updates and what to play next."
+              : `Add games to track your progress and compare prices across up to ${Object.keys(storeNames).length} stores.`}
         </PageHeading>
       </div>
       {ready && (

@@ -932,6 +932,7 @@ function MastheadHero({ appId }: { appId: number }) {
 
 /** One card in a masthead deck: a Steam (or Riot) game, or a store offer. */
 export interface DeckCard {
+  status?: string;
   steamAppId?: number | null;
   title: string;
   /** Offer art for editions without a Steam game (Deals). */
@@ -972,9 +973,8 @@ function useCoverFallbacks() {
 /**
  * Masthead art on every main page: the page's own games as a hand of cards.
  * The deck fans out on hover and the card under the pointer lifts, like a
- * card game. Hovering uses fixed, invisible hit areas (one per card, in deck
- * order) that never move or restack, so a lifted card can't cover its
- * neighbours' slivers and the pointer never skips a card.
+ * card game. The Library moves the link and artwork together and stacks
+ * neighboring cards outward from the selected game.
  *
  * With `inView` (Library) the hand holds only the games the page's filters
  * show: games that join it rise from behind the toolbar, and when nothing
@@ -985,7 +985,9 @@ function CoverDeck({
   label,
   tucked = false,
   inView,
+  onPreview,
 }: {
+  onPreview?: (key: string | null) => void;
   cards: DeckCard[];
   label: string;
   /** Run the hand under a solid toolbar that follows (Library). */
@@ -1011,7 +1013,15 @@ function CoverDeck({
     : usable;
   const muted = !matching.length;
   const shown = (muted ? usable : matching).slice(0, 7);
-  const lifted = muted ? null : active;
+  const [focused, setFocused] = useState<string | null>(null);
+  const selected = focused ?? active;
+  const lifted =
+    !muted && shown.some((card) => deckKey(card) === selected)
+      ? selected
+      : null;
+  useEffect(() => {
+    onPreview?.(lifted);
+  }, [lifted, onPreview]);
 
   // A touch inspection lasts until the next tap outside the hand.
   useEffect(() => {
@@ -1027,6 +1037,18 @@ function CoverDeck({
   return (
     <div className={cn("cover-mosaic is-deck", tucked && "is-tucked")}>
       {lead != null && <MastheadHero key={lead} appId={lead} />}
+      {tucked &&
+        shown.map((card) => (
+          // Reuse the decoded cover for a soft, local wash of colour.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            key={deckKey(card)}
+            className={cn("deck-wash", lifted === deckKey(card) && "is-lit")}
+            src={covers.source(card)}
+            alt=""
+            decoding="async"
+          />
+        ))}
       {/* Fades the hand out as it slides under what follows. */}
       <div className="deck-fade">
         <div
@@ -1058,7 +1080,12 @@ function CoverDeck({
             const key = deckKey(card);
             const hit: React.HTMLAttributes<HTMLElement> = {
               className: "deck-hit",
-              title: card.title,
+              title: tucked ? undefined : card.title,
+              onFocus: (event) => {
+                if (tucked && event.currentTarget.matches(":focus-visible"))
+                  setFocused(key);
+              },
+              onBlur: () => setFocused(null),
               onPointerEnter: (event) => {
                 if (event.pointerType === "mouse") setActive(key);
               },
@@ -1069,7 +1096,7 @@ function CoverDeck({
             return (
               <div
                 key={key}
-                className="deck-slot"
+                className={cn("deck-slot", lifted === key && "is-raised")}
                 style={{ "--i": index } as React.CSSProperties}
               >
                 <div
@@ -1117,6 +1144,7 @@ function CoverDeck({
                       // finger: the first tap lifts one, the second opens
                       // it. Keyboard activation (detail 0) opens directly.
                       if (
+                        !tucked &&
                         event.detail !== 0 &&
                         pointer.current === "touch" &&
                         active !== key
@@ -1175,6 +1203,11 @@ export function PageHeading({
       deckInView?: never;
     }
 )) {
+  const [previewKey, setPreviewKey] = useState<string | null>(null);
+  const preview =
+    deckTucked && previewKey
+      ? deck?.find((card) => deckKey(card) === previewKey)
+      : undefined;
   // The page's own games colour its background glow (not the filtered hand,
   // so the page keeps its colour while you filter).
   useAmbientPalette(
@@ -1186,7 +1219,19 @@ export function PageHeading({
         {/* null reserves the line while data loads, so nothing shifts. */}
         {stat !== undefined && <p className="page-stat">{stat ?? "\u00a0"}</p>}
         <h1>{title}</h1>
-        {children && <p className="page-description">{children}</p>}
+        {children && (
+          <p
+            className={cn("page-description", deckTucked && "deck-description")}
+          >
+            <span>{children}</span>
+            {preview && (
+              <span className="deck-preview" key={previewKey}>
+                <strong>{preview.title}</strong>
+                <span>{preview.status}</span>
+              </span>
+            )}
+          </p>
+        )}
       </div>
       {actions && <div className="page-actions">{actions}</div>}
       {!!deck?.length && (
@@ -1195,6 +1240,7 @@ export function PageHeading({
           label={`${title} games`}
           tucked={deckTucked}
           inView={deckInView}
+          onPreview={deckTucked ? setPreviewKey : undefined}
         />
       )}
       {visual != null && typeof visual !== "boolean" && (

@@ -1,13 +1,4 @@
 @layer components {
-  @media (width < 640px) {
-    .deal-preset-scroller {
-      /* The last chip clears the fade when the row is fully scrolled. */
-      --chip-fade: 16px;
-      padding-inline-end: 16px;
-      scroll-padding-inline: 16px;
-    }
-  }
-
   .deals-page
     .page-heading
     > .page-heading-visual:has(

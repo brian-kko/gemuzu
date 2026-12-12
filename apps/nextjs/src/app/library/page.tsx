@@ -518,7 +518,16 @@ function deckGames(
   // Not capped here: the hand takes its seven from the games in view.
   return [...items]
     .sort((a, b) => deckRank(a.completionStatus) - deckRank(b.completionStatus))
-    .map(({ steamAppId, title }) => ({ steamAppId, title }));
+    .map(({ steamAppId, title, completionStatus }) => ({
+      steamAppId,
+      title,
+      status:
+        statusLabels[
+          completionStatus === "playing" || completionStatus === "completed"
+            ? completionStatus
+            : "backlog"
+        ],
+    }));
 }
 
 export default function LibraryPage() {
@@ -537,7 +546,6 @@ export default function LibraryPage() {
   useEffect(() => {
     const restore = () => setFilter(readStatus());
     // URL and storage can only be read after hydration.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     restore();
     try {
       // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -607,7 +615,7 @@ export default function LibraryPage() {
                   ).length
                 }
               </strong>{" "}
-              of {ownedAll.length} finished
+              of {ownedAll.length} completed
             </>
           ) : null
         }
@@ -615,7 +623,7 @@ export default function LibraryPage() {
         deckTucked
         deckInView={new Set(owned.map((item) => item.steamAppId))}
       >
-        Every game you own, how far you’ve got, and what you paid at each store.
+        Track your progress and purchases across stores.
       </PageHeading>
       <GuestBanner compact />
       {error && <p role="alert">{error}</p>}
@@ -700,7 +708,17 @@ export default function LibraryPage() {
         </div>
       ) : !owned.length ? (
         <p className="empty-state">
-          No games match this view.{" "}
+          {search.trim()
+            ? `No ${filter === "all" ? "" : filter === "backlog" ? "unplayed " : filter === "completed" ? "completed " : "in-progress "}games match “${search.trim()}”.`
+            : "No games match this view."}{" "}
+          {filter !== "all" && search.trim() && (
+            <button
+              className="text-link mr-4"
+              onClick={() => chooseFilter("all")}
+            >
+              Search all statuses
+            </button>
+          )}
           <button
             className="text-link"
             onClick={() => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -37,8 +37,8 @@ import {
 } from "~/components/deal-comparison";
 import { EmptyArt } from "~/components/empty-art";
 import { GameArt, PageHeading, plural, price } from "~/components/game-ui";
-import { closeOnEscape } from "~/components/picker-menus";
 import { HudRadar, scanRadar } from "~/components/hud-radar";
+import { closeOnEscape } from "~/components/picker-menus";
 import {
   bestOffer,
   hasFreshPrices,
@@ -187,7 +187,7 @@ function WishlistOnSale({ storesOut }: { storesOut: boolean }) {
   const noHits = checked.length
     ? checked.length < rows.length
       ? `No target hits among ${checked.length} of ${rows.length} games checked.`
-      : "Nothing on your wishlist is at a price worth buying yet. Games show here when they hit your target or their lowest price."
+      : "No games at your target or their lowest recorded price."
     : refreshing
       ? checking
       : "No current wishlist prices to compare yet.";
@@ -210,7 +210,7 @@ function WishlistOnSale({ storesOut }: { storesOut: boolean }) {
       aria-labelledby="wishlist-strip-title"
     >
       <div className="flex items-baseline justify-between gap-3">
-        <h2 id="wishlist-strip-title">Worth buying from your wishlist</h2>
+        <h2 id="wishlist-strip-title">Wishlist alerts</h2>
         <Link className="text-link" href="/wishlist">
           {/* Split widths fit two; the third is named here, not scrolled. */}
           {alerts.length > 2 && (
@@ -337,13 +337,16 @@ export default function DealsPage() {
   // Owned games hidden by "Hide games I already own", snapshotted so a game
   // marked owned during this visit stays put until the filters change.
   const [hiddenOwned, setHiddenOwned] = useState<Set<number> | null>(null);
-  const ownedNow = () =>
-    new Set(
-      items.filter((item) => item.isOwned).map((item) => item.steamAppId),
-    );
+  const ownedNow = useCallback(
+    () =>
+      new Set(
+        items.filter((item) => item.isOwned).map((item) => item.steamAppId),
+      ),
+    [items],
+  );
   useEffect(() => {
     if (!isLoading && hiddenOwned === null) setHiddenOwned(ownedNow());
-  });
+  }, [isLoading, hiddenOwned, ownedNow]);
   const [search, setSearch] = useState("");
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -1032,7 +1035,7 @@ export default function DealsPage() {
           ) : undefined
         }
       >
-        Compare PC game prices across Steam and other stores.
+        Compare offers against Steam and filter by store.
       </PageHeading>
       <section
         data-reveal

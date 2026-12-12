@@ -225,6 +225,8 @@ export function useWishlistPriceChart(
   ]);
 
   return {
+    closest,
+    firstAlert,
     game: chosen?.game,
     games: watches.map(({ game }) => game),
     selectGame,
