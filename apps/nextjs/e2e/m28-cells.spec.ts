@@ -168,7 +168,10 @@ async function expectReadable(text: Locator) {
   const fits = await text.evaluate(
     (element) =>
       element.scrollWidth <= element.clientWidth &&
-      element.scrollHeight <= element.clientHeight,
+      // The mono price's font box pokes 2–3px past its line without
+      // clipping (overflow stays visible, inside the 4px row gap); a wrapped
+      // line would add ~24px.
+      element.scrollHeight <= element.clientHeight + 4,
   );
   expect(fits).toBe(true);
 }
@@ -225,6 +228,9 @@ for (const theme of ["dark", "light"]) {
         );
       };
 
+      // Pick only once the watch is hydrated and live; an earlier pick is
+      // reset by React's controlled select.
+      await expect(price).toHaveText(/^\$39\.99 at /);
       for (const [game, store] of [
         [epic, "Epic Games Store"],
         [greenMan, "Green Man Gaming"],
@@ -315,7 +321,8 @@ for (const theme of ["dark", "light"]) {
       );
       const masthead = await page.locator(".page-heading").boundingBox();
       if (!masthead) throw new Error("Wishlist masthead is missing");
-      expect(masthead.height).toBeLessThanOrEqual(390);
+      // The steady two-line price/status area costs one row (see smoke).
+      expect(masthead.height).toBeLessThanOrEqual(404);
     });
 
     test("a zero target reads Free and equal prices share a label", async ({

@@ -7962,9 +7962,11 @@ test("Price watch fits the 390px Wishlist masthead with 44px touch targets", asy
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   const masthead = await page.locator(".page-heading").boundingBox();
   if (!masthead) throw new Error("Wishlist masthead is missing");
-  // Eyebrow, title, description and the price watch (game picker, price
-  // and verdict on one row, cells, low, actions).
-  expect(masthead.height).toBeLessThanOrEqual(390);
+  // Eyebrow, title, description and the price watch (game picker, price,
+  // verdict, cells, low, actions). M2.8 gave the price and seller their own
+  // line with the verdict below (a steady two-line area, so long store names
+  // never clip), which costs one 16px row: 383 → 403px.
+  expect(masthead.height).toBeLessThanOrEqual(404);
   for (const control of [
     pin,
     gauge.getByRole("button", { name: "Previous game" }),

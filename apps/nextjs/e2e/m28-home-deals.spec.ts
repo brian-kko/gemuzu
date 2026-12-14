@@ -35,6 +35,7 @@ const steamSales = [1001, 1002, 1003].map((steamAppId, index) => ({
   cheapestPrice: 9.99,
   normalPrice: 19.99,
   savingsPercent: 50,
+  thumb: "",
 }));
 
 test.beforeEach(async ({ page }) => {
