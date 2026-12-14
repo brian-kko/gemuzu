@@ -224,36 +224,49 @@
     background: color-mix(in oklab, var(--muted-foreground) 55%, transparent);
   }
 
-  .target-cell[data-kind="zone"] {
+  .target-cell:is([data-kind="zone"], [data-kind="saved"], [data-kind="hit"]) {
+    background: transparent;
+  }
+
+  .target-cell::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--signal);
+    opacity: 0;
+  }
+
+  /* Keep the zone paint ready on either side of the target. */
+  .target-cell:is(
+      [data-kind="price"],
+      [data-kind="gap"],
+      [data-kind="zone"]
+    )::before {
     background: color-mix(in oklab, var(--signal) 12%, transparent);
     box-shadow: inset 0 0 0 1px
       color-mix(in oklab, var(--signal) 65%, transparent);
   }
 
-  .target-cell[data-kind="saved"] {
-    background: color-mix(in oklab, var(--signal) 55%, transparent);
+  .target-cell[data-kind="saved"]::before {
+    opacity: 0.55;
   }
 
-  .target-cell[data-kind="hit"] {
-    background: var(--signal);
+  .target-cell:is([data-kind="zone"], [data-kind="hit"])::before {
+    opacity: 1;
   }
 
   @media (prefers-reduced-motion: no-preference) {
     .target-cells-cells > .target-cell {
       animation: target-cell-in 180ms var(--ease-out) calc(var(--i, 0) * 4ms)
         both;
-      /* Cells change colour softly while a target or price moves (owner's
-         request); it only runs during interaction, never while idle. */
-      transition:
-        background-color 160ms var(--ease-out),
-        box-shadow 160ms var(--ease-out),
-        opacity 160ms var(--ease-out);
     }
-    .target-cells[data-dragging] .target-cells-cells > .target-cell {
+
+    .target-cells-cells > .target-cell::before {
+      transition: opacity 160ms var(--ease-out);
+    }
+    .target-cells[data-dragging] .target-cells-cells > .target-cell::before {
       transition-duration: 80ms;
-    }
-    .target-cells-verdict {
-      transition: color 200ms var(--ease-out);
     }
     /* The next game arrives from the side you browsed towards. */
     .watch-identity {
@@ -455,6 +468,7 @@
   }
 
   .target-cells-low,
+  .target-cells-phone-key,
   .target-cells-legend {
     min-width: 0;
     overflow: hidden;
@@ -462,6 +476,10 @@
     font-size: 12px;
     white-space: nowrap;
     text-overflow: ellipsis;
+  }
+
+  .target-cells-phone-key {
+    display: none;
   }
 
   .target-cells-foot {
@@ -544,7 +562,7 @@
     }
 
     .target-cells-actions
-      :is(.target-cells-save, .target-cells-cancel, .target-cells-link) {
+      :is(input, .target-cells-save, .target-cells-cancel, .target-cells-link) {
       min-width: 44px;
       min-height: 44px;
     }
@@ -572,11 +590,14 @@
       grid-area: auto;
       /* Cells stay cell-sized on tablets instead of stretching. */
       max-width: 520px;
+
+      @media (width >= 640px) {
+        justify-self: center;
+      }
     }
   }
 
-  /* Phones: the cards keep their own target field and the colours are
-     named by the verdict, so the number box and the key drop out. */
+  /* Phones use the cards' target fields and name the savings in the low row. */
   @media (width <= 480px) {
     /* The legend's row makes room for 48px of price and verdict. */
     .target-cells {
@@ -587,6 +608,20 @@
 
     .target-cells-phone-hint {
       display: inline;
+    }
+
+    .target-cells-phone-key {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .target-cells-phone-key::before {
+      content: "";
+      flex: 0 0 10px;
+      height: 10px;
+      border-radius: 2px;
+      background: color-mix(in oklab, var(--signal) 55%, transparent);
     }
 
     .target-cells-wide-hint,

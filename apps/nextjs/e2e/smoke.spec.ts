@@ -3921,7 +3921,7 @@ for (const width of [390, 840, 1024, 1440]) {
     }
     await expect(gauge).toHaveAttribute("aria-busy", "false");
     await expect(gauge.getByRole("status")).toHaveText(
-      "Prices return when stores respond.",
+      "Your $25.00 target is saved",
     );
     await expect(gaugeTrack).toBeVisible();
     const slider = gauge.getByRole("slider", { name: "Target price" });
@@ -4268,7 +4268,7 @@ for (const scenario of [
         "Offline · price unavailable",
       );
       await expect(page.locator(".summary-line")).toHaveText(
-        "You’re offline. Your targets are saved.",
+        "You’re offline. Reconnect to check prices.",
       );
       await page.evaluate(() => {
         Object.defineProperty(navigator, "onLine", {
@@ -4293,7 +4293,7 @@ for (const scenario of [
       const gauge = page.getByRole("group", { name: "Price watch" });
       if (scenario === "unavailable") {
         await expect(gauge.getByRole("status")).toHaveText(
-          "Prices return when stores respond.",
+          "Your $25.00 target is saved",
         );
         await expect(gauge.locator(".target-cells-row")).toBeVisible();
         await expect(gauge.locator(".target-cells-handle")).toHaveCount(1);
@@ -4306,7 +4306,7 @@ for (const scenario of [
       }
       if (outage) {
         await expect(page.locator(".summary-line")).toHaveText(
-          "Couldn’t reach the stores just now. Your targets are saved.",
+          "Couldn’t reach the stores just now.",
         );
         await expect(
           page

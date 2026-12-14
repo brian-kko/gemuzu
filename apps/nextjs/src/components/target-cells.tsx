@@ -3,7 +3,7 @@
 import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
-import { toCents } from "@acme/validators";
+import { compareToSteam, toCents } from "@acme/validators";
 
 import type { useWishlistPriceChart } from "./price-chart";
 import { headerArt, price } from "./game-ui";
@@ -29,8 +29,16 @@ const maxTargetCents = toCents(99_999_999.99);
 const amount = (cents: number) => price(cents / 100);
 /** Cell sizes in cents: the smallest that keeps the bar to 40 cells. */
 const cellSizes = [50, 100, 200, 500, 1000, 2000, 5000, 10_000, 50_000];
+const maxCells = 40;
 /** The cells row sits this far inside the scale, so the handle never overflows. */
 const inset = 12;
+
+function roundUpCellSize(minimum: number) {
+  const unit = 10 ** Math.floor(Math.log10(minimum));
+  return (
+    [unit, 2 * unit, 5 * unit].find((size) => size >= minimum) ?? 10 * unit
+  );
+}
 
 type Kind = "idle" | "price" | "gap" | "zone" | "hit" | "saved" | "empty";
 
@@ -108,6 +116,12 @@ export function TargetCells({
     other?.steamAppId === game?.steamAppId && other?.title === game?.title;
   const activeDraft = game ? drafts[game.steamAppId] : undefined;
   const saved = target === undefined ? undefined : toCents(target);
+  const savedTargetLabel =
+    saved === undefined
+      ? undefined
+      : saved === 0
+        ? "free target"
+        : `${amount(saved)} target`;
   const busy = pending && !offline;
   const liveOffer = !busy && !offline && !unavailable ? current : undefined;
   const free = liveOffer?.cents === 0;
@@ -151,7 +165,10 @@ export function TargetCells({
       low ?? 0,
       1000,
     );
-  const cell = cellSizes.find((size) => top / size <= 40) ?? 100_000;
+  const minimumCell = Math.ceil(top / maxCells);
+  const cell =
+    cellSizes.find((size) => size >= minimumCell) ??
+    roundUpCellSize(minimumCell);
   const count = Math.ceil(top / cell);
   const max = count * cell;
   const x = (cents: number) => (Math.min(cents, max) / max) * width;
@@ -170,6 +187,10 @@ export function TargetCells({
   const legend = (["saved", "hit", "gap", "zone"] as const).filter((kind) =>
     kinds.includes(kind),
   );
+  const comparison =
+    !lowLabel && liveOffer && legend.includes("saved")
+      ? compareToSteam(liveOffer.cents / 100, steamPrice)
+      : null;
 
   const gap =
     shownTarget !== undefined && liveOffer
@@ -182,14 +203,18 @@ export function TargetCells({
   const verdict = busy ? (
     "Checking…"
   ) : offline ? (
-    saved === undefined ? (
-      "Offline · reconnect to check prices"
+    savedTargetLabel ? (
+      `Offline · your ${savedTargetLabel} is saved`
     ) : (
-      `Offline · your ${amount(saved)} target is saved`
+      "Offline · reconnect to check prices"
     )
   ) : !liveOffer ? (
     unavailable ? (
-      "Prices return when stores respond."
+      savedTargetLabel ? (
+        `Your ${savedTargetLabel} is saved`
+      ) : (
+        "Set a target when prices return"
+      )
     ) : (
       // The last check aged out; the summary row offers a fresh one.
       "No current price · check again"
@@ -221,7 +246,7 @@ export function TargetCells({
           : undefined
       : undefined;
   const saveStatus =
-    !busy && !offline && preview === undefined
+    !busy && !offline && !unavailable && preview === undefined
       ? (activeDraft?.error ??
         (sameGame(feedback?.game) ? feedback?.text : undefined))
       : undefined;
@@ -665,7 +690,9 @@ export function TargetCells({
                 className="target-cells-label target-cells-target-label"
                 data-anchor={inset + x(shownTarget)}
               >
-                Target {amount(shownTarget)}
+                {shownTarget === 0
+                  ? "Free target"
+                  : `Target ${amount(shownTarget)}`}
               </span>
             )}
           </div>
@@ -704,7 +731,14 @@ export function TargetCells({
       </div>
 
       <div className="target-cells-foot">
-        <p className="target-cells-low">{lowLabel}</p>
+        <div>
+          <p className="target-cells-low">{lowLabel}</p>
+          {comparison?.kind === "cheaper" && (
+            <p className="target-cells-phone-key">
+              Lime: {amount(comparison.savingCents)} less than Steam
+            </p>
+          )}
+        </div>
         {/* Always rendered: it holds its row while prices load. */}
         <ul className="target-cells-legend" aria-label="Key">
           {liveOffer &&

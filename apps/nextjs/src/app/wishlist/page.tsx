@@ -780,7 +780,7 @@ export default function WishlistPage() {
       {hasPriceWatches && offline && (
         <div className="summary-row">
           <p className="summary-line" aria-live="polite">
-            You’re offline. Your targets are saved.
+            You’re offline. Reconnect to check prices.
           </p>
         </div>
       )}
@@ -788,7 +788,7 @@ export default function WishlistPage() {
         <div className="summary-row">
           <p className="summary-line" aria-live="polite">
             {pricesUnavailable
-              ? "Couldn’t reach the stores just now. Your targets are saved."
+              ? "Couldn’t reach the stores just now."
               : pending
                 ? "Checking prices across stores…"
                 : alerts.length

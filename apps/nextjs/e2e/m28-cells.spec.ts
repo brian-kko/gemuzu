@@ -337,7 +337,7 @@ for (const theme of ["dark", "light"]) {
       await expect(slider).toHaveAttribute("aria-valuenow", "0");
       await expect(slider).toHaveAttribute("aria-valuetext", "Free target");
       await expect(
-        watch.getByText("Target Free", { exact: true }),
+        watch.getByText("Free target", { exact: true }),
       ).toBeVisible();
       await expect(
         watch.getByText("Now · Steam $39.99", { exact: true }),
