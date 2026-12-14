@@ -7,6 +7,7 @@ import { compareToSteam, toCents } from "@acme/validators";
 
 import type { useWishlistPriceChart } from "./price-chart";
 import { headerArt, price } from "./game-ui";
+import { recordEdit, useLatestEdit } from "./target-edits";
 
 type CellsProps = ReturnType<typeof useWishlistPriceChart> & {
   pending: boolean;
@@ -48,6 +49,8 @@ interface Draft {
   cents: number | undefined;
   /** Its last save failed; shown until it's edited, saved or cancelled. */
   error?: string;
+  /** The completed save that error belongs to (see target-edits). */
+  errorEdit?: number;
 }
 
 const savedVsSteam = "Saved vs Steam";
@@ -96,9 +99,9 @@ export function TargetCells({
   const [feedback, setFeedback] = useState<{
     game: typeof game;
     text: string;
-    /** The saved target (cents) the message describes. An edit elsewhere
-        (the game's card) supersedes it, whichever editor made it. */
-    target: number | undefined;
+    /** The completed save it reports; any later save, from this editor or
+        the game's card, supersedes it (see target-edits). */
+    edit: number;
   }>();
   const [outageFeedbackGame, setOutageFeedbackGame] = useState<number>();
   const [saving, setSaving] = useState(false);
@@ -120,6 +123,7 @@ export function TargetCells({
   const sameGame = (other: typeof game) =>
     other?.steamAppId === game?.steamAppId && other?.title === game?.title;
   const activeDraft = game ? drafts[game.steamAppId] : undefined;
+  const latestEdit = useLatestEdit(game?.steamAppId);
   const saved = target === undefined ? undefined : toCents(target);
   const savedTargetLabel =
     saved === undefined
@@ -252,9 +256,10 @@ export function TargetCells({
       : undefined;
   const saveStatus =
     !offline && preview === undefined
-      ? ((feedback && sameGame(feedback.game) && feedback.target === saved
+      ? ((feedback && sameGame(feedback.game) && feedback.edit === latestEdit
           ? feedback.text
-          : undefined) ?? activeDraft?.error)
+          : undefined) ??
+        (activeDraft?.errorEdit === latestEdit ? activeDraft.error : undefined))
       : undefined;
   // During an outage or a re-check the result stands alone; an aged price
   // keeps its "check again" prompt after it.
@@ -392,8 +397,6 @@ export function TargetCells({
     if (!game || saving || drag.current) return;
     const id = game.steamAppId;
     const fromDraft = activeDraft !== undefined;
-    // A failed save is rolled back to this target.
-    const before = saved;
     selectGame(id);
     setSaving(true);
     setFeedback(undefined);
@@ -403,7 +406,7 @@ export function TargetCells({
       setFeedback({
         game,
         text: cents === undefined ? "Target cleared." : "Target saved.",
-        target: cents,
+        edit: recordEdit(id),
       });
     } catch {
       // The only Try again nearby re-checks prices, so a failed clear says
@@ -412,13 +415,16 @@ export function TargetCells({
         cents === undefined
           ? `Couldn’t clear target. Your ${savedTargetLabel ?? "target"} is still saved.`
           : "Couldn’t save. Please try again.";
+      const edit = recordEdit(id);
       // A failed draft keeps its value and its error with its game.
       if (cents !== undefined && fromDraft)
         setDrafts((all) => {
           const draft = all[id];
-          return draft ? { ...all, [id]: { ...draft, error } } : all;
+          return draft
+            ? { ...all, [id]: { ...draft, error, errorEdit: edit } }
+            : all;
         });
-      else setFeedback({ game, text: error, target: before });
+      else setFeedback({ game, text: error, edit });
     } finally {
       setSaving(false);
     }

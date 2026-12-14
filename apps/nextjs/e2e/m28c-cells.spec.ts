@@ -268,6 +268,101 @@ for (const width of [390, 1440]) {
       await expect(clear).toHaveCount(0);
     });
 
+    test("the price watch and the card never keep a result the other superseded", async ({
+      page,
+    }) => {
+      const fixture = await mockWishlist(page);
+      fixture.rejectClear = false;
+      fixture.unavailable = false;
+      await page.goto("/wishlist");
+      const watch = priceWatch(page);
+      const status = watch.getByRole("status");
+      const card = page.locator(".watch-card", { hasText: game.title });
+      const cardFeedback = card.locator(".save-feedback");
+      const clear = watch.getByRole("button", { name: "Clear target" });
+      await expect(watch.locator(".target-cells-price")).toHaveText(
+        "$39.99 at GOG",
+      );
+      const editCard = async (value: string) => {
+        const edit = page.getByRole("button", {
+          name: `Edit target price for ${game.title}`,
+        });
+        if ((await edit.getAttribute("aria-expanded")) !== "true")
+          await edit.click();
+        const input = page.getByRole("spinbutton", {
+          name: `Target price for ${game.title}`,
+        });
+        await input.fill(value);
+        await input.press("Enter");
+      };
+      // Sets a new target from the price watch: typed where the field
+      // shows, nudged with the slider on phones.
+      const saveFromWatch = async (value: string) => {
+        if (width === 390) {
+          // Phones set a target by tapping the cells (no number field).
+          const surface = watch.locator(".target-cells-surface");
+          const box = await surface.boundingBox();
+          if (!box) throw new Error("Price watch cells are missing");
+          await surface.tap({
+            position: { x: box.width * (value === "15" ? 0.2 : 0.3), y: 22 },
+          });
+        } else {
+          await watch
+            .getByRole("spinbutton", { name: "Target price", exact: true })
+            .fill(value);
+        }
+        await watch.getByRole("button", { name: "Save target" }).click();
+      };
+
+      // A: the card clears, then the price watch saves a target.
+      await editCard("");
+      await expect(cardFeedback).toHaveText("Target cleared.");
+      await saveFromWatch("15");
+      await expect(status).toContainText("Target saved.");
+      await expect(cardFeedback).toHaveText("");
+
+      // B: the card saves (a new amount), then the price watch clears.
+      await editCard("18");
+      await expect(cardFeedback).toHaveText("Target saved.");
+      await expect(status).not.toContainText("Target saved.");
+      await clear.click();
+      await expect(status).toContainText("Target cleared.");
+      await expect(cardFeedback).toHaveText("");
+
+      if (width === 390) return;
+      // C: a failed clear never comes back when the target returns to $25.
+      await editCard("25");
+      // Let the save land before the fixture starts rejecting.
+      await expect(cardFeedback).toHaveText("Target saved.");
+      await expect(clear).toBeEnabled();
+      fixture.rejectClear = true;
+      await clear.click();
+      await expect(status).toContainText("Couldn’t clear target.");
+      fixture.rejectClear = false;
+      await editCard("15");
+      await expect(
+        watch.getByText("Target $15.00", { exact: true }),
+      ).toBeVisible();
+      await editCard("25");
+      await expect(cardFeedback).toHaveText("Target saved.");
+      await expect(
+        watch.getByText("Target $25.00", { exact: true }),
+      ).toBeVisible();
+      await expect(status).not.toContainText("Couldn’t");
+
+      // D: a failed save is superseded when the card saves the same amount.
+      fixture.rejectClear = true;
+      await saveFromWatch("12");
+      await expect(status).toContainText("Couldn’t save. Please try again.");
+      fixture.rejectClear = false;
+      await editCard("12");
+      await expect(cardFeedback).toHaveText("Target saved.");
+      await expect(status).not.toContainText("Couldn’t");
+      await expect(
+        watch.getByRole("button", { name: "Save target" }),
+      ).toHaveCount(0);
+    });
+
     test("disables Clear target when offline", async ({ page, context }) => {
       await mockWishlist(page);
       await page.goto("/wishlist");

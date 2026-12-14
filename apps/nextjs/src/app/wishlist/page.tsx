@@ -42,6 +42,7 @@ import {
   watchTitle,
 } from "~/components/price-ui";
 import { TargetCells } from "~/components/target-cells";
+import { recordEdit, useLatestEdit } from "~/components/target-edits";
 
 const historicalLowMonth = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -91,7 +92,10 @@ function WatchCard({
   const delta = steamDelta(prices, state, now);
   const [editing, setEditing] = useState(false);
   const { save } = useBacklog();
-  const [message, setMessage] = useState("");
+  // A save result shows until either editor (this card or the price watch)
+  // completes another save for the game (see target-edits).
+  const [message, setMessage] = useState<{ text: string; edit: number }>();
+  const latestEdit = useLatestEdit(item.steamAppId);
   const [saving, setSaving] = useState(false);
   const offer = bestOffer(prices);
   const verified = state === "live" || state === "steam-only";
@@ -140,10 +144,13 @@ function WatchCard({
         isOwned: false,
         ...change,
       });
-      setMessage(done);
+      setMessage({ text: done, edit: recordEdit(item.steamAppId) });
       return true;
     } catch {
-      setMessage("Couldn’t save. Please try again.");
+      setMessage({
+        text: "Couldn’t save. Please try again.",
+        edit: recordEdit(item.steamAppId),
+      });
       return false;
     } finally {
       setSaving(false);
@@ -420,7 +427,7 @@ function WatchCard({
           <RemoveGameButton steamAppId={item.steamAppId} title={item.title} />
         </div>
         <p role="status" className="save-feedback">
-          {message}
+          {message?.edit === latestEdit ? message.text : ""}
         </p>
       </div>
     </article>
