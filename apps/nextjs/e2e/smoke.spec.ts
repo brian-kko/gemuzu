@@ -4625,8 +4625,9 @@ test("signed in library uses account data and exports the server backup", async 
   await page
     .getByLabel("Target price for Cyberpunk 2077", { exact: true })
     .press("Tab");
+  // A blank field clears the target, and says so (M2.8d).
   await expect(page.locator(".watch-card .save-feedback")).toHaveText(
-    "Target saved.",
+    "Target cleared.",
   );
   await page.reload();
   await expect(page.locator('.watch-card [data-field="target"]')).toContainText(

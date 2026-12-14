@@ -170,7 +170,9 @@ for (const width of [390, 1440]) {
       await expect(clear).toBeEnabled();
 
       await clear.click();
-      await expect(status).toHaveText("Couldn’t clear target. Try again.");
+      await expect(status).toHaveText(
+        "Couldn’t clear target. Your $25.00 target is still saved.",
+      );
       await expect(status).toHaveAttribute("aria-live", "polite");
       await expect(status).toHaveCSS("white-space", "normal");
       await expect(target).toBeVisible();
@@ -257,7 +259,9 @@ for (const width of [390, 1440]) {
       // B: the header's clear fails, then the card clears the target.
       fixture.rejectClear = true;
       await clear.click();
-      await expect(status).toHaveText("Couldn’t clear target. Try again.");
+      await expect(status).toHaveText(
+        "Couldn’t clear target. Your $15.00 target is still saved.",
+      );
       fixture.rejectClear = false;
       await editCard("");
       await expect(status).toHaveText("Set a target when prices return");

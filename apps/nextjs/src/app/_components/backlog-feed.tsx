@@ -406,8 +406,11 @@ export function FeedUnavailable({
           <button
             type="button"
             className="action secondary"
-            disabled={checking}
-            onClick={retry}
+            // aria-disabled keeps focus on the button while the check runs.
+            aria-disabled={checking}
+            onClick={() => {
+              if (!checking) retry();
+            }}
           >
             {checking ? "Checking…" : "Try again"}
           </button>
@@ -551,8 +554,11 @@ export function FeedGaps({
           <button
             type="button"
             className="text-link"
-            disabled={checking}
-            onClick={retry}
+            // aria-disabled keeps focus on the button while the check runs.
+            aria-disabled={checking}
+            onClick={() => {
+              if (!checking) retry();
+            }}
           >
             {checking ? "Checking…" : "Try again"}
           </button>

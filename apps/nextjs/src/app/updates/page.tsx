@@ -3,6 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { onlineManager, useQuery } from "@tanstack/react-query";
 
+import type { RouterOutputs } from "@acme/api";
 import { isRiotGame } from "@acme/validators";
 
 import type { NewsTab } from "../_components/backlog-feed";
@@ -47,26 +48,86 @@ function readGame() {
   return Number.isSafeInteger(value) && value > 0 ? value : "all";
 }
 
-function useUsableResponse<Key, Data>(
-  key: Key,
-  data: Data | undefined,
+type SteamFeed = RouterOutputs["backlog"]["getSteamFeed"];
+type CollectionData = NonNullable<ReturnType<typeof useCollectionFeed>["data"]>;
+interface Kept<Data> {
+  data: Data;
+  updatedAt: number;
+}
+/**
+ * Each game's last readable news, kept for the visit. A Steam outage answers
+ * successfully with the game marked unavailable, which would otherwise
+ * replace posts the player could already read. Module scope, so leaving
+ * Updates (a patch note, then Back) keeps them too.
+ */
+const keptCollection = new Map<number, Kept<CollectionData["items"]>>();
+const keptGames = new Map<number, Kept<SteamFeed>>();
+
+function keep<Data>(
+  store: Map<number, Kept<Data>>,
+  id: number,
+  data: Data,
   updatedAt: number,
 ) {
-  const [responses, setResponses] = useState(
-    () => new Map<Key, { data: Data; updatedAt: number }>(),
-  );
-  const previous = responses.get(key);
-  if (
-    data === undefined ||
-    (previous?.data === data && previous.updatedAt === updatedAt)
-  )
-    return previous;
-
-  // An upstream outage can replace the query data with a successful response.
-  const response = { data, updatedAt };
-  setResponses(new Map(responses).set(key, response));
-  return response;
+  const previous = store.get(id);
+  // Idempotent, so writing during render is safe.
+  if (!previous || previous.updatedAt < updatedAt)
+    store.set(id, { data, updatedAt });
 }
+
+/** Fresh posts for the games that answered, kept posts for those that didn't. */
+function readCollection(
+  ids: number[],
+  data: CollectionData | undefined,
+  updatedAt: number,
+) {
+  const fresh = new Set(
+    data ? ids.filter((id) => !data.unavailable.includes(id)) : [],
+  );
+  if (data)
+    for (const id of fresh)
+      keep(
+        keptCollection,
+        id,
+        data.items.filter((item) => item.steamAppId === id),
+        updatedAt,
+      );
+  const stale = ids.filter((id) => !fresh.has(id) && keptCollection.has(id));
+  if (!fresh.size && !stale.length) return undefined;
+  const items = [
+    ...(data?.items.filter((item) => fresh.has(item.steamAppId)) ?? []),
+    ...stale.flatMap((id) => keptCollection.get(id)?.data ?? []),
+  ].sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime());
+  return {
+    items,
+    // Games with nothing to show, not even kept posts.
+    unavailable: ids.filter((id) => !fresh.has(id) && !stale.includes(id)),
+    stale,
+    staleSince: stale.length
+      ? Math.min(...stale.map((id) => keptCollection.get(id)?.updatedAt ?? 0))
+      : undefined,
+  };
+}
+
+function readGameFeed(
+  id: number | undefined,
+  data: SteamFeed | undefined,
+  updatedAt: number,
+) {
+  if (id === undefined) return undefined;
+  if (data?.available) {
+    keep(keptGames, id, data, updatedAt);
+    return { data, staleSince: undefined };
+  }
+  const kept = keptGames.get(id);
+  return kept && { data: kept.data, staleSince: kept.updatedAt };
+}
+
+const clock = (time: number) =>
+  new Date(time).toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+  });
 
 export default function UpdatesPage() {
   const { items, isLoading } = useBacklog();
@@ -130,25 +191,17 @@ export default function UpdatesPage() {
       { enabled: current !== undefined },
     ),
   );
-  const freshCollection = collection.data;
-  const usableCollection =
-    freshCollection &&
-    collectionIds.some((id) => !freshCollection.unavailable.includes(id))
-      ? freshCollection
-      : undefined;
-  const usableGame = gameFeed.data?.available ? gameFeed.data : undefined;
-  const lastCollection = useUsableResponse(
-    collectionIds.join(","),
-    usableCollection,
+  const collectionData = readCollection(
+    collectionIds,
+    collection.data,
     collection.dataUpdatedAt,
   );
-  const lastGame = useUsableResponse(
-    current?.steamAppId ?? 0,
-    usableGame,
+  const gameRead = readGameFeed(
+    current?.steamAppId,
+    gameFeed.data,
     gameFeed.dataUpdatedAt,
   );
-  const collectionData = lastCollection?.data;
-  const gameData = lastGame?.data;
+  const gameData = gameRead?.data;
   const titles = new Map(games.map((game) => [game.steamAppId, game.title]));
   const collectionPosts =
     collectionData && ownPosts(collectionData.items, titles);
@@ -164,15 +217,36 @@ export default function UpdatesPage() {
   const riot = isRiotGame(current?.steamAppId);
   const source = riot ? "Riot Games" : "Steam";
   const retry = () => void query.refetch();
-  const lastResponse = current ? lastGame : lastCollection;
-  // A refresh failed when the request errored, or when a response arrived
-  // with nothing readable (an upstream outage); not while it's still loading.
-  const refreshFailed =
-    query.isRefetchError ||
-    (query.data !== undefined && !(current ? usableGame : usableCollection));
-  const lastRefresh =
-    refreshFailed && lastResponse
-      ? new Date(lastResponse.updatedAt)
+  // Kept posts are qualified once a check has answered (or failed); while
+  // the first request is still loading they simply show.
+  const checked = query.data !== undefined || query.isError;
+  const staleGames = current
+    ? gameRead?.staleSince !== undefined || query.isRefetchError
+      ? [current.steamAppId]
+      : []
+    : query.isRefetchError
+      ? collectionIds.filter((id) => keptCollection.has(id))
+      : (collectionData?.stale ?? []);
+  const staleSince = current
+    ? (gameRead?.staleSince ??
+      (gameFeed.isRefetchError ? gameFeed.dataUpdatedAt : undefined))
+    : (collectionData?.staleSince ??
+      (collection.isRefetchError ? collection.dataUpdatedAt : undefined));
+  const attemptedAt = Math.max(query.dataUpdatedAt, query.errorUpdatedAt);
+  const refresh =
+    checked && staleGames.length > 0 && staleSince !== undefined
+      ? {
+          // Every shown game, or just the ones that didn't answer.
+          who:
+            current || staleGames.length === collectionIds.length
+              ? undefined
+              : staleGames.length === 1
+                ? (titles.get(staleGames[0] ?? 0) ?? "1 game")
+                : `${staleGames.length} games`,
+          count: staleGames.length,
+          since: staleSince,
+          attemptedAt,
+        }
       : undefined;
   const tracePosts = (posts ?? []).filter(
     (item) => item.publishedAt.getTime() > countSince,
@@ -365,7 +439,8 @@ export default function UpdatesPage() {
                   const count = picked
                     ? gamePosts && tabPosts.length
                     : collectionData &&
-                        !collectionData.unavailable.includes(game.steamAppId)
+                        !collectionData.unavailable.includes(game.steamAppId) &&
+                        collectionIds.includes(game.steamAppId)
                       ? (recent.get(game.steamAppId) ?? 0)
                       : undefined;
                   const countQuery = picked ? gameFeed : collection;
@@ -444,7 +519,7 @@ export default function UpdatesPage() {
                     <FeedGaps
                       unavailable={collectionData.unavailable}
                       titles={titles}
-                      retry={lastRefresh || offline ? undefined : retry}
+                      retry={refresh || offline ? undefined : retry}
                       checking={query.isFetching}
                     />
                   )}
@@ -459,15 +534,31 @@ export default function UpdatesPage() {
                     countSince={countSince}
                     asOf={countSince + updatesPeriodMs}
                     notice={
-                      lastRefresh && (
+                      refresh && (
                         <p className="updates-refresh-notice">
+                          {/* The attempt time changes on each failed retry, so
+                              screen readers hear that it was tried again. */}
                           <span role="status">
-                            Couldn&apos;t refresh · showing posts from{" "}
-                            <time dateTime={lastRefresh.toISOString()}>
-                              {lastRefresh.toLocaleTimeString("en-US", {
-                                hour: "numeric",
-                                minute: "2-digit",
-                              })}
+                            Couldn&apos;t refresh
+                            {refresh.who && ` ${refresh.who}`} at{" "}
+                            <time
+                              dateTime={new Date(
+                                refresh.attemptedAt,
+                              ).toISOString()}
+                            >
+                              {clock(refresh.attemptedAt)}
+                            </time>{" "}
+                            · showing{" "}
+                            {refresh.who
+                              ? refresh.count === 1
+                                ? "its posts"
+                                : "their posts"
+                              : "posts"}{" "}
+                            from{" "}
+                            <time
+                              dateTime={new Date(refresh.since).toISOString()}
+                            >
+                              {clock(refresh.since)}
                             </time>
                           </span>
                           {!offline && (
@@ -476,8 +567,12 @@ export default function UpdatesPage() {
                               <button
                                 type="button"
                                 className="text-link"
-                                disabled={query.isFetching}
-                                onClick={retry}
+                                // aria-disabled keeps focus on the button
+                                // while the check runs.
+                                aria-disabled={query.isFetching}
+                                onClick={() => {
+                                  if (!query.isFetching) retry();
+                                }}
                               >
                                 {query.isFetching ? "Checking…" : "Try again"}
                               </button>

@@ -256,7 +256,10 @@ export function TargetCells({
           ? feedback.text
           : undefined) ?? activeDraft?.error)
       : undefined;
-  const feedbackOnly = saveStatus !== undefined && !liveOffer;
+  // During an outage or a re-check the result stands alone; an aged price
+  // keeps its "check again" prompt after it.
+  const feedbackOnly =
+    saveStatus !== undefined && !liveOffer && (unavailable || busy);
   // Keep the mutation result through a re-check, then retire it when a live
   // price returns so the status never announces the old result again.
   if (game) {
@@ -403,9 +406,11 @@ export function TargetCells({
         target: cents,
       });
     } catch {
+      // The only Try again nearby re-checks prices, so a failed clear says
+      // what still holds instead.
       const error =
         cents === undefined
-          ? "Couldn’t clear target. Try again."
+          ? `Couldn’t clear target. Your ${savedTargetLabel ?? "target"} is still saved.`
           : "Couldn’t save. Please try again.";
       // A failed draft keeps its value and its error with its game.
       if (cents !== undefined && fromDraft)

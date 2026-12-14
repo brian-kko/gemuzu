@@ -213,9 +213,9 @@ test("an all-unavailable collection response keeps the last readable feed until 
   }
   const notice = news(page).getByRole("status");
   await expect(notice).toHaveText(
-    "Couldn't refresh · showing posts from 12:00 PM",
+    "Couldn't refresh Cyberpunk 2077 at 12:01 PM · showing its posts from 12:00 PM",
   );
-  await expect(notice.locator("time")).toHaveAttribute(
+  await expect(notice.locator("time").last()).toHaveAttribute(
     "datetime",
     now.toISOString(),
   );
@@ -239,17 +239,35 @@ test("an all-unavailable collection response keeps the last readable feed until 
   } finally {
     recovery.release();
   }
-  await expect(notice).toHaveCount(0);
-  await expect(gap).toContainText("Steam news for Cyberpunk 2077");
-  await expect(gap.getByRole("button", retryLabel)).toBeEnabled();
-  await expect(entry).toHaveCount(0);
-  await expect(blip).toHaveCount(0);
+  // Hades answers, Cyberpunk doesn't: Cyberpunk's kept posts stay beside
+  // the fresh Hades post, qualified by name (kept per game, not per response).
+  await expect(notice).toHaveText(
+    "Couldn't refresh Cyberpunk 2077 at 12:01 PM · showing its posts from 12:00 PM",
+  );
+  await expect(gap).toHaveCount(0);
+  await expect(entry).toBeVisible();
+  await expect(blip).toHaveCount(1);
   await expect(
     page.getByRole("tabpanel").getByRole("heading", { name: /Patch 2/ }),
   ).toBeVisible();
   await expect(
     timeline(page).getByRole("button", { name: /Patch 2/ }),
   ).toHaveCount(1);
+
+  // Both answer: the notice clears and both games' posts are fresh.
+  response = {
+    items: [
+      makePost(game, "Cyberpunk 2077 Patch 1"),
+      makePost(hades, "Hades Patch 2"),
+    ],
+    unavailable: [],
+  };
+  await news(page).getByRole("button", retryLabel).click();
+  await expect(notice).toHaveCount(0);
+  await expect(entry).toBeVisible();
+  await expect(
+    page.getByRole("tabpanel").getByRole("heading", { name: /Patch 2/ }),
+  ).toBeVisible();
 });
 
 test("an unavailable game response keeps its posts and selection until recovery", async ({
@@ -288,9 +306,9 @@ test("an unavailable game response keeps its posts and selection until recovery"
   });
   const notice = news(page).getByRole("status");
   await expect(notice).toHaveText(
-    "Couldn't refresh · showing posts from 12:00 PM",
+    "Couldn't refresh at 12:01 PM · showing posts from 12:00 PM",
   );
-  await expect(notice.locator("time")).toHaveAttribute(
+  await expect(notice.locator("time").last()).toHaveAttribute(
     "datetime",
     now.toISOString(),
   );
@@ -422,4 +440,37 @@ test("cached partial and retained feeds both hide retries while offline", async 
   await expect(
     timeline(page).getByRole("button", { name: /Patch 1/ }),
   ).toHaveCount(1);
+});
+
+test("kept posts survive leaving Updates and coming back during an outage", async ({
+  page,
+}) => {
+  let response = partialCollection;
+  await mockUpdates(page, { collection: () => response });
+  await page.goto("/updates");
+  const entry = page.getByRole("tabpanel").getByRole("heading", {
+    name: "Cyberpunk 2077 Patch 1",
+  });
+  await expect(entry).toBeVisible();
+
+  // Steam goes down while the player reads: the kept post stays.
+  response = unavailableCollection;
+  await feedColumn(page)
+    .getByRole("note")
+    .getByRole("button", retryLabel)
+    .click();
+  const notice = news(page).getByRole("status");
+  await expect(notice).toContainText("Couldn't refresh Cyberpunk 2077");
+  await expect(entry).toBeVisible();
+
+  // A patch note and Back (here: Home and back) remounts the page.
+  await page.getByTestId("nav-home").click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.getByTestId("nav-updates").click();
+  await expect(page).toHaveURL(/\/updates/);
+  await expect(entry).toBeVisible();
+  await expect(news(page).getByRole("status")).toContainText(
+    "Couldn't refresh Cyberpunk 2077",
+  );
+  await expect(page.getByText("Steam news didn't load")).toHaveCount(0);
 });
