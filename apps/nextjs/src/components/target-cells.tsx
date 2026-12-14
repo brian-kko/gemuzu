@@ -96,6 +96,9 @@ export function TargetCells({
   const [feedback, setFeedback] = useState<{
     game: typeof game;
     text: string;
+    /** The saved target (cents) the message describes. An edit elsewhere
+        (the game's card) supersedes it, whichever editor made it. */
+    target: number | undefined;
   }>();
   const [outageFeedbackGame, setOutageFeedbackGame] = useState<number>();
   const [saving, setSaving] = useState(false);
@@ -249,8 +252,9 @@ export function TargetCells({
       : undefined;
   const saveStatus =
     !offline && preview === undefined
-      ? ((sameGame(feedback?.game) ? feedback?.text : undefined) ??
-        activeDraft?.error)
+      ? ((feedback && sameGame(feedback.game) && feedback.target === saved
+          ? feedback.text
+          : undefined) ?? activeDraft?.error)
       : undefined;
   const feedbackOnly = saveStatus !== undefined && !liveOffer;
   // Keep the mutation result through a re-check, then retire it when a live
@@ -385,6 +389,8 @@ export function TargetCells({
     if (!game || saving || drag.current) return;
     const id = game.steamAppId;
     const fromDraft = activeDraft !== undefined;
+    // A failed save is rolled back to this target.
+    const before = saved;
     selectGame(id);
     setSaving(true);
     setFeedback(undefined);
@@ -394,6 +400,7 @@ export function TargetCells({
       setFeedback({
         game,
         text: cents === undefined ? "Target cleared." : "Target saved.",
+        target: cents,
       });
     } catch {
       const error =
@@ -406,7 +413,7 @@ export function TargetCells({
           const draft = all[id];
           return draft ? { ...all, [id]: { ...draft, error } } : all;
         });
-      else setFeedback({ game, text: error });
+      else setFeedback({ game, text: error, target: before });
     } finally {
       setSaving(false);
     }

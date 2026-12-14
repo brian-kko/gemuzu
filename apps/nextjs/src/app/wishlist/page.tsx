@@ -369,7 +369,10 @@ function WatchCard({
             value={item.targetPrice}
             hint="Leave blank to be flagged only at its lowest ever price."
             onSave={async (targetPrice) => {
-              await update({ targetPrice }, "Target saved.");
+              await update(
+                { targetPrice },
+                targetPrice === undefined ? "Target cleared." : "Target saved.",
+              );
             }}
           />
         )}
