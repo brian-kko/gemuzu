@@ -260,7 +260,7 @@ test("exact targets keep the price watch within 40 cells", async ({ page }) => {
 test.describe("phone price watch", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test("names a zero target and explains the lime savings", async ({
+  test("names a zero target and explains the Steam savings", async ({
     page,
   }) => {
     await mockWishlist(page, { targetPrice: 0 });
@@ -273,7 +273,7 @@ test.describe("phone price watch", () => {
       "Free target",
     );
     await expect(
-      watch.getByText("Lime: $20.00 less than Steam", { exact: true }),
+      watch.getByText("Saved vs Steam: $20.00", { exact: true }),
     ).toBeVisible();
     await page.evaluate(() => {
       Object.defineProperty(navigator, "onLine", {
