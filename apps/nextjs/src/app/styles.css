@@ -1333,7 +1333,7 @@
   .collection-counts strong {
     @apply text-foreground mr-1 font-mono font-medium tabular-nums;
   }
-  /* A health-bar of the backlog: playing, unplayed, finished. */
+  /* The track shows through the gaps to distinguish the quieter segments. */
   .backlog-balance {
     display: flex;
     gap: 2px;
@@ -1345,14 +1345,14 @@
   .backlog-balance > span {
     min-width: 6px;
   }
-  :is(.backlog-balance > span, .backlog-key)[data-status="playing"] {
+  :is(.backlog-balance > span, .backlog-key)[data-status="completed"] {
     background: var(--signal);
   }
-  :is(.backlog-balance > span, .backlog-key)[data-status="backlog"] {
-    background: var(--muted-foreground);
+  :is(.backlog-balance > span, .backlog-key)[data-status="playing"] {
+    background: color-mix(in oklab, var(--signal) 40%, var(--muted));
   }
-  :is(.backlog-balance > span, .backlog-key)[data-status="completed"] {
-    background: color-mix(in oklab, var(--muted-foreground) 40%, var(--muted));
+  :is(.backlog-balance > span, .backlog-key)[data-status="backlog"] {
+    background: color-mix(in oklab, var(--muted-foreground) 55%, transparent);
   }
   .backlog-key {
     display: inline-block;
@@ -1364,7 +1364,6 @@
   }
   /* How much of what you own you've finished, read like a game's progress. */
   .backlog-cleared {
-    margin-left: auto;
     color: var(--signal);
     font-family: var(--font-mono);
     font-size: 12px;

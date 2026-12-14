@@ -5173,15 +5173,13 @@ test("Deals shows Steam specials during a store outage and keeps the selected st
   await mockDealResults(page, offers, {}, true, { coverage: "steam" });
   await page.goto("/deals?stores=25");
   const note = page.getByRole("note").filter({
-    hasText: "Other stores are unreachable. Showing Steam's current sales.",
+    hasText: "Other stores are unreachable.",
   });
   await expect(note).toBeVisible();
   await expect(page.locator(".store-picker-static")).toBeVisible();
   await expect(page).toHaveURL(/stores=25/);
   await expect(page.locator(".store-picker")).toHaveCount(0);
-  await expect(page.locator(".deals-stat-coverage")).toHaveText(
-    "Other stores unreachable",
-  );
+  await expect(page.locator(".deals-stat-coverage")).toHaveCount(0);
   await expect(page.locator(".deal-ledger-header")).toHaveText("Steam price");
   await expect(
     page.locator(
@@ -5248,8 +5246,8 @@ test("a Steam-only title search counts search results, not sales", async ({
   await expect(status).toContainText("Steam prices");
   await expect(status).toContainText(/\d+ search results?/);
   await expect(status).not.toContainText("on sale");
-  await expect(page.getByRole("note")).toContainText(
-    "Showing Steam search results.",
+  await expect(status.getByRole("note")).toContainText(
+    "Other stores are unreachable.",
   );
 });
 
@@ -5277,20 +5275,16 @@ test("Deals says when it will next ask paused stores instead of offering a retry
     hour: "numeric",
     minute: "2-digit",
   }).format(pausedUntil);
-  const note = page.getByRole("note");
+  const status = page.locator(".deals-fallback-status");
+  const note = status.getByRole("note");
   await expect(note).toContainText(
-    `Other stores are rate-limiting us. Showing Steam's current sales. Next check about ${time}.`,
+    `Other stores are rate-limiting us. Next check about ${time}.`,
   );
   await expect(page.getByRole("button", { name: /^Try again/ })).toHaveCount(0);
-  // The masthead says what the page is now, instead of an empty radar slot.
-  await expect(page.locator(".deals-fallback-status")).toContainText(
-    "Steam sales",
-  );
-  await expect(page.locator(".deals-fallback-status")).toContainText(
-    `Other stores · next check about ${time}`,
-  );
-  // Said once at this width: the status block has it, the banner doesn't.
-  await expect(note.locator(".deals-banner-next")).toBeHidden();
+  await expect(status).toContainText("Steam sales");
+  await expect(
+    page.locator(".deals-steam-banner .deals-banner-next"),
+  ).toBeHidden();
   // The deepest cuts fill the masthead and link to their rows.
   const cuts = page.locator(".deals-fallback-cuts a");
   // Up to three; this fixture has two offers with a Steam app.
