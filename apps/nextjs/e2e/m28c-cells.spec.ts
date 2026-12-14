@@ -220,6 +220,50 @@ for (const width of [390, 1440]) {
       expect(messages).not.toMatch(/Target cleared|Couldn’t clear target/);
     });
 
+    test("a card edit supersedes the price watch's clear feedback", async ({
+      page,
+    }) => {
+      const fixture = await mockWishlist(page);
+      await page.goto("/wishlist");
+      const watch = priceWatch(page);
+      const status = watch.getByRole("status");
+      const clear = watch.getByRole("button", { name: "Clear target" });
+      await expect(watch.getByText(game.title, { exact: true })).toBeVisible();
+      await expect(status).toHaveText("Your $25.00 target is saved");
+      const editCard = async (value: string) => {
+        const edit = page.getByRole("button", {
+          name: `Edit target price for ${game.title}`,
+        });
+        if ((await edit.getAttribute("aria-expanded")) !== "true")
+          await edit.click();
+        const input = page.getByRole("spinbutton", {
+          name: `Target price for ${game.title}`,
+        });
+        await input.fill(value);
+        await input.press("Enter");
+      };
+
+      // A: the header clears, then the card sets $15 while prices are out.
+      fixture.rejectClear = false;
+      await clear.click();
+      await expect(status).toHaveText("Target cleared.");
+      await editCard("15");
+      await expect(status).toHaveText("Your $15.00 target is saved");
+      await expect(
+        watch.getByText("Target $15.00", { exact: true }),
+      ).toBeVisible();
+      await expect(clear).toBeEnabled();
+
+      // B: the header's clear fails, then the card clears the target.
+      fixture.rejectClear = true;
+      await clear.click();
+      await expect(status).toHaveText("Couldn’t clear target. Try again.");
+      fixture.rejectClear = false;
+      await editCard("");
+      await expect(status).toHaveText("Set a target when prices return");
+      await expect(clear).toHaveCount(0);
+    });
+
     test("disables Clear target when offline", async ({ page, context }) => {
       await mockWishlist(page);
       await page.goto("/wishlist");
