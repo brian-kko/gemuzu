@@ -935,3 +935,34 @@ The fixes went to four `gpt-6.2-sol` workers. Specs are in the session scratchpa
 
 Phones still have no radar: both reviewers advise keeping it off phones (Opus suggests at most a 56–64 px decorative scope beside the heading). That decision is the owner's.
 
+**M2.8 closed (2026-12-14).** Five fix rounds after the M2.8 review.
+- **Final scores,** both on the same build, `feat/m28-fixes` at `831758f`, with all gates passing and no blocking fixes:
+  - astra **9.6** (9.585, `ux/reviews/astra-m28f.md`);
+  - Opus **9.6** (9.61, `ux/reviews/opus-m28f.md`).
+- **The path:**
+
+  | Round | Opus | astra |
+  |---|---|---|
+  | M2.8 | 9.4 | 9.0, capped by a11y/layout/states/touch |
+  | b | 9.4 | 9.4 |
+  | c | 9.6 | 9.0, capped by states |
+  | d | 9.6 | 9.0, capped by states |
+  | e | 9.6 | 9.0, capped by states |
+  | f | 9.6 | 9.6 |
+
+- **What closed it:**
+  - the radar pauses fully off screen, its lock zooms instead of popping, and the dollar leader is kept;
+  - price-watch cells fade by opacity, never exceed 40 cells, and are 44 px on touch;
+  - the Updates timeline works by keyboard and touch, and keeps readable posts through outages: per game, across navigation and partial responses, with a named, timed refresh notice;
+  - the price watch and the game's card share one save sequence (`target-edits.ts`);
+  - Home's health bar lights completed games;
+  - the Deals fallback states things once.
+- **Follow-ups (nits, not blocking), from both final reviews:**
+  - a failed *request* for a newly followed game should name it and show "Loading" in the rail while it loads;
+  - the try count should survive Back and be kept per game (`dataUpdateCount + errorUpdateCount`, module scope);
+  - one vacuous assertion (`m28c-updates.spec.ts:243`);
+  - phone coverage of edit sequences C/D;
+  - an obsolete numeric draft after the card commits the same value;
+  - Library at 1024 px;
+  - CLS headroom.
+
