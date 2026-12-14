@@ -1,12 +1,12 @@
 "use client";
 
 import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { toCents } from "@acme/validators";
 
 import type { useWishlistPriceChart } from "./price-chart";
-import { headerArt, money, price } from "./game-ui";
+import { headerArt, price } from "./game-ui";
 
 type CellsProps = ReturnType<typeof useWishlistPriceChart> & {
   pending: boolean;
@@ -26,7 +26,7 @@ const monthLabel = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
 });
 const maxTargetCents = toCents(99_999_999.99);
-const amount = (cents: number) => money(cents / 100);
+const amount = (cents: number) => price(cents / 100);
 /** Cell sizes in cents: the smallest that keeps the bar to 40 cells. */
 const cellSizes = [50, 100, 200, 500, 1000, 2000, 5000, 10_000, 50_000];
 /** The cells row sits this far inside the scale, so the handle never overflows. */
@@ -115,6 +115,7 @@ export function TargetCells({
   const readOnly = !canEdit || saving;
   const steam =
     liveOffer && steamPrice !== undefined ? toCents(steamPrice) : undefined;
+  const nowAtSteam = steam !== undefined && steam === liveOffer?.cents;
   const pendingTarget = (canEdit ? activeDraft?.cents : undefined) ?? saved;
   const shownTarget = canEdit ? (preview ?? pendingTarget) : saved;
   const dirty =
@@ -178,28 +179,38 @@ export function TargetCells({
   // the verdict follows the draft instead.
   const editing = dirty || preview !== undefined;
   const atLow = Boolean(liveOffer && !editing && alert === "ALL_TIME_LOW");
-  const verdict = busy
-    ? "Checking…"
-    : offline
-      ? saved === undefined
-        ? "Offline · reconnect to check prices"
-        : `Offline · your ${amount(saved)} target is saved`
-      : !liveOffer
-        ? unavailable
-          ? "Prices return when stores respond."
-          : // The last check aged out; the summary row offers a fresh one.
-            "No current price · check again"
-        : free
-          ? "Free right now: no target needed."
-          : atLow
-            ? "Lowest ever"
-            : shownTarget === undefined
-              ? "Set a target: drag the cells or type one"
-              : gap === undefined
-                ? "Target saved"
-                : gap <= 0
-                  ? "At your price"
-                  : `${amount(gap)} above your target`;
+  const verdict = busy ? (
+    "Checking…"
+  ) : offline ? (
+    saved === undefined ? (
+      "Offline · reconnect to check prices"
+    ) : (
+      `Offline · your ${amount(saved)} target is saved`
+    )
+  ) : !liveOffer ? (
+    unavailable ? (
+      "Prices return when stores respond."
+    ) : (
+      // The last check aged out; the summary row offers a fresh one.
+      "No current price · check again"
+    )
+  ) : free ? (
+    "Free right now: no target needed."
+  ) : atLow ? (
+    "Lowest ever"
+  ) : shownTarget === undefined ? (
+    <>
+      Set a target:{" "}
+      <span className="target-cells-wide-hint">drag the cells or type one</span>
+      <span className="target-cells-phone-hint">tap or drag the cells</span>
+    </>
+  ) : gap === undefined ? (
+    "Target saved"
+  ) : gap <= 0 ? (
+    "At your price"
+  ) : (
+    `${amount(gap)} above your target`
+  );
   const positive = free || atLow || (gap !== undefined && gap <= 0);
   const historyStatus =
     !busy && !offline && (liveOffer || !unavailable)
@@ -214,6 +225,25 @@ export function TargetCells({
       ? (activeDraft?.error ??
         (sameGame(feedback?.game) ? feedback?.text : undefined))
       : undefined;
+
+  useEffect(() => {
+    const element = figure.current;
+    if (!element) return;
+    let inView = false;
+    const syncIdle = () =>
+      element.toggleAttribute("data-idle", !inView || document.hidden);
+    const observer = new IntersectionObserver((entries) => {
+      inView = entries.at(-1)?.isIntersecting === true;
+      syncIdle();
+    });
+    syncIdle();
+    observer.observe(element);
+    document.addEventListener("visibilitychange", syncIdle);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", syncIdle);
+    };
+  }, []);
 
   useLayoutEffect(() => {
     const element = row.current;
@@ -320,7 +350,10 @@ export function TargetCells({
     try {
       await onSaveTarget(id, cents === undefined ? undefined : cents / 100);
       forget(id);
-      setFeedback({ game, text: "Target saved." });
+      setFeedback({
+        game,
+        text: cents === undefined ? "Target cleared." : "Target saved.",
+      });
     } catch {
       const error = "Couldn’t save. Please try again.";
       // A failed draft keeps its value and its error with its game.
@@ -450,8 +483,8 @@ export function TargetCells({
       role="group"
       aria-label="Price watch"
       aria-busy={busy}
+      data-idle=""
       data-met={positive || undefined}
-      data-live={liveOffer ? "" : undefined}
       style={{ "--watch-shift": `${direction * 10}px` } as CSSProperties}
     >
       <div className="target-cells-header">
@@ -543,15 +576,17 @@ export function TargetCells({
           <strong className="target-cells-muted">No live price</strong>
         )}
       </p>
-      {/* The page's status line. It stays quiet while a target is being
-          edited: the slider announces its own value. */}
+      {/* The slider announces draft values; the status announces save feedback. */}
       <p
         className="target-cells-verdict"
         role="status"
-        aria-live={dirty || preview !== undefined ? "off" : "polite"}
+        aria-live={
+          preview !== undefined || (dirty && !saveStatus) ? "off" : "polite"
+        }
         data-positive={positive || undefined}
       >
-        {saveStatus ? `${saveStatus} ${verdict}` : verdict}
+        {saveStatus && `${saveStatus} `}
+        {verdict}
       </p>
 
       <div className="target-cells-scale">
@@ -640,7 +675,7 @@ export function TargetCells({
                 $0
               </span>
             )}
-            {liveOffer && (
+            {liveOffer && !nowAtSteam && (
               <span
                 className="target-cells-label target-cells-now-label"
                 data-anchor={inset + x(liveOffer.cents)}
@@ -653,7 +688,7 @@ export function TargetCells({
                 className="target-cells-label target-cells-steam-label"
                 data-anchor={inset + x(steam)}
               >
-                Steam {amount(steam)}
+                {nowAtSteam && "Now · "}Steam {amount(steam)}
               </span>
             )}
             {!busy && (steam === undefined || x(steam) < width - 120) && (
