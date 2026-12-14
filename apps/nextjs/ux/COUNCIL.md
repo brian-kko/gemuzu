@@ -1,6 +1,6 @@
 # UI/UX council brief
 
-Two reviewers (Opus and astra, the Codex `gpt-6.2-astra` model) score Gemuzu
+Two reviewers (Opus and astra, the Codex `gpt-6.3-astra` model from M2.8 on) score Gemuzu
 independently against [`RUBRIC.md`](RUBRIC.md), using the latest audit
 (`pnpm --filter @acme/nextjs ux:audit` → `ux/report/`). The work ships only
 when **both** give **≥ 9.5/10**. Be demanding and specific; 9.5 means you'd
@@ -890,3 +890,48 @@ dialog, results and menus contain overscroll; radar dots enter from 0.9; the
 1024–1279 ledger gives "♥ Wishlisted ▾" room (224/108 px); the 768 strip
 leads with the target gap; the navbar mark's viewBox is cropped to the
 cartridge.
+
+**PRs #26–#37 (2026-12-08 to 2026-12-13).** These landed the header redesign:
+- the Deals HUD radar;
+- the Wishlist segmented price cells;
+- the Home health bar;
+- the Updates 30-day timeline;
+- the Library deck that follows the filters;
+- the small cartridge mark;
+- the page polish pass.
+
+The owner's decisions are in "Owner decisions" above and in the M2.8 brief.
+
+**M2.8 milestone (2026-12-13, `main` at `7b2a415`): below the 9.5 floor.**
+- **Audit:** all 15 gates pass, from 124 captures and 96 checks, replaying `cheapshark-429`.
+- **Opus 9.4** (9.445, all gates pass, 3 blocking fixes): `ux/reviews/opus-m28.md`.
+- **astra 9.0** (9.28, capped by the a11y, layout, states and touch gates; 6 blocking fixes): `ux/reviews/astra-m28.md`. This was its first round on `gpt-6.3-astra`.
+- **What both reviewers say:** the redesign is the strongest identity yet (keep it); the regressions are in the new interactive states.
+
+The fixes went to four `gpt-6.2-sol` workers. Specs are in the session scratchpad; branches `codex/m28-{radar,cells,updates,home-deals}`, merged into `feat/m28-fixes`:
+- **radar:**
+  - pseudo-elements pause off screen and in hidden tabs;
+  - no bracket blink after a dismissal;
+  - no ripple when the radar is hidden;
+  - the dollar leader is reserved among the 30 contacts;
+  - Escape dismisses a mouse lock;
+  - legend, ring label and ring contrast nits.
+- **cells:**
+  - the glint pauses;
+  - 44 px Save, Cancel and cell hit area on phones;
+  - phone copy, "Target cleared", a $0 target reads "Free";
+  - the phone price and seller get their own line;
+  - "Now · Steam" when the two prices are equal.
+- **updates:**
+  - keyboard focus stays visible after Escape;
+  - the figure is the hover/tap boundary;
+  - 44 px previous/next on phones;
+  - one 30-day cutoff;
+  - the timeline follows the selected game;
+  - "Recent activity unavailable" when coverage fails.
+- **home-deals:**
+  - the health bar's lime marks *completed*, with "% cleared" on its own row;
+  - the Steam fallback states the next check once at 640–899 px, without the blank band.
+
+Phones still have no radar: both reviewers advise keeping it off phones (Opus suggests at most a 56–64 px decorative scope beside the heading). That decision is the owner's.
+
