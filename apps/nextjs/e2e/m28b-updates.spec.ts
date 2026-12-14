@@ -231,7 +231,7 @@ for (const width of [1440, 390]) {
       const ruler = header.getByRole("group", { name: "Updates timeline" });
       await expect(ruler.getByText("No signal", { exact: true })).toBeVisible();
       await expect(
-        ruler.getByText("Steam news didn't load", { exact: true }),
+        ruler.getByText("Waiting for Steam", { exact: true }),
       ).toBeVisible();
       await expect(ruler.locator(".updates-timeline-day")).toHaveCount(30);
       await expect(ruler.locator(".updates-timeline-axis span")).toHaveText([

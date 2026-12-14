@@ -47,6 +47,27 @@ function readGame() {
   return Number.isSafeInteger(value) && value > 0 ? value : "all";
 }
 
+function useUsableResponse<Key, Data>(
+  key: Key,
+  data: Data | undefined,
+  updatedAt: number,
+) {
+  const [responses, setResponses] = useState(
+    () => new Map<Key, { data: Data; updatedAt: number }>(),
+  );
+  const previous = responses.get(key);
+  if (
+    data === undefined ||
+    (previous?.data === data && previous.updatedAt === updatedAt)
+  )
+    return previous;
+
+  // An upstream outage can replace the query data with a successful response.
+  const response = { data, updatedAt };
+  setResponses(new Map(responses).set(key, response));
+  return response;
+}
+
 export default function UpdatesPage() {
   const { items, isLoading } = useBacklog();
   const trpc = useTRPC();
@@ -98,37 +119,61 @@ export default function UpdatesPage() {
       ? undefined
       : games.find((game) => game.steamAppId === selected);
   const following = games.slice(0, maxFollowed);
-  const followingIds = following.map((game) => game.steamAppId);
-  const collection = useCollectionFeed(
-    !current || games.length <= 8 ? followingIds : [],
-  );
-  const collectionData = collection.data;
+  const collectionIds =
+    !current || games.length <= 8
+      ? following.map((game) => game.steamAppId)
+      : [];
+  const collection = useCollectionFeed(collectionIds);
   const gameFeed = useQuery(
     trpc.backlog.getSteamFeed.queryOptions(
       { steamAppId: current?.steamAppId ?? 0 },
       { enabled: current !== undefined },
     ),
   );
+  const freshCollection = collection.data;
+  const usableCollection =
+    freshCollection &&
+    collectionIds.some((id) => !freshCollection.unavailable.includes(id))
+      ? freshCollection
+      : undefined;
+  const usableGame = gameFeed.data?.available ? gameFeed.data : undefined;
+  const lastCollection = useUsableResponse(
+    collectionIds.join(","),
+    usableCollection,
+    collection.dataUpdatedAt,
+  );
+  const lastGame = useUsableResponse(
+    current?.steamAppId ?? 0,
+    usableGame,
+    gameFeed.dataUpdatedAt,
+  );
+  const collectionData = lastCollection?.data;
+  const gameData = lastGame?.data;
   const titles = new Map(games.map((game) => [game.steamAppId, game.title]));
   const collectionPosts =
-    collectionData &&
-    followingIds.some((id) => !collectionData.unavailable.includes(id))
-      ? ownPosts(collectionData.items, titles)
-      : undefined;
-  const gamePosts = gameFeed.data?.available
-    ? [...gameFeed.data.patchNotes, ...gameFeed.data.events]
+    collectionData && ownPosts(collectionData.items, titles);
+  const gamePosts = gameData
+    ? [...gameData.patchNotes, ...gameData.events]
         .filter((item) => includeCommunity || item.official !== false)
         .sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime())
     : undefined;
   const posts = current ? gamePosts : collectionPosts;
   const query = current ? gameFeed : collection;
   const offline = !online || query.fetchStatus === "paused";
-  const loading = query.isPending && !offline;
+  const loading = query.isPending && !query.isFetched && !offline;
   const riot = isRiotGame(current?.steamAppId);
   const source = riot ? "Riot Games" : "Steam";
   const retry = () => void query.refetch();
-  const refreshFailed = query.isRefetchError;
-  const lastRefresh = new Date(query.dataUpdatedAt);
+  const lastResponse = current ? lastGame : lastCollection;
+  // A refresh failed when the request errored, or when a response arrived
+  // with nothing readable (an upstream outage); not while it's still loading.
+  const refreshFailed =
+    query.isRefetchError ||
+    (query.data !== undefined && !(current ? usableGame : usableCollection));
+  const lastRefresh =
+    refreshFailed && lastResponse
+      ? new Date(lastResponse.updatedAt)
+      : undefined;
   const tracePosts = (posts ?? []).filter(
     (item) => item.publishedAt.getTime() > countSince,
   );
@@ -243,7 +288,7 @@ export default function UpdatesPage() {
                   ? undefined
                   : offline
                     ? "Offline"
-                    : `${source} news didn't load`
+                    : `Waiting for ${source}`
               }
             />
           ))
@@ -319,8 +364,8 @@ export default function UpdatesPage() {
                   const picked = game.steamAppId === current?.steamAppId;
                   const count = picked
                     ? gamePosts && tabPosts.length
-                    : collectionPosts &&
-                        !collectionData?.unavailable.includes(game.steamAppId)
+                    : collectionData &&
+                        !collectionData.unavailable.includes(game.steamAppId)
                       ? (recent.get(game.steamAppId) ?? 0)
                       : undefined;
                   const countQuery = picked ? gameFeed : collection;
@@ -369,6 +414,7 @@ export default function UpdatesPage() {
                       >
                         {count === undefined
                           ? countQuery.isPending &&
+                            !countQuery.isFetched &&
                             countQuery.fetchStatus !== "paused"
                             ? `Loading ${countLabel.toLowerCase()} count`
                             : `${countLabel} count unavailable`
@@ -398,7 +444,8 @@ export default function UpdatesPage() {
                     <FeedGaps
                       unavailable={collectionData.unavailable}
                       titles={titles}
-                      retry={refreshFailed ? undefined : retry}
+                      retry={lastRefresh || offline ? undefined : retry}
+                      checking={query.isFetching}
                     />
                   )}
                   <NewsTabs
@@ -412,7 +459,7 @@ export default function UpdatesPage() {
                     countSince={countSince}
                     asOf={countSince + updatesPeriodMs}
                     notice={
-                      refreshFailed && (
+                      lastRefresh && (
                         <p className="updates-refresh-notice">
                           <span role="status">
                             Couldn&apos;t refresh · showing posts from{" "}
@@ -423,14 +470,19 @@ export default function UpdatesPage() {
                               })}
                             </time>
                           </span>
-                          {" · "}
-                          <button
-                            type="button"
-                            className="text-link"
-                            onClick={retry}
-                          >
-                            Try again
-                          </button>
+                          {!offline && (
+                            <>
+                              {" · "}
+                              <button
+                                type="button"
+                                className="text-link"
+                                disabled={query.isFetching}
+                                onClick={retry}
+                              >
+                                {query.isFetching ? "Checking…" : "Try again"}
+                              </button>
+                            </>
+                          )}
                         </p>
                       )
                     }
@@ -467,6 +519,7 @@ export default function UpdatesPage() {
                   from={source}
                   offline={offline}
                   retry={retry}
+                  checking={query.isFetching}
                 />
               )}
             </section>

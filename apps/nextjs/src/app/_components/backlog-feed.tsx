@@ -384,10 +384,12 @@ export function FeedUnavailable({
   offline = false,
   from = "Steam",
   retry,
+  checking = false,
 }: {
   offline?: boolean;
   from?: "Steam" | "Riot Games";
   retry: () => void;
+  checking?: boolean;
 }) {
   return (
     <div role={offline ? "status" : "alert"} className="offline-panel">
@@ -401,8 +403,13 @@ export function FeedUnavailable({
             <strong>{from} news didn&apos;t load.</strong> Your games, filters
             and read state are saved; posts appear as soon as {from} responds.
           </p>
-          <button type="button" className="action secondary" onClick={retry}>
-            Try again
+          <button
+            type="button"
+            className="action secondary"
+            disabled={checking}
+            onClick={retry}
+          >
+            {checking ? "Checking…" : "Try again"}
           </button>
         </>
       )}
@@ -524,10 +531,12 @@ export function FeedGaps({
   unavailable,
   titles,
   retry,
+  checking = false,
 }: {
   unavailable: number[];
   titles: Map<number, string>;
   retry?: () => void;
+  checking?: boolean;
 }) {
   if (!unavailable.length) return null;
   const names = unavailable.map((id) => titles.get(id) ?? `app ${id}`);
@@ -539,8 +548,13 @@ export function FeedGaps({
       {retry && (
         <>
           {" "}
-          <button className="text-link" onClick={retry}>
-            Try again
+          <button
+            type="button"
+            className="text-link"
+            disabled={checking}
+            onClick={retry}
+          >
+            {checking ? "Checking…" : "Try again"}
           </button>
         </>
       )}

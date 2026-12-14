@@ -129,6 +129,15 @@
     font-size: 14px;
   }
 
+  .updates-page .offline-panel .action {
+    min-inline-size: 7rem;
+  }
+
+  .updates-refresh-notice .text-link,
+  .updates-page .source-notice .text-link {
+    min-inline-size: 5rem;
+  }
+
   @media (pointer: coarse) {
     .updates-page .offline-panel .action,
     .updates-refresh-notice .text-link {
