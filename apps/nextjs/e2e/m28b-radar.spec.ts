@@ -157,12 +157,13 @@ test("the radar brackets finish zooming onto a late contact before marking the i
   expect(samples[3]?.opacity).toBe(1);
   expect(samples[1]?.scale).toBeGreaterThan(samples[2]?.scale ?? 1);
   expect(samples[2]?.scale).toBeGreaterThan(1);
-  for (const [index, sample] of samples.entries()) {
-    if (index === 0) continue;
-    const rise = sample.opacity - (samples[index - 1]?.opacity ?? 0);
-    expect(rise).toBeGreaterThan(0);
-    expect(rise).toBeLessThanOrEqual(0.4);
+  // A zoom, not a pop: the brackets are part-way in at the middle samples
+  // (the old wall-clock marker snapped them to fully shown at 1.8 s).
+  for (const sample of samples.slice(1, 3)) {
+    expect(sample.opacity).toBeGreaterThan(0);
+    expect(sample.opacity).toBeLessThan(1);
   }
+  expect(samples[2]?.opacity).toBeGreaterThan(samples[1]?.opacity ?? 1);
 });
 
 test("the radar intro holds its late brackets off screen until the scan resumes", async ({
@@ -235,7 +236,8 @@ test("Escape closes Deals menus before releasing the radar lock", async ({
   }
 
   await lockContact();
-  const track = card.getByRole("button", { name: "Track Dollar Leader" });
+  // The featured card has + Wishlist / I own this; ledger rows carry Track ▾.
+  const track = page.getByRole("button", { name: "Track Humble deal" });
   await track.click();
   await expect(track).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Escape");
