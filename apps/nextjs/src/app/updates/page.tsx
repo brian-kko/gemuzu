@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
+
+import { isRiotGame } from "@acme/validators";
 
 import type { NewsTab } from "../_components/backlog-feed";
 import { AddGameButton } from "~/components/add-game";
@@ -10,16 +12,29 @@ import { followedGames } from "~/components/collection";
 import { EmptyArt } from "~/components/empty-art";
 import { PageHeading } from "~/components/game-ui";
 import { markNewsSeen, readNewsSeen } from "~/components/news-seen";
-import { UpdatesTimeline } from "~/components/updates-timeline";
 import {
-  BacklogFeed,
-  CollectionFeed,
+  recentUpdatesCutoff,
+  UpdatesTimeline,
+} from "~/components/updates-timeline";
+import { useTRPC } from "~/trpc/react";
+import {
+  FeedGaps,
+  NewsTabs,
   ownPosts,
   postAnchor,
   useCollectionFeed,
 } from "../_components/backlog-feed";
 
 const maxFollowed = 24;
+
+interface Selection {
+  game: number | "all";
+  includeCommunity: boolean;
+}
+
+function selectGame(previous: Selection, game: Selection["game"]): Selection {
+  return previous.game === game ? previous : { game, includeCommunity: false };
+}
 
 function readGame() {
   const value = Number(new URLSearchParams(window.location.search).get("game"));
@@ -28,15 +43,18 @@ function readGame() {
 
 export default function UpdatesPage() {
   const { items, isLoading } = useBacklog();
-  const router = useRouter();
+  const trpc = useTRPC();
   const games = followedGames(items);
-  const [selected, setSelected] = useState<number | "all">("all");
+  const [{ game: selected, includeCommunity }, setSelection] =
+    useState<Selection>({ game: "all", includeCommunity: false });
   const [tab, setTab] = useState<NewsTab>("patches");
+  const [countSince] = useState(recentUpdatesCutoff);
   // Posts newer than the previous visit stay marked "New" during this visit.
   const [newSince, setNewSince] = useState<number | null>(null);
   useEffect(() => {
     const restore = () => {
-      setSelected(readGame());
+      const game = readGame();
+      setSelection((previous) => selectGame(previous, game));
       setTab(
         new URLSearchParams(window.location.search).get("tab") === "events"
           ? "events"
@@ -59,7 +77,7 @@ export default function UpdatesPage() {
     if (stored === 0) markNewsSeen();
   }, [newSince]);
   function choose(value: number | "all", category = tab) {
-    setSelected(value);
+    setSelection((previous) => selectGame(previous, value));
     setTab(category);
     const query = new URLSearchParams();
     if (value !== "all") query.set("game", String(value));
@@ -73,37 +91,76 @@ export default function UpdatesPage() {
       ? undefined
       : games.find((game) => game.steamAppId === selected);
   const following = games.slice(0, maxFollowed);
-  const feed = useCollectionFeed(following.map((game) => game.steamAppId));
-  const [countSince] = useState(() => Date.now() - 30 * 24 * 60 * 60 * 1000);
+  const followingIds = following.map((game) => game.steamAppId);
+  const collection = useCollectionFeed(
+    !current || games.length <= 8 ? followingIds : [],
+  );
+  const collectionData = collection.data;
+  const gameFeed = useQuery(
+    trpc.backlog.getSteamFeed.queryOptions(
+      { steamAppId: current?.steamAppId ?? 0 },
+      { enabled: current !== undefined },
+    ),
+  );
   const titles = new Map(games.map((game) => [game.steamAppId, game.title]));
-  const posts = ownPosts(feed.data?.items ?? [], titles);
-  const countLabel = tab === "patches" ? "Patch notes" : "Events";
-  const recentPosts = posts.filter(
-    (item) =>
-      (tab === "patches"
-        ? item.category === "patch_note"
-        : item.category !== "patch_note") &&
-      item.publishedAt.getTime() > countSince,
+  const collectionPosts =
+    !collection.isError &&
+    collectionData &&
+    followingIds.some((id) => !collectionData.unavailable.includes(id))
+      ? ownPosts(collectionData.items, titles)
+      : undefined;
+  const gamePosts =
+    !gameFeed.isError && gameFeed.data?.available
+      ? [...gameFeed.data.patchNotes, ...gameFeed.data.events]
+          .filter((item) => includeCommunity || item.official !== false)
+          .sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime())
+      : undefined;
+  const posts = current ? gamePosts : collectionPosts;
+  const query = current ? gameFeed : collection;
+  const offline = query.fetchStatus === "paused";
+  const loading = query.isPending && !offline;
+  const riot = isRiotGame(current?.steamAppId);
+  const tracePosts = (posts ?? []).filter(
+    (item) => item.publishedAt.getTime() > countSince,
   );
-  // The header's trace: every kind of post in the last 30 days, for the
-  // picked game when there is one.
-  const tracePosts = posts.filter(
-    (item) =>
-      item.publishedAt.getTime() > countSince &&
-      (selected === "all" || item.steamAppId === selected),
+  const inTab = (item: (typeof tracePosts)[number]) =>
+    (item.category === "patch_note") === (tab === "patches");
+  const tabPosts = tracePosts.filter(inTab);
+  const railPosts = (collectionPosts ?? []).filter(
+    (item) => item.publishedAt.getTime() > countSince && inTab(item),
   );
-  function jumpTo(post: (typeof posts)[number]) {
+  const announcements = tabPosts.filter(
+    (item) => item.category === "general",
+  ).length;
+  const countLabel =
+    tab === "patches"
+      ? "Patch notes"
+      : announcements > 0 ||
+          railPosts.some((item) => item.category === "general")
+        ? "Events & announcements"
+        : "Events";
+  const countNoun =
+    tab === "patches"
+      ? tabPosts.length === 1
+        ? "patch"
+        : "patches"
+      : announcements === 0
+        ? tabPosts.length === 1
+          ? "event"
+          : "events"
+        : announcements === tabPosts.length
+          ? announcements === 1
+            ? "announcement"
+            : "announcements"
+          : "events & announcements";
+  function jumpTo(post: (typeof tracePosts)[number]) {
     const category = post.category === "patch_note" ? "patches" : "events";
     if (category !== tab) choose(selected, category);
     // Let the feed render the tab before looking for the entry.
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
         const entry = document.getElementById(postAnchor(post));
-        if (!entry) {
-          if (post.category === "patch_note")
-            router.push(`/patch/${post.steamAppId}/${post.id}`);
-          return;
-        }
+        if (!entry) return;
         const reduce = window.matchMedia(
           "(prefers-reduced-motion: reduce)",
         ).matches;
@@ -122,14 +179,12 @@ export default function UpdatesPage() {
     );
   }
   const recent = new Map<number, number>();
-  for (const item of recentPosts)
+  for (const item of railPosts)
     recent.set(item.steamAppId, (recent.get(item.steamAppId) ?? 0) + 1);
   const unread =
     (newSince ?? 0) > 0 &&
-    Boolean(
-      feed.data?.items.some(
-        (item) => item.publishedAt.getTime() > (newSince ?? 0),
-      ),
+    [...(collectionPosts ?? []), ...(gamePosts ?? [])].some(
+      (item) => item.publishedAt.getTime() > (newSince ?? 0),
     );
   return (
     <main className="page-shell updates-page">
@@ -140,17 +195,9 @@ export default function UpdatesPage() {
             <span>
               {current.title} · {countLabel.toLowerCase()}
             </span>
-          ) : feed.data ? (
+          ) : posts ? (
             <>
-              <strong>{recentPosts.length}</strong>{" "}
-              {tab === "patches"
-                ? recentPosts.length === 1
-                  ? "patch"
-                  : "patches"
-                : recentPosts.length === 1
-                  ? "event"
-                  : "events"}{" "}
-              in the last 30 days
+              <strong>{tabPosts.length}</strong> {countNoun} in the last 30 days
             </>
           ) : null
         }
@@ -171,21 +218,44 @@ export default function UpdatesPage() {
         }
         visual={
           games.length > 0 &&
-          (feed.data ? (
+          (posts ? (
             <UpdatesTimeline
+              key={current?.steamAppId ?? "collection"}
               posts={tracePosts}
               titles={titles}
               tab={tab}
+              countSince={countSince}
               newSince={newSince ?? 0}
               onJump={jumpTo}
             />
-          ) : (
+          ) : loading ? (
             <div className="updates-timeline-space" aria-hidden="true" />
+          ) : (
+            <div className="updates-timeline-status">
+              <p role="status">
+                {offline && !query.isError
+                  ? "You’re offline. News will load when you reconnect."
+                  : "Recent activity unavailable"}
+              </p>
+              {(!offline || query.isError) && (
+                <button
+                  type="button"
+                  className="text-link"
+                  onClick={() =>
+                    void (current ? gameFeed.refetch() : collection.refetch())
+                  }
+                >
+                  Try again
+                </button>
+              )}
+            </div>
           ))
         }
       >
         {current
-          ? "Official posts for this game, excluding store promotions."
+          ? includeCommunity
+            ? "Official, community and press posts for this game."
+            : "Official posts for this game, excluding store promotions."
           : "Patch notes and events from your library and wishlist."}
       </PageHeading>
       {!isLoading && !games.length ? (
@@ -249,11 +319,26 @@ export default function UpdatesPage() {
                     : "All my games"}
                 </button>
                 {games.map((game) => {
-                  const count =
-                    feed.data &&
-                    !feed.data.unavailable.includes(game.steamAppId)
+                  const picked = game.steamAppId === current?.steamAppId;
+                  const count = picked
+                    ? gamePosts && tabPosts.length
+                    : collectionPosts &&
+                        !collectionData?.unavailable.includes(game.steamAppId)
                       ? (recent.get(game.steamAppId) ?? 0)
                       : undefined;
+                  const countQuery = picked ? gameFeed : collection;
+                  const unit =
+                    tab === "patches"
+                      ? count === 1
+                        ? "patch note"
+                        : "patch notes"
+                      : countLabel === "Events"
+                        ? count === 1
+                          ? "event"
+                          : "events"
+                        : count === 1
+                          ? "post"
+                          : "posts";
                   return (
                     <button
                       className="filter-pill"
@@ -286,10 +371,11 @@ export default function UpdatesPage() {
                         id={`updates-count-${game.steamAppId}`}
                       >
                         {count === undefined
-                          ? feed.isPending && feed.fetchStatus !== "paused"
+                          ? countQuery.isPending &&
+                            countQuery.fetchStatus !== "paused"
                             ? `Loading ${countLabel.toLowerCase()} count`
                             : `${countLabel} count unavailable`
-                          : `${count} ${tab === "patches" ? (count === 1 ? "patch note" : "patch notes") : count === 1 ? "event" : "events"} in the last 30 days`}
+                          : `${count} ${unit} in the last 30 days`}
                       </span>
                     </button>
                   );
@@ -297,35 +383,65 @@ export default function UpdatesPage() {
               </div>
             )}
           </div>
-          {current ? (
+          {(posts !== undefined || loading) && (
             <section data-reveal className="space-y-4">
-              <h2 className="sr-only">{current.title}</h2>
-              <BacklogFeed
-                key={current.steamAppId}
-                steamAppId={current.steamAppId}
-                level={2}
-                tab={tab}
-                onTabChange={(category) => choose(selected, category)}
-                countSince={countSince}
-              />
-            </section>
-          ) : (
-            <section data-reveal className="space-y-4">
-              {games.length > following.length && (
+              {current && <h2 className="sr-only">{current.title}</h2>}
+              {!current && games.length > following.length && (
                 <p className="filter-help">
                   Following {following.length} of your games, prioritized as
                   playing, then unplayed, then wishlisted. Choose any other game
                   above to see its news.
                 </p>
               )}
-              <CollectionFeed
-                games={following}
-                newSince={newSince ?? 0}
-                level={2}
-                tab={tab}
-                onTabChange={(category) => choose(selected, category)}
-                countSince={countSince}
-              />
+              {posts ? (
+                <>
+                  {!current && collectionData && (
+                    <FeedGaps
+                      unavailable={collectionData.unavailable}
+                      titles={titles}
+                      retry={() => void collection.refetch()}
+                    />
+                  )}
+                  <NewsTabs
+                    key={current?.steamAppId ?? "collection"}
+                    items={posts}
+                    titles={current ? undefined : titles}
+                    newSince={current ? undefined : (newSince ?? 0)}
+                    level={2}
+                    tab={tab}
+                    onTabChange={(category) => choose(selected, category)}
+                    countSince={countSince}
+                    emptyHint={
+                      !current
+                        ? "from your games recently."
+                        : includeCommunity || riot
+                          ? "for this game yet."
+                          : "from the developers yet. Community and press posts may have some."
+                    }
+                  >
+                    {current && !riot && (
+                      <label className="check-label">
+                        <input
+                          type="checkbox"
+                          checked={includeCommunity}
+                          onChange={(event) => {
+                            const checked = event.target.checked;
+                            setSelection({
+                              game: current.steamAppId,
+                              includeCommunity: checked,
+                            });
+                          }}
+                        />
+                        Include community and press posts
+                      </label>
+                    )}
+                  </NewsTabs>
+                </>
+              ) : (
+                <p role="status">
+                  Loading {riot ? "Riot Games" : "Steam"} news…
+                </p>
+              )}
             </section>
           )}
         </div>

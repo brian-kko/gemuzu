@@ -6,6 +6,8 @@ import Link from "next/link";
 
 import { cn } from "@acme/ui";
 
+import { plural } from "./game-ui";
+
 /** One post on the timeline (a patch note, event or announcement). */
 export interface TimelinePost {
   id: string;
@@ -20,7 +22,12 @@ const dayMs = 24 * 60 * 60 * 1000;
 /** Blips stacked per day before the column says "+n". */
 const maxStack = 5;
 
+export function recentUpdatesCutoff(now = Date.now()) {
+  return now - days * dayMs;
+}
+
 const utcDay = (time: number) => Math.floor(time / dayMs);
+const postKey = (post: TimelinePost) => `${post.steamAppId}-${post.id}`;
 const kindOf = (post: TimelinePost) =>
   post.category === "patch_note" ? "patch" : "event";
 const kindLabel = (post: TimelinePost) =>
@@ -43,8 +50,8 @@ function ago(date: Date, today: number) {
 
 /**
  * Updates header: the last 30 days of posts from your games as a signal
- * trace, one column per day (UTC, like the feed's dates), today on the
- * right. Patch notes are lime blips, events quieter ones. Pointing at a blip
+ * trace, one column per 24 hours, newest on the right.
+ * Patch notes are lime blips, events quieter ones. Pointing at a blip
  * inspects it; clicking jumps to the post in the feed (on touch the first
  * tap inspects, the second jumps). The trace is decoration: an accessible
  * list of buttons carries the same posts.
@@ -53,43 +60,56 @@ export function UpdatesTimeline<Post extends TimelinePost>({
   posts,
   titles,
   tab,
+  countSince,
   newSince,
   onJump,
 }: {
   posts: Post[];
   titles: Map<number, string>;
   tab: "patches" | "events";
+  countSince: number;
   /** Posts after this time (ms) are unread. */
   newSince: number;
   onJump: (post: Post) => void;
 }) {
-  const [today] = useState(() => utcDay(Date.now()));
+  const today = utcDay(countSince + days * dayMs);
   const columns = useMemo(() => {
     const byDay = Array.from({ length: days }, () => [] as Post[]);
     for (const post of posts) {
-      const index = days - 1 - (today - utcDay(post.publishedAt.getTime()));
-      if (index >= 0 && index < days) byDay[index]?.push(post);
+      const index = Math.floor(
+        (post.publishedAt.getTime() - countSince) / dayMs,
+      );
+      byDay[Math.min(index, days - 1)]?.push(post);
     }
     // Oldest at the bottom of each day's stack.
     for (const list of byDay)
       list.sort((a, b) => a.publishedAt.getTime() - b.publishedAt.getTime());
     return byDay;
-  }, [posts, today]);
+  }, [posts, countSince]);
   const ordered = useMemo(() => columns.flat(), [columns]);
   const latest = ordered.at(-1);
   const [active, setActive] = useState<string>();
-  const activePost = ordered.find((post) => post.id === active);
-  const tabStop = activePost ?? latest;
+  const [focused, setFocused] = useState<string>();
+  const [selected, setSelected] = useState<string>();
+  const activePost = ordered.find((post) => postKey(post) === active);
+  const focusedPost = ordered.find((post) => postKey(post) === focused);
+  const selectedPost =
+    ordered.find((post) => postKey(post) === selected) ?? latest;
+  const tabStop = focusedPost ?? activePost ?? selectedPost;
+  const figure = useRef<HTMLElement>(null);
   const pointer = useRef("mouse");
   const stage = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
-  const key = (post: TimelinePost) => `${post.steamAppId}-${post.id}`;
 
-  // A touch inspection lasts until the next tap outside the trace.
+  // A tap outside releases the lock while the pager keeps its selection.
   useEffect(() => {
-    if (!active || pointer.current === "mouse") return;
+    if (!active) return;
     const release = (event: globalThis.PointerEvent) => {
-      if (!stage.current?.contains(event.target as Node)) setActive(undefined);
+      if (
+        event.target instanceof Node &&
+        !figure.current?.contains(event.target)
+      )
+        setActive(undefined);
     };
     document.addEventListener("pointerdown", release);
     return () => document.removeEventListener("pointerdown", release);
@@ -113,7 +133,7 @@ export function UpdatesTimeline<Post extends TimelinePost>({
       const d = dx * 2 + dy;
       if (d < closest && dx < 14) {
         closest = d;
-        found = ordered.find((post) => key(post) === blip.dataset.post);
+        found = ordered.find((post) => postKey(post) === blip.dataset.post);
       }
     }
     return found;
@@ -123,14 +143,16 @@ export function UpdatesTimeline<Post extends TimelinePost>({
     if (event.pointerType !== "mouse") return;
     const hit = nearest(event.clientX, event.clientY);
     event.currentTarget.style.cursor = hit ? "pointer" : "";
-    if (hit) setActive(hit.id);
+    if (hit) setActive(postKey(hit));
   }
 
   function onClick(event: { clientX: number; clientY: number }) {
     const hit = nearest(event.clientX, event.clientY);
     if (!hit) return setActive(undefined);
-    if (pointer.current !== "mouse" && hit.id !== active) {
-      setActive(hit.id);
+    const hitKey = postKey(hit);
+    if (pointer.current !== "mouse" && hitKey !== active) {
+      setSelected(hitKey);
+      setActive(hitKey);
       return;
     }
     onJump(hit);
@@ -149,18 +171,52 @@ export function UpdatesTimeline<Post extends TimelinePost>({
     buttons?.[(index + by + ordered.length) % ordered.length]?.focus();
   }
 
-  const shown = activePost ?? latest;
-  const counts = {
-    patch: ordered.filter((post) => kindOf(post) === "patch").length,
-    event: ordered.filter((post) => kindOf(post) === "event").length,
-  };
+  const shown = activePost ?? focusedPost ?? selectedPost;
+  const shownIndex = shown ? ordered.indexOf(shown) : -1;
+  function step(by: number) {
+    const next = ordered[(shownIndex + by + ordered.length) % ordered.length];
+    if (!next) return;
+    setSelected(postKey(next));
+    setActive(postKey(next));
+  }
+
+  const patchCount = plural(
+    ordered.filter((post) => post.category === "patch_note").length,
+    "patch note",
+  );
+  const eventCount = plural(
+    ordered.filter((post) => post.category === "event").length,
+    "event",
+  );
+  const announcements = ordered.filter(
+    (post) => post.category === "general",
+  ).length;
+  const announcementCount = plural(announcements, "announcement");
+  const selectedKey = selectedPost && postKey(selectedPost);
+  const isLocked = (post: Post) => postKey(post) === active;
+  const isFocused = (post: Post) => postKey(post) === focused;
+  const isSelected = (post: Post) =>
+    !activePost && postKey(post) === selectedKey;
 
   return (
     <figure
+      ref={figure}
       className="updates-timeline"
       role="group"
-      aria-label={`Posts in the last ${days} days: ${counts.patch} patch notes, ${counts.event} events. Use arrow keys.`}
+      aria-label={`Posts in the last ${days} days: ${patchCount}, ${eventCount}, ${announcementCount}.${ordered.length > 1 ? " Use arrow keys to move between posts." : ""}`}
       data-tab={tab}
+      onPointerLeave={(event) => {
+        if (event.pointerType === "mouse") setActive(undefined);
+      }}
+      onBlur={(event) => {
+        if (
+          event.relatedTarget instanceof Node &&
+          event.currentTarget.contains(event.relatedTarget)
+        )
+          return;
+        setFocused(undefined);
+        setActive(undefined);
+      }}
       onKeyDown={(event) => {
         if (event.key === "Escape" && active) {
           event.preventDefault();
@@ -168,114 +224,15 @@ export function UpdatesTimeline<Post extends TimelinePost>({
         }
       }}
     >
-      <div className="updates-timeline-readout" aria-hidden="true">
-        {shown ? (
-          <div
-            key={shown.id + (activePost ? ":locked" : "")}
-            className="updates-timeline-post"
-            data-locked={activePost ? "" : undefined}
-          >
-            <p className="hud-kicker">
-              {activePost
-                ? `${dateLabel(shown.publishedAt)} · ${kindLabel(shown)}`
-                : `Latest · ${ago(shown.publishedAt, today)}`}
-            </p>
-            <p className="updates-timeline-title">{shown.title}</p>
-            <p className="updates-timeline-meta">
-              <span>{titles.get(shown.steamAppId) ?? "Steam game"}</span>
-              {activePost && shown.category === "patch_note" && (
-                <Link
-                  className="text-link"
-                  href={`/patch/${shown.steamAppId}/${shown.id}`}
-                  tabIndex={-1}
-                >
-                  Read patch notes
-                </Link>
-              )}
-            </p>
-          </div>
-        ) : (
-          <div className="updates-timeline-post">
-            <p className="hud-kicker">Last {days} days</p>
-            <p className="updates-timeline-title">No posts from your games</p>
-          </div>
-        )}
-      </div>
-      <div
-        ref={stage}
-        className="updates-timeline-stage"
-        onPointerMove={onMove}
-        onPointerDown={(event) => {
-          pointer.current = event.pointerType;
-        }}
-        onPointerLeave={(event) => {
-          if (event.pointerType === "mouse") setActive(undefined);
-        }}
-        onClick={onClick}
-      >
-        <div className="updates-timeline-columns" aria-hidden="true">
-          {columns.map((list, day) => (
-            <div
-              key={day}
-              className="updates-timeline-day"
-              data-today={day === days - 1 ? "" : undefined}
-              style={{ "--day": day } as CSSProperties}
-            >
-              {list.slice(-maxStack).map((post) => (
-                <span
-                  key={key(post)}
-                  data-post={key(post)}
-                  data-kind={kindOf(post)}
-                  className={cn(
-                    "updates-timeline-blip",
-                    post.id === active && "is-locked",
-                  )}
-                  data-new={
-                    newSince > 0 && post.publishedAt.getTime() > newSince
-                      ? ""
-                      : undefined
-                  }
-                />
-              ))}
-              {list.length > maxStack && (
-                // Stands in for the day's older posts, lock included.
-                <span
-                  className={cn(
-                    "updates-timeline-more",
-                    list
-                      .slice(0, -maxStack)
-                      .some((post) => post.id === active) && "is-locked",
-                  )}
-                >
-                  +{list.length - maxStack}
-                </span>
-              )}
-            </div>
-          ))}
-        </div>
-        <div className="updates-timeline-axis" aria-hidden="true">
-          <span>{days} days ago</span>
-          <span>Today</span>
-        </div>
-      </div>
-      <ul className="updates-timeline-legend" aria-hidden="true">
-        <li data-kind="patch">
-          {counts.patch} patch {counts.patch === 1 ? "note" : "notes"}
-        </li>
-        <li data-kind="event">
-          {counts.event} {counts.event === 1 ? "event" : "events"}
-        </li>
-      </ul>
       <ul ref={list} className="sr-only" aria-label="Timeline posts">
         {ordered.map((post, index) => (
-          <li key={key(post)}>
+          <li key={postKey(post)}>
             <button
               type="button"
               tabIndex={post === tabStop ? 0 : -1}
-              onFocus={() => setActive(post.id)}
-              onBlur={(event) => {
-                if (!list.current?.contains(event.relatedTarget as Node))
-                  setActive(undefined);
+              onFocus={() => {
+                setFocused(postKey(post));
+                setActive(postKey(post));
               }}
               onKeyDown={(event) => onKey(event, index)}
               onClick={() => onJump(post)}
@@ -286,6 +243,139 @@ export function UpdatesTimeline<Post extends TimelinePost>({
             </button>
           </li>
         ))}
+      </ul>
+      <div className="updates-timeline-readout">
+        {shown ? (
+          <div
+            key={postKey(shown)}
+            className="updates-timeline-post"
+            data-locked={activePost ? "" : undefined}
+            data-focused={shown === focusedPost ? "" : undefined}
+          >
+            <p className="hud-kicker">
+              {activePost || shown !== latest
+                ? `${dateLabel(shown.publishedAt)} · ${kindLabel(shown)}`
+                : `Latest · ${ago(shown.publishedAt, today)}`}
+            </p>
+            <p className="updates-timeline-title">{shown.title}</p>
+            <p className="updates-timeline-meta">
+              <span>{titles.get(shown.steamAppId) ?? "Steam game"}</span>
+              {shown.category === "patch_note" && /^\d+$/.test(shown.id) ? (
+                <Link
+                  className="text-link updates-timeline-action"
+                  href={`/patch/${shown.steamAppId}/${shown.id}`}
+                >
+                  Read patch notes
+                </Link>
+              ) : (
+                <a
+                  className="text-link updates-timeline-action"
+                  href={`#post-${postKey(shown)}`}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    onJump(shown);
+                  }}
+                >
+                  {shown.category === "patch_note"
+                    ? "Read patch notes"
+                    : "Show in feed"}
+                </a>
+              )}
+            </p>
+          </div>
+        ) : (
+          <div className="updates-timeline-post">
+            <p className="hud-kicker">Last {days} days</p>
+            <p className="updates-timeline-title">No posts from your games</p>
+          </div>
+        )}
+        {shown && ordered.length > 1 && (
+          <div className="updates-timeline-picker">
+            <button
+              type="button"
+              aria-label="Previous post"
+              onClick={() => step(-1)}
+            >
+              <span aria-hidden="true">‹</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Next post"
+              onClick={() => step(1)}
+            >
+              <span aria-hidden="true">›</span>
+            </button>
+            <span className="sr-only" role="status">
+              {shownIndex + 1} of {ordered.length}. {shown.title}.
+            </span>
+          </div>
+        )}
+      </div>
+      <div
+        ref={stage}
+        className="updates-timeline-stage"
+        onPointerMove={onMove}
+        onPointerDown={(event) => {
+          pointer.current = event.pointerType;
+        }}
+        onClick={onClick}
+      >
+        <div className="updates-timeline-columns" aria-hidden="true">
+          {columns.map((posts, day) => {
+            const stacked = posts.slice(0, -maxStack);
+            return (
+              <div
+                key={day}
+                className="updates-timeline-day"
+                data-today={day === days - 1 ? "" : undefined}
+                style={{ "--day": day } as CSSProperties}
+              >
+                {posts.slice(-maxStack).map((post) => (
+                  <span
+                    key={postKey(post)}
+                    data-post={postKey(post)}
+                    data-kind={kindOf(post)}
+                    className={cn(
+                      "updates-timeline-blip",
+                      isLocked(post) && "is-locked",
+                      isFocused(post) && "is-focused-post",
+                      isSelected(post) && "is-selected",
+                    )}
+                    data-new={
+                      newSince > 0 && post.publishedAt.getTime() > newSince
+                        ? ""
+                        : undefined
+                    }
+                  />
+                ))}
+                {stacked.length > 0 && (
+                  // Stands in for the day's older posts, lock included.
+                  <span
+                    className={cn(
+                      "updates-timeline-more",
+                      stacked.some(isLocked) && "is-locked",
+                      stacked.some(isFocused) && "is-focused-post",
+                      stacked.some(isSelected) && "is-selected",
+                    )}
+                  >
+                    +{stacked.length}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <div className="updates-timeline-axis" aria-hidden="true">
+          <span>{days} days ago</span>
+          <span>Now</span>
+        </div>
+      </div>
+      <ul className="updates-timeline-legend" aria-hidden="true">
+        <li data-kind="patch">{patchCount}</li>
+        <li data-kind="event">
+          {eventCount}
+          {announcements > 0 && ` · ${announcementCount}`}
+        </li>
       </ul>
     </figure>
   );
