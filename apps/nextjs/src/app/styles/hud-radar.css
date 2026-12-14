@@ -7,6 +7,7 @@
     /* One scan per period; contacts glow as the sweep passes them. */
     --period: 9s;
     --lead: 0s;
+    --radar-ring-alpha: 0.43;
     display: grid;
     width: 100%;
     min-width: 0;
@@ -17,6 +18,9 @@
     grid-template-columns: minmax(0, 1fr) 336px;
     align-items: center;
     gap: 16px;
+  }
+  .dark .hud-radar {
+    --radar-ring-alpha: 0.35;
   }
   .hud-kicker {
     color: var(--signal);
@@ -153,6 +157,15 @@
     gap: 2px 12px;
     color: var(--muted-foreground);
     font-size: 12px;
+  }
+  .hud-radar-legend-dot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-inline-end: 4px;
+    vertical-align: middle;
+    border-radius: 50%;
+    background: var(--signal);
   }
   .hud-radar-hint {
     flex-basis: 100%;
@@ -351,7 +364,8 @@
         translate 320ms var(--ease-out),
         scale 320ms var(--ease-out);
     }
-    .hud-radar[data-sweep="play"] .hud-radar-lock:not([data-locked]) {
+    :where(.hud-radar[data-sweep="play"]:not([data-intro-done]))
+      .hud-radar-lock:not([data-locked]) {
       animation: hud-lock-in 320ms var(--ease-out)
         calc(var(--turn) * 1.8s + 120ms) backwards;
     }
@@ -359,20 +373,23 @@
       animation: hud-lock-pulse 2.6s ease-out infinite;
     }
     .hud-radar-contact {
-      animation: hud-readout-in 200ms var(--ease-out) both;
+      animation: hud-readout-in 200ms var(--ease-out);
     }
     .hud-radar-contact-body {
-      animation: hud-readout-swap 200ms var(--ease-out) both;
+      animation: hud-readout-swap 200ms var(--ease-out);
     }
-    /* Off screen, the scan holds still. */
+    /* Off screen and in background tabs, the scan holds still. */
     .hud-radar[data-idle]
       :is(
         .hud-radar-arcs,
         .hud-radar-sweep,
         .hud-radar-dot,
-        .hud-radar-dot::before,
-        .hud-radar-lock::after
-      ) {
+        .hud-radar-lock,
+        .hud-radar-contact,
+        .hud-radar-contact-body
+      ),
+    .hud-radar[data-idle] .hud-radar-dot::before,
+    .hud-radar[data-idle] .hud-radar-lock::after {
       animation-play-state: paused;
     }
   }
