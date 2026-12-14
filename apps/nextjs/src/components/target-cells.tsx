@@ -50,8 +50,9 @@ interface Draft {
   error?: string;
 }
 
+const savedVsSteam = "Saved vs Steam";
 const legendText: Partial<Record<Kind, string>> = {
-  saved: "Saved vs Steam",
+  saved: savedVsSteam,
   hit: "Under your target",
   gap: "Still to drop",
   zone: "Your target zone",
@@ -96,6 +97,7 @@ export function TargetCells({
     game: typeof game;
     text: string;
   }>();
+  const [outageFeedbackGame, setOutageFeedbackGame] = useState<number>();
   const [saving, setSaving] = useState(false);
 
   const figure = useRef<HTMLElement>(null);
@@ -246,10 +248,24 @@ export function TargetCells({
           : undefined
       : undefined;
   const saveStatus =
-    !busy && !offline && !unavailable && preview === undefined
-      ? (activeDraft?.error ??
-        (sameGame(feedback?.game) ? feedback?.text : undefined))
+    !offline && preview === undefined
+      ? ((sameGame(feedback?.game) ? feedback?.text : undefined) ??
+        activeDraft?.error)
       : undefined;
+  const feedbackOnly = saveStatus !== undefined && !liveOffer;
+  // Keep the mutation result through a re-check, then retire it when a live
+  // price returns so the status never announces the old result again.
+  if (game) {
+    const id = game.steamAppId;
+    if (feedbackOnly && outageFeedbackGame !== id) {
+      setOutageFeedbackGame(id);
+    } else if (liveOffer && outageFeedbackGame === id) {
+      setOutageFeedbackGame(undefined);
+      setFeedback(undefined);
+      if (activeDraft?.error)
+        setDrafts({ ...drafts, [id]: { ...activeDraft, error: undefined } });
+    }
+  }
 
   useEffect(() => {
     const element = figure.current;
@@ -380,9 +396,12 @@ export function TargetCells({
         text: cents === undefined ? "Target cleared." : "Target saved.",
       });
     } catch {
-      const error = "Couldn’t save. Please try again.";
+      const error =
+        cents === undefined
+          ? "Couldn’t clear target. Try again."
+          : "Couldn’t save. Please try again.";
       // A failed draft keeps its value and its error with its game.
-      if (fromDraft)
+      if (cents !== undefined && fromDraft)
         setDrafts((all) => {
           const draft = all[id];
           return draft ? { ...all, [id]: { ...draft, error } } : all;
@@ -610,8 +629,8 @@ export function TargetCells({
         }
         data-positive={positive || undefined}
       >
-        {saveStatus && `${saveStatus} `}
-        {verdict}
+        {saveStatus && (feedbackOnly ? saveStatus : `${saveStatus} `)}
+        {!feedbackOnly && verdict}
       </p>
 
       <div className="target-cells-scale">
@@ -735,7 +754,7 @@ export function TargetCells({
           <p className="target-cells-low">{lowLabel}</p>
           {comparison?.kind === "cheaper" && (
             <p className="target-cells-phone-key">
-              Lime: {amount(comparison.savingCents)} less than Steam
+              {savedVsSteam}: {amount(comparison.savingCents)}
             </p>
           )}
         </div>
