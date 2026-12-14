@@ -8,18 +8,19 @@
     margin: 0;
   }
 
-  /* Holds the trace's height while the feed loads, so nothing shifts. */
+  .updates-timeline,
   .updates-timeline-space {
-    height: 169px;
+    --timeline-height: 169px;
   }
-
-  .updates-timeline-status {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    column-gap: 12px;
+  .updates-timeline-space,
+  .updates-timeline[data-unavailable] {
+    height: var(--timeline-height);
+  }
+  .updates-timeline[data-unavailable] {
+    align-content: start;
+  }
+  .updates-timeline[data-unavailable] .hud-kicker {
     color: var(--muted-foreground);
-    font-size: 14px;
   }
 
   /* Three steady lines, so moving between blips never shifts the trace. */
@@ -142,6 +143,11 @@
     outline: 2px solid var(--foreground);
     outline-offset: 2px;
   }
+  .updates-timeline-stage .is-selected:not(.is-focused-post) {
+    opacity: 1;
+    outline: 1px solid var(--signal);
+    outline-offset: 2px;
+  }
   .updates-timeline-more {
     color: var(--muted-foreground);
     font-family: var(--font-mono);
@@ -198,14 +204,12 @@
   }
 
   @media (pointer: coarse), (max-width: 480px) {
+    .updates-timeline,
     .updates-timeline-space {
-      height: 209px;
+      --timeline-height: 209px;
     }
     .updates-timeline-readout {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      align-items: start;
-      gap: 8px;
+      position: relative;
       min-height: 106px;
     }
     .updates-timeline-meta {
@@ -223,6 +227,9 @@
       min-height: 44px;
     }
     .updates-timeline-picker {
+      position: absolute;
+      right: 0;
+      bottom: 0;
       gap: 4px;
     }
     .updates-timeline-picker button {
@@ -233,17 +240,13 @@
       border: 1px solid var(--control-border);
       border-radius: 6px;
       color: var(--foreground);
-      font-size: 22px;
-      line-height: 1;
     }
     .updates-timeline-picker button:focus-visible {
       outline: 2px solid var(--signal);
       outline-offset: 2px;
     }
     .updates-timeline-stage .is-selected:not(.is-focused-post) {
-      opacity: 1;
-      outline: 2px solid var(--signal);
-      outline-offset: 2px;
+      outline-width: 2px;
     }
   }
 

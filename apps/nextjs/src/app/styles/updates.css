@@ -124,6 +124,18 @@
     min-width: 0;
   }
 
+  .updates-refresh-notice {
+    color: var(--muted-foreground);
+    font-size: 14px;
+  }
+
+  @media (pointer: coarse) {
+    .updates-page .offline-panel .action,
+    .updates-refresh-notice .text-link {
+      min-height: 44px;
+    }
+  }
+
   .updates-page .updates-count-help {
     margin-bottom: 12px;
     color: var(--muted-foreground);

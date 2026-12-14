@@ -1,7 +1,7 @@
 "use client";
 
 import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 
 import { cn } from "@acme/ui";
@@ -19,11 +19,13 @@ export interface TimelinePost {
 
 const days = 30;
 const dayMs = 24 * 60 * 60 * 1000;
+export const updatesPeriodMs = days * dayMs;
 /** Blips stacked per day before the column says "+n". */
 const maxStack = 5;
+const hoverIntentMs = 70;
 
 export function recentUpdatesCutoff(now = Date.now()) {
-  return now - days * dayMs;
+  return now - updatesPeriodMs;
 }
 
 const utcDay = (time: number) => Math.floor(time / dayMs);
@@ -63,6 +65,7 @@ export function UpdatesTimeline<Post extends TimelinePost>({
   countSince,
   newSince,
   onJump,
+  unavailable,
 }: {
   posts: Post[];
   titles: Map<number, string>;
@@ -71,8 +74,9 @@ export function UpdatesTimeline<Post extends TimelinePost>({
   /** Posts after this time (ms) are unread. */
   newSince: number;
   onJump: (post: Post) => void;
+  unavailable?: string;
 }) {
-  const today = utcDay(countSince + days * dayMs);
+  const today = utcDay(countSince + updatesPeriodMs);
   const columns = useMemo(() => {
     const byDay = Array.from({ length: days }, () => [] as Post[]);
     for (const post of posts) {
@@ -100,6 +104,13 @@ export function UpdatesTimeline<Post extends TimelinePost>({
   const pointer = useRef("mouse");
   const stage = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
+  const intent = useRef<{ key: string; timer: number } | null>(null);
+  const cancelIntent = useCallback(() => {
+    if (!intent.current) return;
+    window.clearTimeout(intent.current.timer);
+    intent.current = null;
+  }, []);
+  useEffect(() => cancelIntent, [cancelIntent]);
 
   // A tap outside releases the lock while the pager keeps its selection.
   useEffect(() => {
@@ -143,10 +154,21 @@ export function UpdatesTimeline<Post extends TimelinePost>({
     if (event.pointerType !== "mouse") return;
     const hit = nearest(event.clientX, event.clientY);
     event.currentTarget.style.cursor = hit ? "pointer" : "";
-    if (hit) setActive(postKey(hit));
+    const key = hit && postKey(hit);
+    if (!key || key === active) return cancelIntent();
+    if (intent.current?.key === key) return;
+    cancelIntent();
+    intent.current = {
+      key,
+      timer: window.setTimeout(() => {
+        intent.current = null;
+        setActive(key);
+      }, hoverIntentMs),
+    };
   }
 
   function onClick(event: { clientX: number; clientY: number }) {
+    cancelIntent();
     const hit = nearest(event.clientX, event.clientY);
     if (!hit) return setActive(undefined);
     const hitKey = postKey(hit);
@@ -174,6 +196,7 @@ export function UpdatesTimeline<Post extends TimelinePost>({
   const shown = activePost ?? focusedPost ?? selectedPost;
   const shownIndex = shown ? ordered.indexOf(shown) : -1;
   function step(by: number) {
+    cancelIntent();
     const next = ordered[(shownIndex + by + ordered.length) % ordered.length];
     if (!next) return;
     setSelected(postKey(next));
@@ -192,19 +215,22 @@ export function UpdatesTimeline<Post extends TimelinePost>({
     (post) => post.category === "general",
   ).length;
   const announcementCount = plural(announcements, "announcement");
-  const selectedKey = selectedPost && postKey(selectedPost);
   const isLocked = (post: Post) => postKey(post) === active;
   const isFocused = (post: Post) => postKey(post) === focused;
-  const isSelected = (post: Post) =>
-    !activePost && postKey(post) === selectedKey;
+  const isSelected = (post: Post) => !activePost && post === shown;
 
   return (
     <figure
       ref={figure}
       className="updates-timeline"
       role="group"
-      aria-label={`Posts in the last ${days} days: ${patchCount}, ${eventCount}, ${announcementCount}.${ordered.length > 1 ? " Use arrow keys to move between posts." : ""}`}
+      aria-label={
+        unavailable
+          ? "Updates timeline"
+          : `Posts in the last ${days} days: ${patchCount}, ${eventCount}, ${announcementCount}.${ordered.length > 1 ? " Use arrow keys to move between posts." : ""}`
+      }
       data-tab={tab}
+      data-unavailable={unavailable ? "" : undefined}
       onPointerLeave={(event) => {
         if (event.pointerType === "mouse") setActive(undefined);
       }}
@@ -214,12 +240,14 @@ export function UpdatesTimeline<Post extends TimelinePost>({
           event.currentTarget.contains(event.relatedTarget)
         )
           return;
+        cancelIntent();
         setFocused(undefined);
         setActive(undefined);
       }}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && active) {
+        if (event.key === "Escape" && (active || intent.current)) {
           event.preventDefault();
+          cancelIntent();
           setActive(undefined);
         }
       }}
@@ -231,6 +259,7 @@ export function UpdatesTimeline<Post extends TimelinePost>({
               type="button"
               tabIndex={post === tabStop ? 0 : -1}
               onFocus={() => {
+                cancelIntent();
                 setFocused(postKey(post));
                 setActive(postKey(post));
               }}
@@ -285,26 +314,40 @@ export function UpdatesTimeline<Post extends TimelinePost>({
           </div>
         ) : (
           <div className="updates-timeline-post">
-            <p className="hud-kicker">Last {days} days</p>
-            <p className="updates-timeline-title">No posts from your games</p>
+            <p className="hud-kicker">
+              {unavailable ? "No signal" : `Last ${days} days`}
+            </p>
+            <p className="updates-timeline-title">
+              {unavailable ?? "No posts from your games"}
+            </p>
           </div>
         )}
         {shown && ordered.length > 1 && (
           <div className="updates-timeline-picker">
-            <button
-              type="button"
-              aria-label="Previous post"
-              onClick={() => step(-1)}
-            >
-              <span aria-hidden="true">‹</span>
-            </button>
-            <button
-              type="button"
-              aria-label="Next post"
-              onClick={() => step(1)}
-            >
-              <span aria-hidden="true">›</span>
-            </button>
+            {([-1, 1] as const).map((direction) => (
+              <button
+                key={direction}
+                type="button"
+                aria-label={direction === -1 ? "Previous post" : "Next post"}
+                onClick={() => step(direction)}
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d={direction === -1 ? "m10 3-5 5 5 5" : "m6 3 5 5-5 5"}
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            ))}
             <span className="sr-only" role="status">
               {shownIndex + 1} of {ordered.length}. {shown.title}.
             </span>
@@ -315,6 +358,7 @@ export function UpdatesTimeline<Post extends TimelinePost>({
         ref={stage}
         className="updates-timeline-stage"
         onPointerMove={onMove}
+        onPointerLeave={cancelIntent}
         onPointerDown={(event) => {
           pointer.current = event.pointerType;
         }}
@@ -327,7 +371,7 @@ export function UpdatesTimeline<Post extends TimelinePost>({
               <div
                 key={day}
                 className="updates-timeline-day"
-                data-today={day === days - 1 ? "" : undefined}
+                data-today={!unavailable && day === days - 1 ? "" : undefined}
                 style={{ "--day": day } as CSSProperties}
               >
                 {posts.slice(-maxStack).map((post) => (
@@ -370,13 +414,15 @@ export function UpdatesTimeline<Post extends TimelinePost>({
           <span>Now</span>
         </div>
       </div>
-      <ul className="updates-timeline-legend" aria-hidden="true">
-        <li data-kind="patch">{patchCount}</li>
-        <li data-kind="event">
-          {eventCount}
-          {announcements > 0 && ` · ${announcementCount}`}
-        </li>
-      </ul>
+      {!unavailable && (
+        <ul className="updates-timeline-legend" aria-hidden="true">
+          <li data-kind="patch">{patchCount}</li>
+          <li data-kind="event">
+            {eventCount}
+            {announcements > 0 && ` · ${announcementCount}`}
+          </li>
+        </ul>
+      )}
     </figure>
   );
 }

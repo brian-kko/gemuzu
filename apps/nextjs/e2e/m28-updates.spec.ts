@@ -205,8 +205,8 @@ test("a hover selection stays locked while the mouse moves to Read patch notes",
   const trace = timeline(page);
   await trace.locator('[data-post="1091500-patch-0"]').hover();
   const action = trace.getByRole("link", { name: "Read patch notes" });
-  await action.hover();
   await expect(action).toHaveAttribute("href", "#post-1091500-patch-0");
+  await action.hover();
   await action.click();
   const entry = page.locator("#post-1091500-patch-0");
   await expect(entry).toHaveAttribute("data-flash", "");
@@ -251,7 +251,7 @@ test.describe("Updates on a 390 px touch phone", () => {
   });
 
   for (const outage of ["unavailable", "error"] as const) {
-    test(`shows a compact outage with retry when collection news is ${outage}`, async ({
+    test(`shows a feed outage with retry when collection news is ${outage}`, async ({
       page,
     }) => {
       let recovered = false;
@@ -260,22 +260,18 @@ test.describe("Updates on a 390 px touch phone", () => {
       });
       await page.goto("/updates");
       const header = page.locator(".updates-page .page-heading");
-      await expect(header.getByRole("status")).toHaveText(
-        "Recent activity unavailable",
-      );
+      const panel = page.locator(".updates-layout > section .offline-panel");
+      await expect(
+        header.getByText("No signal", { exact: true }),
+      ).toBeVisible();
+      await expect(panel).toContainText("Steam news didn't load.");
       await expect(header.getByText("No posts", { exact: false })).toHaveCount(
         0,
       );
-      await expect(header.locator(".updates-timeline-space")).toHaveCount(0);
-      // 220 px gives the intro and a 44 px retry row room, while catching
-      // the old 169 px loading reserve left below the intro.
-      expect((await header.boundingBox())?.height).toBeLessThan(220);
       recovered = true;
-      await header.getByRole("button", { name: "Try again" }).tap();
+      await panel.getByRole("button", { name: "Try again" }).tap();
       await expect(timeline(page)).toBeVisible();
-      await expect(header.getByText("Recent activity unavailable")).toHaveCount(
-        0,
-      );
+      await expect(panel).toHaveCount(0);
     });
   }
 });

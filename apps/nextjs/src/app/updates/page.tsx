@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { onlineManager, useQuery } from "@tanstack/react-query";
 
 import { isRiotGame } from "@acme/validators";
 
@@ -14,11 +14,13 @@ import { PageHeading } from "~/components/game-ui";
 import { markNewsSeen, readNewsSeen } from "~/components/news-seen";
 import {
   recentUpdatesCutoff,
+  updatesPeriodMs,
   UpdatesTimeline,
 } from "~/components/updates-timeline";
 import { useTRPC } from "~/trpc/react";
 import {
   FeedGaps,
+  FeedUnavailable,
   NewsTabs,
   ownPosts,
   postAnchor,
@@ -26,6 +28,10 @@ import {
 } from "../_components/backlog-feed";
 
 const maxFollowed = 24;
+const subscribeOnline = (onChange: () => void) =>
+  onlineManager.subscribe(onChange);
+const isOnline = () => onlineManager.isOnline();
+const serverOnline = () => true;
 
 interface Selection {
   game: number | "all";
@@ -49,6 +55,7 @@ export default function UpdatesPage() {
     useState<Selection>({ game: "all", includeCommunity: false });
   const [tab, setTab] = useState<NewsTab>("patches");
   const [countSince] = useState(recentUpdatesCutoff);
+  const online = useSyncExternalStore(subscribeOnline, isOnline, serverOnline);
   // Posts newer than the previous visit stay marked "New" during this visit.
   const [newSince, setNewSince] = useState<number | null>(null);
   useEffect(() => {
@@ -104,22 +111,24 @@ export default function UpdatesPage() {
   );
   const titles = new Map(games.map((game) => [game.steamAppId, game.title]));
   const collectionPosts =
-    !collection.isError &&
     collectionData &&
     followingIds.some((id) => !collectionData.unavailable.includes(id))
       ? ownPosts(collectionData.items, titles)
       : undefined;
-  const gamePosts =
-    !gameFeed.isError && gameFeed.data?.available
-      ? [...gameFeed.data.patchNotes, ...gameFeed.data.events]
-          .filter((item) => includeCommunity || item.official !== false)
-          .sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime())
-      : undefined;
+  const gamePosts = gameFeed.data?.available
+    ? [...gameFeed.data.patchNotes, ...gameFeed.data.events]
+        .filter((item) => includeCommunity || item.official !== false)
+        .sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime())
+    : undefined;
   const posts = current ? gamePosts : collectionPosts;
   const query = current ? gameFeed : collection;
-  const offline = query.fetchStatus === "paused";
+  const offline = !online || query.fetchStatus === "paused";
   const loading = query.isPending && !offline;
   const riot = isRiotGame(current?.steamAppId);
+  const source = riot ? "Riot Games" : "Steam";
+  const retry = () => void query.refetch();
+  const refreshFailed = query.isRefetchError;
+  const lastRefresh = new Date(query.dataUpdatedAt);
   const tracePosts = (posts ?? []).filter(
     (item) => item.publishedAt.getTime() > countSince,
   );
@@ -218,7 +227,9 @@ export default function UpdatesPage() {
         }
         visual={
           games.length > 0 &&
-          (posts ? (
+          (!posts && loading ? (
+            <div className="updates-timeline-space" aria-hidden="true" />
+          ) : (
             <UpdatesTimeline
               key={current?.steamAppId ?? "collection"}
               posts={tracePosts}
@@ -227,28 +238,14 @@ export default function UpdatesPage() {
               countSince={countSince}
               newSince={newSince ?? 0}
               onJump={jumpTo}
+              unavailable={
+                posts
+                  ? undefined
+                  : offline
+                    ? "Offline"
+                    : `${source} news didn't load`
+              }
             />
-          ) : loading ? (
-            <div className="updates-timeline-space" aria-hidden="true" />
-          ) : (
-            <div className="updates-timeline-status">
-              <p role="status">
-                {offline && !query.isError
-                  ? "You’re offline. News will load when you reconnect."
-                  : "Recent activity unavailable"}
-              </p>
-              {(!offline || query.isError) && (
-                <button
-                  type="button"
-                  className="text-link"
-                  onClick={() =>
-                    void (current ? gameFeed.refetch() : collection.refetch())
-                  }
-                >
-                  Try again
-                </button>
-              )}
-            </div>
           ))
         }
       >
@@ -273,7 +270,7 @@ export default function UpdatesPage() {
             <p className="rail-label" aria-hidden="true">
               Your games
             </p>
-            {games.length <= 8 && (
+            {games.length <= 8 && posts && (
               <p className="updates-count-help">
                 {countLabel} in the last 30 days
               </p>
@@ -383,23 +380,25 @@ export default function UpdatesPage() {
               </div>
             )}
           </div>
-          {(posts !== undefined || loading) && (
+          {(games.length > 0 || loading) && (
             <section data-reveal className="space-y-4">
               {current && <h2 className="sr-only">{current.title}</h2>}
-              {!current && games.length > following.length && (
-                <p className="filter-help">
-                  Following {following.length} of your games, prioritized as
-                  playing, then unplayed, then wishlisted. Choose any other game
-                  above to see its news.
-                </p>
-              )}
+              {!current &&
+                (posts !== undefined || loading) &&
+                games.length > following.length && (
+                  <p className="filter-help">
+                    Following {following.length} of your games, prioritized as
+                    playing, then unplayed, then wishlisted. Choose any other
+                    game above to see its news.
+                  </p>
+                )}
               {posts ? (
                 <>
                   {!current && collectionData && (
                     <FeedGaps
                       unavailable={collectionData.unavailable}
                       titles={titles}
-                      retry={() => void collection.refetch()}
+                      retry={refreshFailed ? undefined : retry}
                     />
                   )}
                   <NewsTabs
@@ -411,6 +410,30 @@ export default function UpdatesPage() {
                     tab={tab}
                     onTabChange={(category) => choose(selected, category)}
                     countSince={countSince}
+                    asOf={countSince + updatesPeriodMs}
+                    notice={
+                      refreshFailed && (
+                        <p className="updates-refresh-notice">
+                          <span role="status">
+                            Couldn&apos;t refresh · showing posts from{" "}
+                            <time dateTime={lastRefresh.toISOString()}>
+                              {lastRefresh.toLocaleTimeString("en-US", {
+                                hour: "numeric",
+                                minute: "2-digit",
+                              })}
+                            </time>
+                          </span>
+                          {" · "}
+                          <button
+                            type="button"
+                            className="text-link"
+                            onClick={retry}
+                          >
+                            Try again
+                          </button>
+                        </p>
+                      )
+                    }
                     emptyHint={
                       !current
                         ? "from your games recently."
@@ -437,10 +460,14 @@ export default function UpdatesPage() {
                     )}
                   </NewsTabs>
                 </>
+              ) : loading ? (
+                <p role="status">Loading {source} news…</p>
               ) : (
-                <p role="status">
-                  Loading {riot ? "Riot Games" : "Steam"} news…
-                </p>
+                <FeedUnavailable
+                  from={source}
+                  offline={offline}
+                  retry={retry}
+                />
               )}
             </section>
           )}
