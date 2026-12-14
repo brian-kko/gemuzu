@@ -871,7 +871,8 @@ test("layout: Wishlist price watch states at each review width", async ({
       if (theme === "dark") {
         state = "outage";
         await page.reload({ waitUntil: "domcontentloaded" });
-        await expect(status).toHaveText("Prices return when stores respond.");
+        // The outage line says what still holds: the saved target.
+        await expect(status).toHaveText("Your $25.00 target is saved");
         // One retry per page: the summary row owns it, not the watch.
         await expect(
           watch.getByRole("button", { name: "Try again" }),
