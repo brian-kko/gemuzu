@@ -456,6 +456,7 @@ export function HudRadar({
     if (!intro.play) return;
     introRun.scan = introRun.requested;
     figure.current?.removeAttribute("data-intro-done");
+    let live = true;
     const target = bestRef.current;
     const ping = window.setTimeout(
       () => {
@@ -478,9 +479,23 @@ export function HudRadar({
     );
     const done = window.setTimeout(() => {
       introRun.played = true;
-      figure.current?.setAttribute("data-intro-done", "");
+      const lockIn = figure.current
+        ?.querySelector(".hud-radar-lock")
+        ?.getAnimations()
+        .find(
+          (animation) =>
+            animation instanceof CSSAnimation &&
+            animation.animationName === "hud-lock-in",
+        );
+      const finish = () => {
+        if (live) figure.current?.setAttribute("data-intro-done", "");
+      };
+      // A late contact may still be zooming in or waiting off screen.
+      if (lockIn) void lockIn.finished.then(finish, finish);
+      else finish();
     }, introMs);
     return () => {
+      live = false;
       window.clearTimeout(ping);
       window.clearTimeout(done);
     };
@@ -534,6 +549,8 @@ export function HudRadar({
     if (!locked) return;
     const onEscape = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (document.querySelector('details[open], [aria-expanded="true"]'))
+        return;
       if (
         document.activeElement?.closest(
           "input, textarea, select, dialog[open], [role='dialog']",

@@ -272,8 +272,11 @@ function WishlistOnSale({ storesOut }: { storesOut: boolean }) {
                     ?.replace("under your target, worth buying", "under target")
                     .replace("At your target, worth buying", "At target")
                     .replace(/ above your target$/, " over target")
-                    // The gap matters most; it leads so truncation can't hide it.
-                    .replace(/^Lowest ever · (.+)$/, "$1 · lowest ever");
+                    // Lead with the gap and keep the secondary phrase together.
+                    .replace(
+                      /^Lowest ever · (.+)$/,
+                      "$1 ·\u00a0lowest\u00a0ever",
+                    );
 
             return (
               <li key={item.steamAppId}>

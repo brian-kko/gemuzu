@@ -44,6 +44,7 @@
       max-width: 560px;
       min-height: 252px;
       margin-top: 16px;
+      margin-inline: auto;
     }
 
     .deals-page .deals-fallback-status {
@@ -52,16 +53,21 @@
 
     .deals-page
       .page-heading
-      > .page-heading-visual:has(.deals-steam-fallback) {
+      > .page-heading-visual:has(.deals-fallback-status) {
       display: grid;
       align-content: center;
     }
 
-    .deals-steam-fallback .deals-fallback-cuts {
+    /* Anchor the art to the search within the reserved masthead slot. */
+    .deals-page .page-heading > .page-heading-visual:has(.deals-fallback-cuts) {
+      align-content: end;
+    }
+
+    .deals-fallback-status .deals-fallback-cuts {
       max-width: none;
     }
 
-    .deals-steam-fallback .deals-fallback-cuts a {
+    .deals-fallback-status .deals-fallback-cuts a {
       aspect-ratio: 16 / 9;
     }
   }
@@ -1205,10 +1211,6 @@
 
     .deals-page .wishlist-strip li {
       grid-template-columns: 56px minmax(0, 1fr) auto;
-    }
-
-    .deals-page .wishlist-strip li .strip-meta {
-      -webkit-line-clamp: 1;
     }
   }
 
