@@ -100,8 +100,11 @@ function readCollection(
   ].sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime());
   return {
     items,
-    // Games with nothing to show, not even kept posts.
-    unavailable: ids.filter((id) => !fresh.has(id) && !stale.includes(id)),
+    // Games a response marked unavailable with nothing kept to show; a newly
+    // followed game whose first request is still loading isn't one.
+    unavailable: data
+      ? ids.filter((id) => data.unavailable.includes(id) && !stale.includes(id))
+      : [],
     stale,
     staleSince: stale.length
       ? Math.min(...stale.map((id) => keptCollection.get(id)?.updatedAt ?? 0))
@@ -123,11 +126,22 @@ function readGameFeed(
   return kept && { data: kept.data, staleSince: kept.updatedAt };
 }
 
-const clock = (time: number) =>
-  new Date(time).toLocaleTimeString("en-US", {
+/** "3:05 PM" today, "Dec 13, 3:05 PM" otherwise (kept posts last the visit). */
+function clock(time: number) {
+  const date = new Date(time);
+  const today = date.toDateString() === new Date().toDateString();
+  return date.toLocaleString("en-US", {
+    ...(today ? {} : { month: "short", day: "numeric" }),
     hour: "numeric",
     minute: "2-digit",
   });
+}
+
+/** Up to two names, else a count. */
+function gameList(ids: number[], titles: Map<number, string>) {
+  if (ids.length > 2) return `${ids.length} games`;
+  return ids.map((id) => titles.get(id) ?? "a game").join(" and ");
+}
 
 export default function UpdatesPage() {
   const { items, isLoading } = useBacklog();
@@ -233,21 +247,34 @@ export default function UpdatesPage() {
     : (collectionData?.staleSince ??
       (collection.isRefetchError ? collection.dataUpdatedAt : undefined));
   const attemptedAt = Math.max(query.dataUpdatedAt, query.errorUpdatedAt);
-  const refresh =
-    checked && staleGames.length > 0 && staleSince !== undefined
-      ? {
-          // Every shown game, or just the ones that didn't answer.
-          who:
-            current || staleGames.length === collectionIds.length
-              ? undefined
-              : staleGames.length === 1
-                ? (titles.get(staleGames[0] ?? 0) ?? "1 game")
-                : `${staleGames.length} games`,
-          count: staleGames.length,
-          since: staleSince,
-          attemptedAt,
-        }
-      : undefined;
+  const stalled = checked && staleGames.length > 0 && staleSince !== undefined;
+  // Failed attempts while posts are kept, counted as fetches finish: a retry
+  // that fails in the same minute still changes the status text, so it's
+  // announced.
+  const [tries, setTries] = useState({ fetching: false, count: 0 });
+  const finished = tries.fetching && !query.isFetching;
+  const triesNow = !stalled ? 0 : finished ? tries.count + 1 : tries.count;
+  if (tries.fetching !== query.isFetching || tries.count !== triesNow)
+    setTries({ fetching: query.isFetching, count: triesNow });
+  const refresh = stalled
+    ? {
+        // Every shown game, or just the ones that didn't answer.
+        who:
+          current || staleGames.length === collectionIds.length
+            ? undefined
+            : gameList(staleGames, titles),
+        count: staleGames.length,
+        // Only say "showing" when kept posts are actually on screen.
+        showing:
+          current !== undefined ||
+          staleGames.some(
+            (id) => (keptCollection.get(id)?.data.length ?? 0) > 0,
+          ),
+        tries: Math.max(triesNow, 1),
+        since: staleSince,
+        attemptedAt,
+      }
+    : undefined;
   const tracePosts = (posts ?? []).filter(
     (item) => item.publishedAt.getTime() > countSince,
   );
@@ -547,19 +574,27 @@ export default function UpdatesPage() {
                               ).toISOString()}
                             >
                               {clock(refresh.attemptedAt)}
-                            </time>{" "}
-                            · showing{" "}
-                            {refresh.who
-                              ? refresh.count === 1
-                                ? "its posts"
-                                : "their posts"
-                              : "posts"}{" "}
-                            from{" "}
-                            <time
-                              dateTime={new Date(refresh.since).toISOString()}
-                            >
-                              {clock(refresh.since)}
                             </time>
+                            {refresh.tries > 1 && ` (${refresh.tries} tries)`}
+                            {refresh.showing && (
+                              <>
+                                {" "}
+                                · showing{" "}
+                                {refresh.who
+                                  ? refresh.count === 1
+                                    ? "its posts"
+                                    : "their posts"
+                                  : "posts"}{" "}
+                                from{" "}
+                                <time
+                                  dateTime={new Date(
+                                    refresh.since,
+                                  ).toISOString()}
+                                >
+                                  {clock(refresh.since)}
+                                </time>
+                              </>
+                            )}
                           </span>
                           {!offline && (
                             <>

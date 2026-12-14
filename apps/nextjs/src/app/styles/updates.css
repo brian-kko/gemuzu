@@ -266,4 +266,11 @@
       display: inline;
     }
   }
+
+  /* A retry that's already checking keeps focus (aria-disabled) but stops
+     looking pressable. */
+  .updates-page :is(.text-link, .action)[aria-disabled="true"] {
+    opacity: 0.6;
+    pointer-events: none;
+  }
 }

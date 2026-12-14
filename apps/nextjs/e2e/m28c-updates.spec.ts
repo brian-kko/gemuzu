@@ -474,3 +474,31 @@ test("kept posts survive leaving Updates and coming back during an outage", asyn
   );
   await expect(page.getByText("Steam news didn't load")).toHaveCount(0);
 });
+
+test("a retry that fails within the same minute still changes the notice", async ({
+  page,
+}) => {
+  let response = partialCollection;
+  await mockUpdates(page, { collection: () => response });
+  await page.goto("/updates");
+  await expect(
+    page.getByRole("tabpanel").getByRole("heading", {
+      name: "Cyberpunk 2077 Patch 1",
+    }),
+  ).toBeVisible();
+
+  response = unavailableCollection;
+  await feedColumn(page)
+    .getByRole("note")
+    .getByRole("button", retryLabel)
+    .click();
+  const notice = news(page).getByRole("status");
+  await expect(notice).toContainText("Couldn't refresh Cyberpunk 2077 at");
+  await expect(notice).not.toContainText("tries");
+
+  // The clock is fixed, so the attempt time can't change; the count does.
+  await news(page).getByRole("button", retryLabel).click();
+  await expect(notice).toContainText("(2 tries)");
+  await news(page).getByRole("button", retryLabel).click();
+  await expect(notice).toContainText("(3 tries)");
+});
