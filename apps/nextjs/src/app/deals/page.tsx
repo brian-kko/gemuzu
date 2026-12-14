@@ -892,6 +892,18 @@ export default function DealsPage() {
   };
   const savedDate = formatDealDate(first?.data?.snapshotAt);
   const steamPricesSaved = steamFallback && loaded.some(isSavedDeal);
+  const steamFallbackWarning = dealsPausedUntil
+    ? "Other stores are rate-limiting us."
+    : "Other stores are unreachable.";
+  const retryDeals = (
+    <button
+      type="button"
+      className="text-link deals-inline-action"
+      onClick={deals.refetch}
+    >
+      Try again
+    </button>
+  );
   const ties = groups.filter(
     ({ comparison }) => comparison.kind === "same",
   ).length;
@@ -933,16 +945,10 @@ export default function DealsPage() {
               {savedDate ? `Saved ${savedDate}` : "Saved offers"} · stores not
               responding
             </span>
-          ) : steamFallback && !offline ? (
-            <span className="deals-stat-coverage">
-              {/* The status block names the list; this says what's missing. */}
-              {steamPricesSaved
-                ? "Saved Steam prices · other stores unreachable"
-                : "Other stores unreachable"}
-            </span>
           ) : groups.length &&
             !offline &&
             !cached &&
+            !steamFallback &&
             !deals.isError &&
             !awaitingSteam ? (
             <span className="deals-stat-coverage">
@@ -992,23 +998,27 @@ export default function DealsPage() {
             </div>
           ) : steamFallback && !offline && groups.length > 0 ? (
             // The radar has nothing to compare; say what this page is now.
-            <div className="deals-fallback-status">
-              {/* A title search returns full-price matches too, so it's
-                  "Steam prices" and "search results", not sales. The toolbar
-                  has the check time; once is enough. */}
+            <div className="deals-fallback-status deals-steam-fallback">
               <p className="deals-fallback-label">
-                {filters.query ? "Steam prices" : "Steam sales"}
+                {steamPricesSaved
+                  ? "Saved Steam prices"
+                  : filters.query
+                    ? "Steam prices"
+                    : "Steam sales"}
               </p>
               <p>
                 {filters.query
                   ? plural(groups.length, "search result")
-                  : `${plural(groups.length, "game")} on sale`}
+                  : steamPricesSaved
+                    ? plural(groups.length, "saved offer")
+                    : `${plural(groups.length, "game")} on sale`}
+                {steamPricesSaved && " · Check Steam for today's price."}
               </p>
-              <p>
-                Other stores ·{" "}
+              <p className="source-notice" role="note">
+                {steamFallbackWarning}{" "}
                 {dealsPausedUntil
-                  ? nextCheckLabel(dealsPausedUntil)
-                  : "not responding"}
+                  ? nextCheckSentence(dealsPausedUntil)
+                  : retryDeals}
               </p>
               {!filters.query && deepestCuts.length > 0 && (
                 // The deepest cuts, as a visual anchor in the radar's space.
@@ -1123,10 +1133,6 @@ export default function DealsPage() {
                 {/* As wide as "Stores · All": a longer label wrapped the
                     toolbar onto another row at 768px. */}
                 <span className="picker-value">Steam</span>
-                <span className="sr-only">
-                  {" "}
-                  only, until other stores respond
-                </span>
               </p>
             ) : (
               <details
@@ -1368,36 +1374,30 @@ export default function DealsPage() {
             </div>
           </div>
         ) : steamFallback || cached ? (
-          <p className="source-notice" role="note">
+          <p
+            className={cn(
+              "source-notice",
+              steamFallback && "deals-steam-banner",
+            )}
+            role="note"
+          >
             {steamFallback
               ? `${
-                  dealsPausedUntil
-                    ? "Other stores are rate-limiting us."
-                    : "Other stores are unreachable."
-                } ${
                   steamPricesSaved
-                    ? "Check Steam for today's price."
+                    ? "Showing saved Steam prices. Check Steam for today's price."
                     : filters.query
                       ? "Showing Steam search results."
                       : "Showing Steam's current sales."
-                }`
+                } ${steamFallbackWarning}`
               : savedDate && loaded.length
                 ? `Live store prices didn't load. These offers were saved ${savedDate}; check the store for today's price.`
                 : "Live store prices didn't load."}{" "}
             {dealsPausedUntil ? (
-              // A retry can't reach them before then; say when we'll ask.
-              // At ≥900px the status block above already says it.
               <span className="deals-banner-next">
                 {nextCheckSentence(dealsPausedUntil)}
               </span>
             ) : (
-              <button
-                type="button"
-                className="text-link deals-inline-action"
-                onClick={deals.refetch}
-              >
-                Try again
-              </button>
+              retryDeals
             )}
           </p>
         ) : deals.isError && groups.length > 0 ? (

@@ -49,6 +49,21 @@
     .deals-page .deals-fallback-status {
       display: block;
     }
+
+    .deals-page
+      .page-heading
+      > .page-heading-visual:has(.deals-steam-fallback) {
+      display: grid;
+      align-content: center;
+    }
+
+    .deals-steam-fallback .deals-fallback-cuts {
+      max-width: none;
+    }
+
+    .deals-steam-fallback .deals-fallback-cuts a {
+      aspect-ratio: 16 / 9;
+    }
   }
 
   .ledger-edition-label {
@@ -112,9 +127,7 @@
     }
   }
 
-  /* The fallback's status block in the radar's slot: a label and two quiet
-     lines, top-aligned with the heading. Hidden below 900px, where the
-     eyebrow already says it and the slot stacks under the heading. */
+  /* The fallback shares the radar slot from tablet widths up. */
   .deals-fallback-status {
     display: none;
     color: var(--muted-foreground);
@@ -132,6 +145,11 @@
     line-height: 26px;
     letter-spacing: 0.04em;
     text-transform: uppercase;
+  }
+
+  .deals-steam-fallback .source-notice {
+    margin-top: 8px;
+    font-family: var(--font-sans);
   }
 
   /* Deepest cuts: three capsules with their discount, linking to the row. */
@@ -186,9 +204,11 @@
       display: block;
       padding-top: 6px;
     }
+  }
 
-    /* The status block says when we'll next ask; the banner doesn't repeat it. */
-    .deals-page:has(.deals-fallback-status) .deals-banner-next {
+  @media (width >= 640px) {
+    /* The status block carries the warning and next check when it is visible. */
+    .deals-page:has(.deals-steam-fallback) .deals-steam-banner {
       display: none;
     }
   }

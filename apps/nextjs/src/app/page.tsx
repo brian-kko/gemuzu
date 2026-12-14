@@ -416,9 +416,9 @@ function CollectionCounts({ items }: { items: BacklogItem[] }) {
   const unplayed = owned.length - playing - finished;
   const wished = items.length - owned.length;
   const balance = [
+    { status: "completed", count: finished, label: "completed" },
     { status: "playing", count: playing, label: "playing" },
     { status: "backlog", count: unplayed, label: "unplayed" },
-    { status: "completed", count: finished, label: "completed" },
   ] as const;
   return (
     <div className="collection-counts">
@@ -429,27 +429,28 @@ function CollectionCounts({ items }: { items: BacklogItem[] }) {
         <Link href="/wishlist">
           <strong>{wished}</strong> on your wishlist
         </Link>
-        {owned.length > 0 && (
-          <span className="backlog-cleared">
-            {Math.round((finished / owned.length) * 100)}% cleared
-          </span>
-        )}
       </p>
       {owned.length > 0 && (
         <>
-          {/* A health bar that fills on load (CSS); a legend link lights
-              its own segment. */}
-          <div className="backlog-balance" aria-hidden="true">
-            {balance.map(
-              ({ status, count }, index) =>
-                count > 0 && (
+          <div>
+            <p className="backlog-balance-heading">
+              <span>Backlog</span>
+              <span className="backlog-cleared">
+                {Math.round((finished / owned.length) * 100)}% cleared
+              </span>
+            </p>
+            {/* The bar fills on load. Legend links highlight their segments. */}
+            <div className="backlog-balance" aria-hidden="true">
+              {balance
+                .filter(({ count }) => count > 0)
+                .map(({ status, count }, index) => (
                   <span
                     key={status}
                     data-status={status}
                     style={{ flexGrow: count, "--seg": index } as CSSProperties}
                   />
-                ),
-            )}
+                ))}
+            </div>
           </div>
           <p className="backlog-legend">
             {balance.map(({ status, count, label }) => (
