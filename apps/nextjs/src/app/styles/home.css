@@ -113,3 +113,30 @@
     }
   }
 }
+
+/* Narrow cards (three across at 1024px, two at 680px) keep Launch, View game
+   and Remove on one row: a little less air around Launch and between the
+   actions. Phones lay the card out flat (display: contents), so this never
+   applies there. Unlayered, like the launch button's own rules. */
+.library-card .card-body {
+  container: library-card / inline-size;
+}
+@container library-card (width < 300px) {
+  .card-actions {
+    column-gap: 12px;
+  }
+  .card-actions .launch-link {
+    padding-inline: 12px;
+  }
+  .card-actions .launch-link .launch-led {
+    margin-left: 2px;
+  }
+}
+@container library-card (width < 276px) {
+  .card-actions {
+    column-gap: 8px;
+  }
+  .card-actions .launch-link {
+    padding-inline: 10px;
+  }
+}

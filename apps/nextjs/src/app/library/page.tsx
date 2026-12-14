@@ -163,14 +163,15 @@ function purchaseSummary(item: BacklogItem) {
       ? "Price not recorded"
       : item.amountPaid === 0
         ? "Got it free"
-        : `Paid ${money(item.amountPaid)}`;
+        : // Non-breaking, so a narrow card never splits "Paid" from the amount.
+          `Paid\u00a0${money(item.amountPaid)}`;
   const from = item.purchaseStore
     ? ` at ${purchaseStoreNames[item.purchaseStore]}`
     : "";
   const platform = itemPlatform(item);
   // Make the launcher assumption visible until the user confirms it.
   const confirmed = Boolean(item.platform) || isRiotGame(item.steamAppId);
-  const launcher = `${platformNames[platform]}${confirmed ? "" : " · not confirmed"}`;
+  const launcher = `${platformNames[platform]}${confirmed ? "" : " · not\u00a0confirmed"}`;
   return `${launcher} · ${paid}${from}`;
 }
 

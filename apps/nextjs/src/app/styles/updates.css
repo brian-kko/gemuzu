@@ -128,6 +128,10 @@
     color: var(--muted-foreground);
     font-size: 14px;
   }
+  /* "Dec 13, 3:05 PM" reads as one time, never split across lines. */
+  .updates-refresh-notice time {
+    white-space: nowrap;
+  }
 
   .updates-page .offline-panel .action {
     min-inline-size: 7rem;
@@ -268,9 +272,9 @@
   }
 
   /* A retry that's already checking keeps focus (aria-disabled) but stops
-     looking pressable. */
+     looking pressable. 0.7 keeps "Checking…" above 4.5:1 in the light theme. */
   .updates-page :is(.text-link, .action)[aria-disabled="true"] {
-    opacity: 0.6;
+    opacity: 0.7;
     pointer-events: none;
   }
 }

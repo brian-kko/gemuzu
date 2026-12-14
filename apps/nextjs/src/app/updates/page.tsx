@@ -1,7 +1,12 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { onlineManager, useQuery } from "@tanstack/react-query";
+import {
+  hashKey,
+  onlineManager,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 import type { RouterOutputs } from "@acme/api";
 import { isRiotGame } from "@acme/validators";
@@ -20,12 +25,13 @@ import {
 } from "~/components/updates-timeline";
 import { useTRPC } from "~/trpc/react";
 import {
+  collectionFeedOptions,
   FeedGaps,
   FeedUnavailable,
+  gameList,
   NewsTabs,
   ownPosts,
   postAnchor,
-  useCollectionFeed,
 } from "../_components/backlog-feed";
 
 const maxFollowed = 24;
@@ -49,7 +55,7 @@ function readGame() {
 }
 
 type SteamFeed = RouterOutputs["backlog"]["getSteamFeed"];
-type CollectionData = NonNullable<ReturnType<typeof useCollectionFeed>["data"]>;
+type CollectionData = RouterOutputs["backlog"]["getCollectionFeed"];
 interface Kept<Data> {
   data: Data;
   updatedAt: number;
@@ -62,6 +68,15 @@ interface Kept<Data> {
  */
 const keptCollection = new Map<number, Kept<CollectionData["items"]>>();
 const keptGames = new Map<number, Kept<SteamFeed>>();
+/**
+ * Failed checks per game since it last answered, kept like its posts so the
+ * count survives Back. Keyed by view ("collection:<id>", "game:<id>"), since
+ * the two views check separately.
+ */
+const failedChecks = new Map<string, { attempt: string; count: number }>();
+
+// The server renders before any check, and module scope there is shared.
+const browser = typeof window !== "undefined";
 
 function keep<Data>(
   store: Map<number, Kept<Data>>,
@@ -69,10 +84,41 @@ function keep<Data>(
   data: Data,
   updatedAt: number,
 ) {
+  if (!browser) return;
   const previous = store.get(id);
   // Idempotent, so writing during render is safe.
   if (!previous || previous.updatedAt < updatedAt)
     store.set(id, { data, updatedAt });
+}
+
+/**
+ * Counts each completed check (`attempt`) once per stale game and forgets the
+ * games that answered. Idempotent, so it's safe during render. Returns the
+ * highest count among the stale games.
+ */
+function countFailures(
+  view: "collection" | "game",
+  ids: number[],
+  stale: number[],
+  attempt: string,
+) {
+  if (!browser) return 0;
+  let most = 0;
+  for (const id of ids) {
+    const key = `${view}:${id}`;
+    if (!stale.includes(id)) {
+      failedChecks.delete(key);
+      continue;
+    }
+    const previous = failedChecks.get(key);
+    const count =
+      previous?.attempt === attempt
+        ? previous.count
+        : (previous?.count ?? 0) + 1;
+    failedChecks.set(key, { attempt, count });
+    most = Math.max(most, count);
+  }
+  return most;
 }
 
 /** Fresh posts for the games that answered, kept posts for those that didn't. */
@@ -80,6 +126,7 @@ function readCollection(
   ids: number[],
   data: CollectionData | undefined,
   updatedAt: number,
+  failed: boolean,
 ) {
   const fresh = new Set(
     data ? ids.filter((id) => !data.unavailable.includes(id)) : [],
@@ -94,17 +141,18 @@ function readCollection(
       );
   const stale = ids.filter((id) => !fresh.has(id) && keptCollection.has(id));
   if (!fresh.size && !stale.length) return undefined;
+  const missing = ids.filter((id) => !fresh.has(id) && !stale.includes(id));
   const items = [
     ...(data?.items.filter((item) => fresh.has(item.steamAppId)) ?? []),
     ...stale.flatMap((id) => keptCollection.get(id)?.data ?? []),
   ].sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime());
   return {
     items,
-    // Games a response marked unavailable with nothing kept to show; a newly
-    // followed game whose first request is still loading isn't one.
-    unavailable: data
-      ? ids.filter((id) => data.unavailable.includes(id) && !stale.includes(id))
-      : [],
+    // Games with nothing to show: marked unavailable by a response, or not
+    // answered by a request that failed. A newly followed game whose first
+    // request is still loading is pending instead.
+    unavailable: data || failed ? missing : [],
+    pending: data || failed ? [] : missing,
     stale,
     staleSince: stale.length
       ? Math.min(...stale.map((id) => keptCollection.get(id)?.updatedAt ?? 0))
@@ -137,15 +185,10 @@ function clock(time: number) {
   });
 }
 
-/** Up to two names, else a count. */
-function gameList(ids: number[], titles: Map<number, string>) {
-  if (ids.length > 2) return `${ids.length} games`;
-  return ids.map((id) => titles.get(id) ?? "a game").join(" and ");
-}
-
 export default function UpdatesPage() {
   const { items, isLoading } = useBacklog();
   const trpc = useTRPC();
+  const queryClient = useQueryClient();
   const games = followedGames(items);
   const [{ game: selected, includeCommunity }, setSelection] =
     useState<Selection>({ game: "all", includeCommunity: false });
@@ -198,17 +241,18 @@ export default function UpdatesPage() {
     !current || games.length <= 8
       ? following.map((game) => game.steamAppId)
       : [];
-  const collection = useCollectionFeed(collectionIds);
-  const gameFeed = useQuery(
-    trpc.backlog.getSteamFeed.queryOptions(
-      { steamAppId: current?.steamAppId ?? 0 },
-      { enabled: current !== undefined },
-    ),
+  const collectionOptions = collectionFeedOptions(trpc, collectionIds);
+  const collection = useQuery(collectionOptions);
+  const gameOptions = trpc.backlog.getSteamFeed.queryOptions(
+    { steamAppId: current?.steamAppId ?? 0 },
+    { enabled: current !== undefined },
   );
+  const gameFeed = useQuery(gameOptions);
   const collectionData = readCollection(
     collectionIds,
     collection.data,
     collection.dataUpdatedAt,
+    collection.isError,
   );
   const gameRead = readGameFeed(
     current?.steamAppId,
@@ -248,14 +292,24 @@ export default function UpdatesPage() {
       (collection.isRefetchError ? collection.dataUpdatedAt : undefined));
   const attemptedAt = Math.max(query.dataUpdatedAt, query.errorUpdatedAt);
   const stalled = checked && staleGames.length > 0 && staleSince !== undefined;
-  // Failed attempts while posts are kept, counted as fetches finish: a retry
-  // that fails in the same minute still changes the status text, so it's
-  // announced.
-  const [tries, setTries] = useState({ fetching: false, count: 0 });
-  const finished = tries.fetching && !query.isFetching;
-  const triesNow = !stalled ? 0 : finished ? tries.count + 1 : tries.count;
-  if (tries.fetching !== query.isFetching || tries.count !== triesNow)
-    setTries({ fetching: query.isFetching, count: triesNow });
+  // Each completed check, by the query's own update counts (the clock can
+  // repeat within a minute, and in tests it's frozen).
+  const queryKey = current ? gameOptions.queryKey : collectionOptions.queryKey;
+  const queryState = queryClient.getQueryState(queryKey);
+  const attempt = `${hashKey(queryKey)}:${(queryState?.dataUpdateCount ?? 0) + (queryState?.errorUpdateCount ?? 0)}`;
+  // Failed checks per game: a retry that fails in the same minute still
+  // changes the status text, so it's announced, including after Back.
+  const tries = checked
+    ? countFailures(
+        current ? "game" : "collection",
+        current ? [current.steamAppId] : collectionIds,
+        stalled ? staleGames : [],
+        attempt,
+      )
+    : 0;
+  const inTab = (item: { category: string }) =>
+    (item.category === "patch_note") === (tab === "patches");
+  const sameTime = stalled && clock(attemptedAt) === clock(staleSince);
   const refresh = stalled
     ? {
         // Every shown game, or just the ones that didn't answer.
@@ -264,22 +318,19 @@ export default function UpdatesPage() {
             ? undefined
             : gameList(staleGames, titles),
         count: staleGames.length,
-        // Only say "showing" when kept posts are actually on screen.
-        showing:
-          current !== undefined ||
-          staleGames.some(
-            (id) => (keptCollection.get(id)?.data.length ?? 0) > 0,
-          ),
-        tries: Math.max(triesNow, 1),
-        since: staleSince,
+        // Only say "showing" when kept posts are on screen in this tab.
+        showing: (posts ?? []).some(
+          (item) => staleGames.includes(item.steamAppId) && inTab(item),
+        ),
+        tries: Math.max(tries, 1),
+        // A read in the same minute as the attempt isn't worth a second time.
+        since: sameTime ? undefined : staleSince,
         attemptedAt,
       }
     : undefined;
   const tracePosts = (posts ?? []).filter(
     (item) => item.publishedAt.getTime() > countSince,
   );
-  const inTab = (item: (typeof tracePosts)[number]) =>
-    (item.category === "patch_note") === (tab === "patches");
   const tabPosts = tracePosts.filter(inTab);
   const railPosts = (collectionPosts ?? []).filter(
     (item) => item.publishedAt.getTime() > countSince && inTab(item),
@@ -467,6 +518,7 @@ export default function UpdatesPage() {
                     ? gamePosts && tabPosts.length
                     : collectionData &&
                         !collectionData.unavailable.includes(game.steamAppId) &&
+                        !collectionData.pending.includes(game.steamAppId) &&
                         collectionIds.includes(game.steamAppId)
                       ? (recent.get(game.steamAppId) ?? 0)
                       : undefined;
@@ -579,20 +631,28 @@ export default function UpdatesPage() {
                             {refresh.showing && (
                               <>
                                 {" "}
-                                · showing{" "}
+                                ·{" "}
+                                {refresh.since === undefined
+                                  ? "still showing"
+                                  : "showing"}{" "}
                                 {refresh.who
                                   ? refresh.count === 1
                                     ? "its posts"
                                     : "their posts"
-                                  : "posts"}{" "}
-                                from{" "}
-                                <time
-                                  dateTime={new Date(
-                                    refresh.since,
-                                  ).toISOString()}
-                                >
-                                  {clock(refresh.since)}
-                                </time>
+                                  : "posts"}
+                                {refresh.since !== undefined && (
+                                  <>
+                                    {" "}
+                                    from{" "}
+                                    <time
+                                      dateTime={new Date(
+                                        refresh.since,
+                                      ).toISOString()}
+                                    >
+                                      {clock(refresh.since)}
+                                    </time>
+                                  </>
+                                )}
                               </>
                             )}
                           </span>

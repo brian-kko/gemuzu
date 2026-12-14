@@ -330,10 +330,11 @@ test("a failed collection retry keeps readable posts and clears its notice after
 
   const news = page.getByRole("region", { name: "Game news" });
   const notice = news.getByRole("status");
+  // Read and refreshed in the same minute: one time is enough.
   await expect(notice).toHaveText(
-    "Couldn't refresh Cyberpunk 2077 at 12:00 PM · showing its posts from 12:00 PM",
+    "Couldn't refresh Cyberpunk 2077 at 12:00 PM · still showing its posts",
   );
-  await expect(notice.locator("time").last()).toHaveAttribute(
+  await expect(notice.locator("time")).toHaveAttribute(
     "datetime",
     now.toISOString(),
   );

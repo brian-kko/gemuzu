@@ -966,3 +966,37 @@ Phones still have no radar: both reviewers advise keeping it off phones (Opus su
   - Library at 1024 px;
   - CLS headroom.
 
+
+**M2.8 follow-ups (2026-12-14), after the closure at `831758f`.** The nits from both final reviews:
+- **A newly followed game:** `readCollection` now tells a loading request from a failed one.
+  - While the first request for a new game list loads, there's no gap line and its pill reads "Loading patch notes count".
+  - If the request fails, FeedGaps names the game ("Steam news for Hollow Knight couldn’t be loaded.") beside the kept games' notice, and the pill reads "count unavailable".
+- **Try counts:** kept per game and per view (collection or single game) in module scope, beside the kept posts.
+  - Each completed check is identified by the query's own `dataUpdateCount + errorUpdateCount`, so the count works with a frozen clock and survives Back.
+  - The notice shows the highest count among the stale games, never another view's.
+- **Notice wording:**
+  - "showing … posts" only when kept posts are on screen in the current tab, after the sequel and community filters;
+  - a read in the same minute as the attempt drops the second time ("· still showing its posts");
+  - times don't break across lines;
+  - "Checking…" is at 0.7 opacity (4.5:1+ in light);
+  - FeedGaps and the notice share one `gameList` naming rule.
+- **Server guard:** the kept store and the counts write nothing on the server.
+- **Wishlist:**
+  - successful saves record the target they committed (`target-edits.ts`);
+  - a price-watch draft that the card has since saved exactly is forgotten, so a later card change can't revive it as Unsaved;
+  - the edit-sequence test runs C, D and the new revival case E at 390 px too, and asserts Save and Cancel are both gone.
+- **Library at 1024 px:**
+  - "Paid $29.99" and "not confirmed" no longer split;
+  - narrow cards (a `library-card` container under 300 / 276 px) tighten Launch's padding and the action gap, so Launch, View game and Remove share one row at every width from 680 to 1440.
+- **CLS:**
+  - **Game page:** the hero reserves the usual store-check result's room (Buy, comparison, Steam page) for games you don't own from 640 px. Deadlock 0.086 → 0.015 and Hades 0.042 → 0.008 at 1024 (dev-server probe); a game no store sells keeps that room below its Steam page button.
+  - **Still open:** the empty-collection mastheads. The server renders the sample games because it can't read the browser's saved collection, and the client then swaps in the empty state. That needs a pre-paint guest-state hint (like the theme script), not a nit fix.
+- **Tests:**
+  - the vacuous assertion at `m28c-updates.spec.ts:243` now waits for the response and expects "(2 tries)";
+  - new: a retry right after Back, a read from another day and an Events tab without kept posts, and a newly followed game's load then failure.
+  - Each new assertion was checked to fail with its fix disabled.
+- **Still open from the reviews** (not in the follow-up list):
+  - audit captures of the new states;
+  - Home's What changed and the navbar dot don't read the kept store;
+  - the Wishlist's optimistic status during signed-in saves, and an error variant for `.save-feedback`;
+  - the carried-over Deals, radar and timeline nits.

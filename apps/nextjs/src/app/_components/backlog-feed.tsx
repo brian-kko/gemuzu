@@ -511,14 +511,26 @@ export function BacklogFeed({
 }
 
 /** Official posts across several games, newest first. */
+export function collectionFeedOptions(
+  trpc: ReturnType<typeof useTRPC>,
+  steamAppIds: number[],
+  limit = 60,
+) {
+  return trpc.backlog.getCollectionFeed.queryOptions(
+    { steamAppIds: steamAppIds.slice(0, 24), limit },
+    { enabled: steamAppIds.length > 0, staleTime: 5 * 60 * 1000 },
+  );
+}
+
 export function useCollectionFeed(steamAppIds: number[], limit = 60) {
   const trpc = useTRPC();
-  return useQuery(
-    trpc.backlog.getCollectionFeed.queryOptions(
-      { steamAppIds: steamAppIds.slice(0, 24), limit },
-      { enabled: steamAppIds.length > 0, staleTime: 5 * 60 * 1000 },
-    ),
-  );
+  return useQuery(collectionFeedOptions(trpc, steamAppIds, limit));
+}
+
+/** Up to two names, else a count. */
+export function gameList(ids: number[], titles: Map<number, string>) {
+  if (ids.length > 2) return `${ids.length} games`;
+  return ids.map((id) => titles.get(id) ?? "a game").join(" and ");
 }
 
 /** Drops posts about a sequel that Steam cross-posted to the original game. */
@@ -542,12 +554,9 @@ export function FeedGaps({
   checking?: boolean;
 }) {
   if (!unavailable.length) return null;
-  const names = unavailable.map((id) => titles.get(id) ?? `app ${id}`);
   return (
     <p className="source-notice" role="note">
-      Steam news for{" "}
-      {names.length > 2 ? `${names.length} games` : names.join(" and ")}{" "}
-      couldn’t be loaded.
+      Steam news for {gameList(unavailable, titles)} couldn’t be loaded.
       {retry && (
         <>
           {" "}

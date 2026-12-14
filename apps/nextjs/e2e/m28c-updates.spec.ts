@@ -241,10 +241,11 @@ test("an all-unavailable collection response keeps the last readable feed until 
   }
   // Hades answers, Cyberpunk doesn't: Cyberpunk's kept posts stay beside
   // the fresh Hades post, qualified by name (kept per game, not per response).
-  await expect(notice).toHaveText(
-    "Couldn't refresh Cyberpunk 2077 at 12:01 PM · showing its posts from 12:00 PM",
-  );
+  // Wait for the response first, so the text checked is the settled one.
   await expect(gap).toHaveCount(0);
+  await expect(notice).toHaveText(
+    "Couldn't refresh Cyberpunk 2077 at 12:01 PM (2 tries) · showing its posts from 12:00 PM",
+  );
   await expect(entry).toBeVisible();
   await expect(blip).toHaveCount(1);
   await expect(
@@ -501,4 +502,135 @@ test("a retry that fails within the same minute still changes the notice", async
   await expect(notice).toContainText("(2 tries)");
   await news(page).getByRole("button", retryLabel).click();
   await expect(notice).toContainText("(3 tries)");
+});
+
+test("a retry that fails right after Back still changes the notice", async ({
+  page,
+}) => {
+  let response = partialCollection;
+  await mockUpdates(page, { collection: () => response });
+  await page.goto("/updates");
+  const entry = page.getByRole("tabpanel").getByRole("heading", {
+    name: "Cyberpunk 2077 Patch 1",
+  });
+  await expect(entry).toBeVisible();
+
+  response = unavailableCollection;
+  await feedColumn(page)
+    .getByRole("note")
+    .getByRole("button", retryLabel)
+    .click();
+  const notice = news(page).getByRole("status");
+  // Read and refreshed in the same minute: one time is enough.
+  await expect(notice).toHaveText(
+    "Couldn't refresh Cyberpunk 2077 at 12:00 PM · still showing its posts",
+  );
+
+  await page.getByTestId("nav-home").click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.getByTestId("nav-updates").click();
+  await expect(entry).toBeVisible();
+  await expect(notice).toHaveText(
+    "Couldn't refresh Cyberpunk 2077 at 12:00 PM · still showing its posts",
+  );
+  // The count is kept per game, so the first retry after Back is announced.
+  await news(page).getByRole("button", retryLabel).click();
+  await expect(notice).toHaveText(
+    "Couldn't refresh Cyberpunk 2077 at 12:00 PM (2 tries) · still showing its posts",
+  );
+});
+
+test("a read from another day is dated, and a tab without kept posts doesn't claim them", async ({
+  page,
+}) => {
+  let response = partialCollection;
+  await mockUpdates(page, { collection: () => response });
+  await page.goto("/updates");
+  await expect(
+    page.getByRole("tabpanel").getByRole("heading", {
+      name: "Cyberpunk 2077 Patch 1",
+    }),
+  ).toBeVisible();
+
+  await page.clock.setFixedTime(new Date(now.getTime() + day + minute));
+  response = unavailableCollection;
+  await feedColumn(page)
+    .getByRole("note")
+    .getByRole("button", retryLabel)
+    .click();
+  const notice = news(page).getByRole("status");
+  await expect(notice).toHaveText(
+    "Couldn't refresh Cyberpunk 2077 at 12:01 PM · showing its posts from Oct 29, 12:00 PM",
+  );
+  // Cyberpunk has no kept events, so the Events tab doesn't say "showing".
+  await page.getByTestId("tab-events").click();
+  await expect(notice).toHaveText(
+    "Couldn't refresh Cyberpunk 2077 at 12:01 PM",
+  );
+});
+
+test("a newly followed game loads quietly, then is named when its request fails", async ({
+  page,
+}) => {
+  const hollow = { steamAppId: 367520, title: "Hollow Knight", isOwned: true };
+  // Wide enough for the game pills (the select replaces them below).
+  await page.setViewportSize({ width: 1440, height: 900 });
+  let failing = false;
+  const failure = holdResponse();
+  await mockUpdates(page, {
+    collection: async () => {
+      if (!failing)
+        return {
+          items: [makePost(), makePost(hades, "Hades Patch 2")],
+          unavailable: [],
+        };
+      await failure.pending;
+      throw new TRPCError({ code: "SERVICE_UNAVAILABLE" });
+    },
+  });
+  await page.goto("/updates");
+  const entry = page.getByRole("tabpanel").getByRole("heading", {
+    name: "Cyberpunk 2077 Patch 1",
+  });
+  await expect(entry).toBeVisible();
+
+  // Follow Hollow Knight (as another tab would): a new request starts.
+  failing = true;
+  await page.evaluate(
+    ({ items, exportedAt }) => {
+      localStorage.setItem(
+        "backlog-guest-v1",
+        JSON.stringify({ version: 1, exportedAt, items }),
+      );
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: "backlog-guest-v1" }),
+      );
+    },
+    { items: [game, hades, hollow], exportedAt: now.toISOString() },
+  );
+  const pill = page
+    .getByRole("group", { name: "Show news for" })
+    .getByRole("button", { name: hollow.title });
+  try {
+    await expect(pill).toHaveAccessibleDescription("Loading patch notes count");
+    await expect(feedColumn(page).getByRole("note")).toHaveCount(0);
+    await expect(news(page).getByRole("status")).toHaveCount(0);
+    await expect(entry).toBeVisible();
+  } finally {
+    failure.release();
+  }
+
+  // The request fails (after its retry): the kept games are qualified and
+  // the new one is named, never left to read as quiet.
+  await expect(feedColumn(page).getByRole("note")).toHaveText(
+    "Steam news for Hollow Knight couldn’t be loaded.",
+    { timeout: 10_000 },
+  );
+  await expect(news(page).getByRole("status")).toHaveText(
+    "Couldn't refresh Cyberpunk 2077 and Hades at 12:00 PM · still showing their posts",
+  );
+  await expect(pill).toHaveAccessibleDescription(
+    "Patch notes count unavailable",
+  );
+  await expect(entry).toBeVisible();
 });

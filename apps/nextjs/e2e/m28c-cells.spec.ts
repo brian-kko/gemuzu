@@ -296,23 +296,32 @@ for (const width of [390, 1440]) {
         await input.press("Enter");
       };
       // Sets a new target from the price watch: typed where the field
-      // shows, nudged with the slider on phones.
+      // shows, tapped on the cells on phones. Returns the amount drafted.
       const saveFromWatch = async (value: string) => {
+        let drafted = value;
         if (width === 390) {
           // Phones set a target by tapping the cells (no number field).
           const surface = watch.locator(".target-cells-surface");
           const box = await surface.boundingBox();
           if (!box) throw new Error("Price watch cells are missing");
           await surface.tap({
-            position: { x: box.width * (value === "15" ? 0.2 : 0.3), y: 22 },
+            // Clear of the saved $25 handle, so the tap drafts a change.
+            position: { x: box.width * (value === "15" ? 0.2 : 0.12), y: 22 },
           });
+          drafted =
+            (await watch
+              .getByRole("slider", { name: "Target price" })
+              .getAttribute("aria-valuenow")) ?? "";
         } else {
           await watch
             .getByRole("spinbutton", { name: "Target price", exact: true })
             .fill(value);
         }
         await watch.getByRole("button", { name: "Save target" }).click();
+        return drafted;
       };
+      const saveButton = watch.getByRole("button", { name: "Save target" });
+      const cancelButton = watch.getByRole("button", { name: "Cancel" });
 
       // A: the card clears, then the price watch saves a target.
       await editCard("");
@@ -329,7 +338,6 @@ for (const width of [390, 1440]) {
       await expect(status).toContainText("Target cleared.");
       await expect(cardFeedback).toHaveText("");
 
-      if (width === 390) return;
       // C: a failed clear never comes back when the target returns to $25.
       await editCard("25");
       // Let the save land before the fixture starts rejecting.
@@ -352,15 +360,24 @@ for (const width of [390, 1440]) {
 
       // D: a failed save is superseded when the card saves the same amount.
       fixture.rejectClear = true;
-      await saveFromWatch("12");
+      const drafted = await saveFromWatch("12");
       await expect(status).toContainText("Couldn’t save. Please try again.");
       fixture.rejectClear = false;
-      await editCard("12");
+      await editCard(drafted);
       await expect(cardFeedback).toHaveText("Target saved.");
       await expect(status).not.toContainText("Couldn’t");
+      await expect(saveButton).toHaveCount(0);
+      await expect(cancelButton).toHaveCount(0);
+
+      // E: that draft is done; a later card change doesn't revive it.
+      await editCard("25");
+      await expect(cardFeedback).toHaveText("Target saved.");
       await expect(
-        watch.getByRole("button", { name: "Save target" }),
-      ).toHaveCount(0);
+        watch.getByText("Target $25.00", { exact: true }),
+      ).toBeVisible();
+      await expect(watch.getByText("Unsaved", { exact: true })).toHaveCount(0);
+      await expect(saveButton).toHaveCount(0);
+      await expect(cancelButton).toHaveCount(0);
     });
 
     test("disables Clear target when offline", async ({ page, context }) => {

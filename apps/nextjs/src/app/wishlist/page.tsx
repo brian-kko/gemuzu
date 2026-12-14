@@ -144,7 +144,21 @@ function WatchCard({
         isOwned: false,
         ...change,
       });
-      setMessage({ text: done, edit: recordEdit(item.steamAppId) });
+      setMessage({
+        text: done,
+        // A target it commits settles a matching draft in the price watch.
+        edit: recordEdit(
+          item.steamAppId,
+          "targetPrice" in change
+            ? {
+                cents:
+                  change.targetPrice === undefined
+                    ? undefined
+                    : toCents(change.targetPrice),
+              }
+            : undefined,
+        ),
+      });
       return true;
     } catch {
       setMessage({

@@ -45,6 +45,15 @@
     .heroDetails {
       grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
     }
+    /* A game you don't own waits on the store check. Its actions keep the
+       room of the usual result (Buy, the Steam comparison, then the Steam
+       page) from the first frame, so the hero doesn't move when prices land;
+       a game no store sells keeps that room too. The description sits
+       beside it, so it isn't dead space. */
+    .storeActions {
+      min-block-size: calc(41px + 8px + 21px + 8px + 41px);
+      align-content: flex-start;
+    }
   }
 
   .priceCard :global(.price-status) {

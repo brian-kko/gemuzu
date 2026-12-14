@@ -7,7 +7,7 @@ import { compareToSteam, toCents } from "@acme/validators";
 
 import type { useWishlistPriceChart } from "./price-chart";
 import { headerArt, price } from "./game-ui";
-import { recordEdit, useLatestEdit } from "./target-edits";
+import { committedSince, recordEdit, useLatestEdit } from "./target-edits";
 
 type CellsProps = ReturnType<typeof useWishlistPriceChart> & {
   pending: boolean;
@@ -51,6 +51,8 @@ interface Draft {
   error?: string;
   /** The completed save that error belongs to (see target-edits). */
   errorEdit?: number;
+  /** The game's latest completed save when the draft was made. */
+  since: number;
 }
 
 const savedVsSteam = "Saved vs Steam";
@@ -124,6 +126,20 @@ export function TargetCells({
     other?.steamAppId === game?.steamAppId && other?.title === game?.title;
   const activeDraft = game ? drafts[game.steamAppId] : undefined;
   const latestEdit = useLatestEdit(game?.steamAppId);
+  // A draft the game's card has since saved exactly is done. Forget it, so a
+  // later change from the card can't bring it back as unsaved.
+  const settled = Object.entries(drafts).flatMap(([key, draft]) =>
+    draft?.cents !== undefined &&
+    committedSince(Number(key), draft.since, draft.cents)
+      ? [key]
+      : [],
+  );
+  if (settled.length)
+    setDrafts((all) =>
+      Object.fromEntries(
+        Object.entries(all).filter(([key]) => !settled.includes(key)),
+      ),
+    );
   const saved = target === undefined ? undefined : toCents(target);
   const savedTargetLabel =
     saved === undefined
@@ -361,7 +377,7 @@ export function TargetCells({
     const id = game.steamAppId;
     selectGame(id);
     setFeedback(undefined);
-    setDrafts((all) => ({ ...all, [id]: { cents, input } }));
+    setDrafts((all) => ({ ...all, [id]: { cents, input, since: latestEdit } }));
   }
 
   function forget(steamAppId: number) {
@@ -406,7 +422,7 @@ export function TargetCells({
       setFeedback({
         game,
         text: cents === undefined ? "Target cleared." : "Target saved.",
-        edit: recordEdit(id),
+        edit: recordEdit(id, { cents }),
       });
     } catch {
       // The only Try again nearby re-checks prices, so a failed clear says
