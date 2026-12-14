@@ -33,8 +33,11 @@ export function usePickerMenus() {
 }
 
 /** Escape closes a picker and returns focus to its summary. */
-export const closeOnEscape = (event: React.KeyboardEvent<HTMLDetailsElement>) => {
-  if (event.key !== "Escape") return;
+export const closeOnEscape = (
+  event: React.KeyboardEvent<HTMLDetailsElement>,
+) => {
+  if (event.key !== "Escape" || !event.currentTarget.open) return;
+  event.preventDefault();
   event.currentTarget.open = false;
   event.currentTarget.querySelector("summary")?.focus();
 };
