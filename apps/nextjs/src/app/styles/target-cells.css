@@ -1,12 +1,12 @@
 /* Wishlist header: the price watch as segmented cells (target-cells.tsx).
-   Every row has a fixed height, so loading, offline and live states keep
-   the masthead still. Motion: the cells charge in when the game changes. */
+   Rows reserve space across loading, offline and live states.
+   The cells charge in when the game changes. */
 @layer components {
   .target-cells {
     --cells-control: 32px;
     display: grid;
     grid-template-rows:
-      var(--cells-control) 28px 16px 56px 16px 16px
+      var(--cells-control) minmax(28px, auto) minmax(16px, auto) 56px 16px 16px
       var(--cells-actions, 28px);
     row-gap: 4px;
     width: 100%;
@@ -130,14 +130,11 @@
   /* Today's price leads; the verdict sits under it. */
   .target-cells-price {
     display: flex;
-    align-items: baseline;
-    gap: 0 6px;
+    align-items: center;
     min-width: 0;
-    overflow: hidden;
     color: var(--muted-foreground);
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    line-height: 28px;
+    overflow-wrap: anywhere;
+    line-height: 1.1;
   }
 
   .target-cells-price strong {
@@ -158,17 +155,18 @@
     display: block;
     width: 160px;
     height: 20px;
-    align-self: center;
     border-radius: 4px;
     background: var(--muted);
   }
 
   .target-cells-verdict {
-    overflow: hidden;
     color: var(--muted-foreground);
     font-weight: 600;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
+  }
+
+  .target-cells-phone-hint {
+    display: none;
   }
 
   .target-cells-verdict[data-positive] {
@@ -211,11 +209,6 @@
     min-width: 0;
     border-radius: 2px;
     background: var(--muted);
-    /* Cells change colour softly as the target or price moves. */
-    transition:
-      background-color 160ms var(--ease-out),
-      box-shadow 160ms var(--ease-out),
-      opacity 160ms var(--ease-out);
   }
 
   .target-cell[data-kind="idle"] {
@@ -249,6 +242,18 @@
     .target-cells-cells > .target-cell {
       animation: target-cell-in 180ms var(--ease-out) calc(var(--i, 0) * 4ms)
         both;
+      /* Cells change colour softly while a target or price moves (owner's
+         request); it only runs during interaction, never while idle. */
+      transition:
+        background-color 160ms var(--ease-out),
+        box-shadow 160ms var(--ease-out),
+        opacity 160ms var(--ease-out);
+    }
+    .target-cells[data-dragging] .target-cells-cells > .target-cell {
+      transition-duration: 80ms;
+    }
+    .target-cells-verdict {
+      transition: color 200ms var(--ease-out);
     }
     /* The next game arrives from the side you browsed towards. */
     .watch-identity {
@@ -288,6 +293,10 @@
       animation: target-cell-glint 4.8s linear calc(var(--i, 0) * 45ms) infinite;
     }
 
+    .target-cells[data-idle] .target-cell::after {
+      animation-play-state: paused;
+    }
+
     .target-cells-steam,
     .target-cells-now,
     .target-cells-low-mark {
@@ -302,14 +311,6 @@
     .target-cells-swap {
       animation: target-cells-swap 220ms var(--ease-out) both;
     }
-
-    .target-cells-verdict {
-      transition: color 200ms var(--ease-out);
-    }
-  }
-
-  .target-cells[data-dragging] .target-cell {
-    transition-duration: 80ms;
   }
 
   @keyframes target-cell-glint {
@@ -512,11 +513,9 @@
 
   .target-cells-status {
     min-width: 0;
-    overflow: hidden;
     color: var(--muted-foreground);
     font-size: 12px;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
   }
 
   .target-cells-status:empty {
@@ -544,8 +543,16 @@
       --cells-actions: 44px;
     }
 
-    .target-cells-link {
+    .target-cells-actions
+      :is(.target-cells-save, .target-cells-cancel, .target-cells-link) {
+      min-width: 44px;
       min-height: 44px;
+    }
+
+    /* Grow the hit area equally above and below the drawn cells. */
+    .target-cells-surface {
+      top: 6px;
+      height: 44px;
     }
   }
 
@@ -555,6 +562,10 @@
       grid-template-columns: minmax(0, 1fr);
       gap: 8px;
       padding-block: 0;
+
+      @media (width >= 640px) {
+        gap: 20px;
+      }
     }
 
     .wishlist-page .page-heading:has(.target-cells) > .page-heading-visual {
@@ -567,41 +578,18 @@
   /* Phones: the cards keep their own target field and the colours are
      named by the verdict, so the number box and the key drop out. */
   @media (width <= 480px) {
-    /* Price and verdict share a row to keep the masthead short. */
+    /* The legend's row makes room for 48px of price and verdict. */
     .target-cells {
-      grid-template-columns: minmax(0, 1fr) auto;
       grid-template-rows:
-        var(--cells-control) 28px 56px 16px
+        var(--cells-control) minmax(28px, auto) minmax(16px, auto) 56px 16px
         var(--cells-actions);
-      column-gap: 8px;
     }
 
-    .target-cells > *,
-    .target-cells-low {
-      grid-column: 1 / -1;
+    .target-cells-phone-hint {
+      display: inline;
     }
 
-    .target-cells > .target-cells-price {
-      grid-column: 1;
-    }
-
-    .target-cells > .target-cells-verdict {
-      grid-row: 2;
-      grid-column: 2;
-      align-self: center;
-      max-width: 48vw;
-    }
-
-    /* Without a live price the status line says it all. */
-    .target-cells:not([data-live]) > .target-cells-price {
-      display: none;
-    }
-
-    .target-cells:not([data-live]) > .target-cells-verdict {
-      grid-column: 1 / -1;
-      max-width: none;
-    }
-
+    .target-cells-wide-hint,
     .target-cells-actions input,
     .target-cells-legend {
       display: none;
