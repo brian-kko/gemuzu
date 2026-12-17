@@ -213,19 +213,22 @@ function GroupedNews({
   items,
   titles,
   newSince,
+  asOf,
   impliedCategory,
   level = 3,
 }: {
   items: NewsItem[];
   titles?: Map<number, string>;
   newSince?: number;
+  asOf?: number;
   impliedCategory?: NewsItem["category"];
   /** Heading level for date groups: 2 when the page has no section heading. */
   level?: 2 | 3;
 }) {
   const GroupHeading = level === 2 ? "h2" : "h3";
   const [showOlder, setShowOlder] = useState(false);
-  const [now] = useState(() => Date.now());
+  const [mountedAt] = useState(() => Date.now());
+  const now = asOf ?? mountedAt;
   const recent = items.filter(
     (item) => now - item.publishedAt.getTime() < olderThan,
   );
@@ -273,6 +276,8 @@ export function NewsTabs({
   newSince,
   level,
   children,
+  notice,
+  asOf,
   tab: controlledTab,
   onTabChange,
   countSince,
@@ -283,6 +288,8 @@ export function NewsTabs({
   newSince?: number;
   level?: 2 | 3;
   children?: React.ReactNode;
+  notice?: React.ReactNode;
+  asOf?: number;
 } & NewsTabControls) {
   const [localTab, setLocalTab] = useState<NewsTab>("patches");
   const tab = controlledTab ?? localTab;
@@ -350,6 +357,7 @@ export function NewsTabs({
         </div>
         {children}
       </div>
+      {notice}
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
         {visible?.length ? (
           <GroupedNews
@@ -358,6 +366,7 @@ export function NewsTabs({
             impliedCategory={tab === "patches" ? "patch_note" : undefined}
             titles={titles}
             newSince={newSince}
+            asOf={asOf}
             level={level}
           />
         ) : (
@@ -368,6 +377,46 @@ export function NewsTabs({
         )}
       </div>
     </section>
+  );
+}
+
+export function FeedUnavailable({
+  offline = false,
+  from = "Steam",
+  retry,
+  checking = false,
+}: {
+  offline?: boolean;
+  from?: "Steam" | "Riot Games";
+  retry: () => void;
+  checking?: boolean;
+}) {
+  return (
+    <div role={offline ? "status" : "alert"} className="offline-panel">
+      {offline ? (
+        <p>
+          <strong>You&apos;re offline.</strong> News loads when you reconnect.
+        </p>
+      ) : (
+        <>
+          <p>
+            <strong>{from} news didn&apos;t load.</strong> Your games, filters
+            and read state are saved; posts appear as soon as {from} responds.
+          </p>
+          <button
+            type="button"
+            className="action secondary"
+            // aria-disabled keeps focus on the button while the check runs.
+            aria-disabled={checking}
+            onClick={() => {
+              if (!checking) retry();
+            }}
+          >
+            {checking ? "Checking…" : "Try again"}
+          </button>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -393,20 +442,7 @@ function FeedStatus({
       </p>
     );
   if (pending) return <p role="status">Loading {from} news…</p>;
-  if (error)
-    return (
-      // A designed outage state, not one line floating in empty space.
-      <div role="alert" className="offline-panel">
-        <p>
-          <strong>{from} news didn’t load.</strong> Your games, filters and read
-          state are saved; posts appear as soon as {from} responds.
-        </p>
-        <button className="action secondary" onClick={retry}>
-          Try again
-        </button>
-      </div>
-    );
-  return null;
+  return error ? <FeedUnavailable from={from} retry={retry} /> : null;
 }
 
 /** One game's news, with an option to include community and press posts. */
@@ -475,14 +511,26 @@ export function BacklogFeed({
 }
 
 /** Official posts across several games, newest first. */
+export function collectionFeedOptions(
+  trpc: ReturnType<typeof useTRPC>,
+  steamAppIds: number[],
+  limit = 60,
+) {
+  return trpc.backlog.getCollectionFeed.queryOptions(
+    { steamAppIds: steamAppIds.slice(0, 24), limit },
+    { enabled: steamAppIds.length > 0, staleTime: 5 * 60 * 1000 },
+  );
+}
+
 export function useCollectionFeed(steamAppIds: number[], limit = 60) {
   const trpc = useTRPC();
-  return useQuery(
-    trpc.backlog.getCollectionFeed.queryOptions(
-      { steamAppIds: steamAppIds.slice(0, 24), limit },
-      { enabled: steamAppIds.length > 0, staleTime: 5 * 60 * 1000 },
-    ),
-  );
+  return useQuery(collectionFeedOptions(trpc, steamAppIds, limit));
+}
+
+/** Up to two names, else a count. */
+export function gameList(ids: number[], titles: Map<number, string>) {
+  if (ids.length > 2) return `${ids.length} games`;
+  return ids.map((id) => titles.get(id) ?? "a game").join(" and ");
 }
 
 /** Drops posts about a sequel that Steam cross-posted to the original game. */
@@ -498,21 +546,33 @@ export function FeedGaps({
   unavailable,
   titles,
   retry,
+  checking = false,
 }: {
   unavailable: number[];
   titles: Map<number, string>;
-  retry: () => void;
+  retry?: () => void;
+  checking?: boolean;
 }) {
   if (!unavailable.length) return null;
-  const names = unavailable.map((id) => titles.get(id) ?? `app ${id}`);
   return (
     <p className="source-notice" role="note">
-      Steam news for{" "}
-      {names.length > 2 ? `${names.length} games` : names.join(" and ")}{" "}
-      couldn’t be loaded.{" "}
-      <button className="text-link" onClick={retry}>
-        Try again
-      </button>
+      Steam news for {gameList(unavailable, titles)} couldn’t be loaded.
+      {retry && (
+        <>
+          {" "}
+          <button
+            type="button"
+            className="text-link"
+            // aria-disabled keeps focus on the button while the check runs.
+            aria-disabled={checking}
+            onClick={() => {
+              if (!checking) retry();
+            }}
+          >
+            {checking ? "Checking…" : "Try again"}
+          </button>
+        </>
+      )}
     </p>
   );
 }

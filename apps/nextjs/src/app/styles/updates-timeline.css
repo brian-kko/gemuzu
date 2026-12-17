@@ -8,9 +8,19 @@
     margin: 0;
   }
 
-  /* Holds the trace's height while the feed loads, so nothing shifts. */
+  .updates-timeline,
   .updates-timeline-space {
-    height: 169px;
+    --timeline-height: 169px;
+  }
+  .updates-timeline-space,
+  .updates-timeline[data-unavailable] {
+    height: var(--timeline-height);
+  }
+  .updates-timeline[data-unavailable] {
+    align-content: start;
+  }
+  .updates-timeline[data-unavailable] .hud-kicker {
+    color: var(--muted-foreground);
   }
 
   /* Three steady lines, so moving between blips never shifts the trace. */
@@ -19,6 +29,7 @@
   }
   .updates-timeline-post {
     display: grid;
+    min-width: 0;
     gap: 3px;
   }
   .updates-timeline-title {
@@ -37,6 +48,12 @@
     gap: 4px 14px;
     color: var(--muted-foreground);
     font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  .updates-timeline-post:where(:not([data-locked], [data-focused]))
+    .updates-timeline-action:where(:not(:focus)),
+  .updates-timeline-picker {
+    display: none;
   }
 
   .updates-timeline-stage {
@@ -87,9 +104,9 @@
     background: color-mix(in srgb, var(--muted-foreground) 80%, transparent);
   }
   /* The tab you're reading leads; the other kind steps back. */
-  .updates-timeline[data-tab="patches"]
+  :where(.updates-timeline[data-tab="patches"])
     .updates-timeline-blip[data-kind="event"],
-  .updates-timeline[data-tab="events"]
+  :where(.updates-timeline[data-tab="events"])
     .updates-timeline-blip[data-kind="patch"] {
     opacity: 0.7;
   }
@@ -103,7 +120,7 @@
     background: var(--signal);
   }
   .updates-timeline-stage:has(.is-locked)
-    .updates-timeline-blip:not(.is-locked) {
+    .updates-timeline-blip:not(.is-locked, .is-focused-post) {
     opacity: 0.4;
   }
   .updates-timeline-blip.is-locked {
@@ -119,6 +136,16 @@
     border-radius: 2px;
     color: var(--foreground);
     outline: 2px solid var(--signal);
+    outline-offset: 2px;
+  }
+  .updates-timeline-stage .is-focused-post {
+    opacity: 1;
+    outline: 2px solid var(--foreground);
+    outline-offset: 2px;
+  }
+  .updates-timeline-stage .is-selected:not(.is-focused-post) {
+    opacity: 1;
+    outline: 1px solid var(--signal);
     outline-offset: 2px;
   }
   .updates-timeline-more {
@@ -161,14 +188,65 @@
   }
 
   @media (min-width: 768px) {
-    .updates-timeline {
+    .updates-timeline,
+    .updates-timeline-space {
       width: 320px;
     }
   }
   @media (min-width: 1024px) {
     .updates-timeline {
       --blip: 10px;
+    }
+    .updates-timeline,
+    .updates-timeline-space {
       width: 420px;
+    }
+  }
+
+  @media (pointer: coarse), (max-width: 480px) {
+    .updates-timeline,
+    .updates-timeline-space {
+      --timeline-height: 209px;
+    }
+    .updates-timeline-readout {
+      position: relative;
+      min-height: 106px;
+    }
+    .updates-timeline-meta {
+      display: grid;
+      justify-items: start;
+      gap: 0;
+    }
+    .updates-timeline .updates-timeline-post .updates-timeline-action,
+    .updates-timeline .updates-timeline-picker {
+      display: flex;
+      align-items: center;
+    }
+    .updates-timeline-action {
+      min-width: 44px;
+      min-height: 44px;
+    }
+    .updates-timeline-picker {
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      gap: 4px;
+    }
+    .updates-timeline-picker button {
+      display: grid;
+      min-width: 44px;
+      min-height: 44px;
+      place-items: center;
+      border: 1px solid var(--control-border);
+      border-radius: 6px;
+      color: var(--foreground);
+    }
+    .updates-timeline-picker button:focus-visible {
+      outline: 2px solid var(--signal);
+      outline-offset: 2px;
+    }
+    .updates-timeline-stage .is-selected:not(.is-focused-post) {
+      outline-width: 2px;
     }
   }
 
@@ -188,9 +266,6 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .updates-timeline-blip {
-      animation: timeline-fade 200ms ease-out backwards;
-    }
     .updates-timeline-blip.is-locked {
       translate: none;
     }
@@ -207,11 +282,6 @@
       transform: translateY(3px);
     }
   }
-  @keyframes timeline-fade {
-    from {
-      opacity: 0;
-    }
-  }
 
   /* A post the trace jumped to flashes once in the feed. */
   .news-entry {
@@ -224,8 +294,13 @@
     border: 2px solid var(--signal);
     border-radius: 10px;
     pointer-events: none;
-    opacity: 0;
-    animation: post-flash 1100ms var(--ease-out);
+    opacity: 1;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .news-entry[data-flash]::after {
+      opacity: 0;
+      animation: post-flash 1100ms var(--ease-out);
+    }
   }
   @keyframes post-flash {
     15%,

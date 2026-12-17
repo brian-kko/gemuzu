@@ -3921,7 +3921,7 @@ for (const width of [390, 840, 1024, 1440]) {
     }
     await expect(gauge).toHaveAttribute("aria-busy", "false");
     await expect(gauge.getByRole("status")).toHaveText(
-      "Prices return when stores respond.",
+      "Your $25.00 target is saved",
     );
     await expect(gaugeTrack).toBeVisible();
     const slider = gauge.getByRole("slider", { name: "Target price" });
@@ -4268,7 +4268,7 @@ for (const scenario of [
         "Offline · price unavailable",
       );
       await expect(page.locator(".summary-line")).toHaveText(
-        "You’re offline. Your targets are saved.",
+        "You’re offline. Reconnect to check prices.",
       );
       await page.evaluate(() => {
         Object.defineProperty(navigator, "onLine", {
@@ -4293,7 +4293,7 @@ for (const scenario of [
       const gauge = page.getByRole("group", { name: "Price watch" });
       if (scenario === "unavailable") {
         await expect(gauge.getByRole("status")).toHaveText(
-          "Prices return when stores respond.",
+          "Your $25.00 target is saved",
         );
         await expect(gauge.locator(".target-cells-row")).toBeVisible();
         await expect(gauge.locator(".target-cells-handle")).toHaveCount(1);
@@ -4306,7 +4306,7 @@ for (const scenario of [
       }
       if (outage) {
         await expect(page.locator(".summary-line")).toHaveText(
-          "Couldn’t reach the stores just now. Your targets are saved.",
+          "Couldn’t reach the stores just now.",
         );
         await expect(
           page
@@ -4625,8 +4625,9 @@ test("signed in library uses account data and exports the server backup", async 
   await page
     .getByLabel("Target price for Cyberpunk 2077", { exact: true })
     .press("Tab");
+  // A blank field clears the target, and says so (M2.8d).
   await expect(page.locator(".watch-card .save-feedback")).toHaveText(
-    "Target saved.",
+    "Target cleared.",
   );
   await page.reload();
   await expect(page.locator('.watch-card [data-field="target"]')).toContainText(
@@ -5173,15 +5174,13 @@ test("Deals shows Steam specials during a store outage and keeps the selected st
   await mockDealResults(page, offers, {}, true, { coverage: "steam" });
   await page.goto("/deals?stores=25");
   const note = page.getByRole("note").filter({
-    hasText: "Other stores are unreachable. Showing Steam's current sales.",
+    hasText: "Other stores are unreachable.",
   });
   await expect(note).toBeVisible();
   await expect(page.locator(".store-picker-static")).toBeVisible();
   await expect(page).toHaveURL(/stores=25/);
   await expect(page.locator(".store-picker")).toHaveCount(0);
-  await expect(page.locator(".deals-stat-coverage")).toHaveText(
-    "Other stores unreachable",
-  );
+  await expect(page.locator(".deals-stat-coverage")).toHaveCount(0);
   await expect(page.locator(".deal-ledger-header")).toHaveText("Steam price");
   await expect(
     page.locator(
@@ -5248,8 +5247,8 @@ test("a Steam-only title search counts search results, not sales", async ({
   await expect(status).toContainText("Steam prices");
   await expect(status).toContainText(/\d+ search results?/);
   await expect(status).not.toContainText("on sale");
-  await expect(page.getByRole("note")).toContainText(
-    "Showing Steam search results.",
+  await expect(status.getByRole("note")).toContainText(
+    "Other stores are unreachable.",
   );
 });
 
@@ -5277,20 +5276,16 @@ test("Deals says when it will next ask paused stores instead of offering a retry
     hour: "numeric",
     minute: "2-digit",
   }).format(pausedUntil);
-  const note = page.getByRole("note");
+  const status = page.locator(".deals-fallback-status");
+  const note = status.getByRole("note");
   await expect(note).toContainText(
-    `Other stores are rate-limiting us. Showing Steam's current sales. Next check about ${time}.`,
+    `Other stores are rate-limiting us. Next check about ${time}.`,
   );
   await expect(page.getByRole("button", { name: /^Try again/ })).toHaveCount(0);
-  // The masthead says what the page is now, instead of an empty radar slot.
-  await expect(page.locator(".deals-fallback-status")).toContainText(
-    "Steam sales",
-  );
-  await expect(page.locator(".deals-fallback-status")).toContainText(
-    `Other stores · next check about ${time}`,
-  );
-  // Said once at this width: the status block has it, the banner doesn't.
-  await expect(note.locator(".deals-banner-next")).toBeHidden();
+  await expect(status).toContainText("Steam sales");
+  await expect(
+    page.locator(".deals-steam-banner .deals-banner-next"),
+  ).toBeHidden();
   // The deepest cuts fill the masthead and link to their rows.
   const cuts = page.locator(".deals-fallback-cuts a");
   // Up to three; this fixture has two offers with a Steam app.
@@ -5687,6 +5682,12 @@ for (const width of [390, 1440]) {
       path: testInfo.outputPath("search.png"),
       caret: "initial",
     });
+    const search = page.getByRole("dialog").getByLabel("Search games");
+    await search.press("Control+k");
+    await expect(search).toHaveValue("Dota");
+    await search.fill("D");
+    await expect(page.getByText("Type at least two characters.")).toBeVisible();
+    await expect(page.getByRole("dialog").getByRole("listitem")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).not.toBeVisible();
     await expect(
@@ -5912,6 +5913,64 @@ test("imported Riot wishlist entries follow updates without price targets or Ste
   await expect(libraryGame.locator('a[href^="steam://"]')).toHaveCount(0);
 });
 
+test("a long account name leaves every navigation link reachable", async ({
+  page,
+}) => {
+  await page.context().addCookies([sessionCookie]);
+  await page.addInitScript(() => {
+    window.__TAURI__ = { core: { invoke: () => Promise.resolve() } };
+  });
+  const name = "LongPlayerName".repeat(5);
+  await page.route("**/api/auth/get-session**", (route) =>
+    route.fulfill({
+      json: { ...signedInSession, user: { ...signedInSession.user, name } },
+    }),
+  );
+  await page.goto("/library");
+  await expect(page.locator(".nav-user")).toHaveText(name);
+  for (const width of [1024, 1200, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(page.getByRole("button", { name: "Sign out" })).toBeInViewport(
+      { ratio: 1 },
+    );
+    const updates = page.getByTestId("nav-updates");
+    await updates.click({ trial: true });
+    const link = await updates.boundingBox();
+    const badge = await page.locator(".companion-badge").boundingBox();
+    if (!link || !badge) throw new Error("Missing desktop navigation");
+    expect(link.x + link.width).toBeLessThanOrEqual(badge.x);
+  }
+});
+
+test("phone collection searches recover from long queries without losing focus", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto("/library?status=completed");
+  const filters = page.getByRole("group", { name: "Filter by status" });
+  const completed = filters.getByRole("button", { name: /Completed/ });
+  await expect(completed).toHaveAttribute("aria-pressed", "true");
+  await expect(completed).toBeInViewport({ ratio: 1 });
+
+  for (const collection of ["library", "wishlist"]) {
+    if (collection === "wishlist") await page.goto("/wishlist");
+    const search = page.getByLabel(`Find in your ${collection}`, {
+      exact: true,
+    });
+    await search.fill("x".repeat(100));
+    const reset = page.getByRole("button", { name: "Show all games" });
+    await expect(reset).toBeVisible();
+    const empty = page.locator(".empty-state").filter({ has: reset });
+    expect(await empty.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+    await reset.click();
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("");
+    await expect(reset).toHaveCount(0);
+  }
+});
+
 test("deal filter pickers open one at a time and close on outside click or Escape", async ({
   page,
 }) => {
@@ -5933,6 +5992,14 @@ test("deal filter pickers open one at a time and close on outside click or Escap
   await page.keyboard.press("Escape");
   await expect(more).not.toHaveAttribute("open");
   await expect(page.locator(".more-filters summary")).toBeFocused();
+  // Tab stays inside an open picker until focus crosses its boundary.
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(more).toHaveAttribute("open", "");
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(stores.locator("summary")).toBeFocused();
+  await expect(more).not.toHaveAttribute("open");
 });
 
 test("Home price watch expires while the tab stays online", async ({
@@ -7968,9 +8035,11 @@ test("Price watch fits the 390px Wishlist masthead with 44px touch targets", asy
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   const masthead = await page.locator(".page-heading").boundingBox();
   if (!masthead) throw new Error("Wishlist masthead is missing");
-  // Eyebrow, title, description and the price watch (game picker, price
-  // and verdict on one row, cells, low, actions).
-  expect(masthead.height).toBeLessThanOrEqual(390);
+  // Eyebrow, title, description and the price watch (game picker, price,
+  // verdict, cells, low, actions). M2.8 gave the price and seller their own
+  // line with the verdict below (a steady two-line area, so long store names
+  // never clip), which costs one 16px row: 383 → 403px.
+  expect(masthead.height).toBeLessThanOrEqual(404);
   for (const control of [
     pin,
     gauge.getByRole("button", { name: "Previous game" }),

@@ -1,6 +1,6 @@
 # UI/UX council brief
 
-Two reviewers (Opus and astra, the Codex `gpt-6.2-astra` model) score Gemuzu
+Two reviewers (Opus and astra, the Codex `gpt-6.3-astra` model from M2.8 on) score Gemuzu
 independently against [`RUBRIC.md`](RUBRIC.md), using the latest audit
 (`pnpm --filter @acme/nextjs ux:audit` → `ux/report/`). The work ships only
 when **both** give **≥ 9.5/10**. Be demanding and specific; 9.5 means you'd
@@ -890,3 +890,113 @@ dialog, results and menus contain overscroll; radar dots enter from 0.9; the
 1024–1279 ledger gives "♥ Wishlisted ▾" room (224/108 px); the 768 strip
 leads with the target gap; the navbar mark's viewBox is cropped to the
 cartridge.
+
+**PRs #26–#37 (2026-12-08 to 2026-12-13).** These landed the header redesign:
+- the Deals HUD radar;
+- the Wishlist segmented price cells;
+- the Home health bar;
+- the Updates 30-day timeline;
+- the Library deck that follows the filters;
+- the small cartridge mark;
+- the page polish pass.
+
+The owner's decisions are in "Owner decisions" above and in the M2.8 brief.
+
+**M2.8 milestone (2026-12-13, `main` at `7b2a415`): below the 9.5 floor.**
+- **Audit:** all 15 gates pass, from 124 captures and 96 checks, replaying `cheapshark-429`.
+- **Opus 9.4** (9.445, all gates pass, 3 blocking fixes): `ux/reviews/opus-m28.md`.
+- **astra 9.0** (9.28, capped by the a11y, layout, states and touch gates; 6 blocking fixes): `ux/reviews/astra-m28.md`. This was its first round on `gpt-6.3-astra`.
+- **What both reviewers say:** the redesign is the strongest identity yet (keep it); the regressions are in the new interactive states.
+
+The fixes went to four `gpt-6.2-sol` workers. Specs are in the session scratchpad; branches `codex/m28-{radar,cells,updates,home-deals}`, merged into `feat/m28-fixes`:
+- **radar:**
+  - pseudo-elements pause off screen and in hidden tabs;
+  - no bracket blink after a dismissal;
+  - no ripple when the radar is hidden;
+  - the dollar leader is reserved among the 30 contacts;
+  - Escape dismisses a mouse lock;
+  - legend, ring label and ring contrast nits.
+- **cells:**
+  - the glint pauses;
+  - 44 px Save, Cancel and cell hit area on phones;
+  - phone copy, "Target cleared", a $0 target reads "Free";
+  - the phone price and seller get their own line;
+  - "Now · Steam" when the two prices are equal.
+- **updates:**
+  - keyboard focus stays visible after Escape;
+  - the figure is the hover/tap boundary;
+  - 44 px previous/next on phones;
+  - one 30-day cutoff;
+  - the timeline follows the selected game;
+  - "Recent activity unavailable" when coverage fails.
+- **home-deals:**
+  - the health bar's lime marks *completed*, with "% cleared" on its own row;
+  - the Steam fallback states the next check once at 640–899 px, without the blank band.
+
+Phones still have no radar: both reviewers advise keeping it off phones (Opus suggests at most a 56–64 px decorative scope beside the heading). That decision is the owner's.
+
+**M2.8 closed (2026-12-14).** Five fix rounds after the M2.8 review.
+- **Final scores,** both on the same build, `feat/m28-fixes` at `831758f`, with all gates passing and no blocking fixes:
+  - astra **9.6** (9.585, `ux/reviews/astra-m28f.md`);
+  - Opus **9.6** (9.61, `ux/reviews/opus-m28f.md`).
+- **The path:**
+
+  | Round | Opus | astra |
+  |---|---|---|
+  | M2.8 | 9.4 | 9.0, capped by a11y/layout/states/touch |
+  | b | 9.4 | 9.4 |
+  | c | 9.6 | 9.0, capped by states |
+  | d | 9.6 | 9.0, capped by states |
+  | e | 9.6 | 9.0, capped by states |
+  | f | 9.6 | 9.6 |
+
+- **What closed it:**
+  - the radar pauses fully off screen, its lock zooms instead of popping, and the dollar leader is kept;
+  - price-watch cells fade by opacity, never exceed 40 cells, and are 44 px on touch;
+  - the Updates timeline works by keyboard and touch, and keeps readable posts through outages: per game, across navigation and partial responses, with a named, timed refresh notice;
+  - the price watch and the game's card share one save sequence (`target-edits.ts`);
+  - Home's health bar lights completed games;
+  - the Deals fallback states things once.
+- **Follow-ups (nits, not blocking), from both final reviews:**
+  - a failed *request* for a newly followed game should name it and show "Loading" in the rail while it loads;
+  - the try count should survive Back and be kept per game (`dataUpdateCount + errorUpdateCount`, module scope);
+  - one vacuous assertion (`m28c-updates.spec.ts:243`);
+  - phone coverage of edit sequences C/D;
+  - an obsolete numeric draft after the card commits the same value;
+  - Library at 1024 px;
+  - CLS headroom.
+
+
+**M2.8 follow-ups (2026-12-14), after the closure at `831758f`.** The nits from both final reviews:
+- **A newly followed game:** `readCollection` now tells a loading request from a failed one.
+  - While the first request for a new game list loads, there's no gap line and its pill reads "Loading patch notes count".
+  - If the request fails, FeedGaps names the game ("Steam news for Hollow Knight couldn’t be loaded.") beside the kept games' notice, and the pill reads "count unavailable".
+- **Try counts:** kept per game and per view (collection or single game) in module scope, beside the kept posts.
+  - Each completed check is identified by the query's own `dataUpdateCount + errorUpdateCount`, so the count works with a frozen clock and survives Back.
+  - The notice shows the highest count among the stale games, never another view's.
+- **Notice wording:**
+  - "showing … posts" only when kept posts are on screen in the current tab, after the sequel and community filters;
+  - a read in the same minute as the attempt drops the second time ("· still showing its posts");
+  - times don't break across lines;
+  - "Checking…" is at 0.7 opacity (4.5:1+ in light);
+  - FeedGaps and the notice share one `gameList` naming rule.
+- **Server guard:** the kept store and the counts write nothing on the server.
+- **Wishlist:**
+  - successful saves record the target they committed (`target-edits.ts`);
+  - a price-watch draft that the card has since saved exactly is forgotten, so a later card change can't revive it as Unsaved;
+  - the edit-sequence test runs C, D and the new revival case E at 390 px too, and asserts Save and Cancel are both gone.
+- **Library at 1024 px:**
+  - "Paid $29.99" and "not confirmed" no longer split;
+  - narrow cards (a `library-card` container under 300 / 276 px) tighten Launch's padding and the action gap, so Launch, View game and Remove share one row at every width from 680 to 1440.
+- **CLS:**
+  - **Game page:** the hero reserves the usual store-check result's room (Buy, comparison, Steam page) for games you don't own from 640 px. Deadlock 0.086 → 0.015 and Hades 0.042 → 0.008 at 1024 (dev-server probe); a game no store sells keeps that room below its Steam page button.
+  - **Still open:** the empty-collection mastheads. The server renders the sample games because it can't read the browser's saved collection, and the client then swaps in the empty state. That needs a pre-paint guest-state hint (like the theme script), not a nit fix.
+- **Tests:**
+  - the vacuous assertion at `m28c-updates.spec.ts:243` now waits for the response and expects "(2 tries)";
+  - new: a retry right after Back, a read from another day and an Events tab without kept posts, and a newly followed game's load then failure.
+  - Each new assertion was checked to fail with its fix disabled.
+- **Still open from the reviews** (not in the follow-up list):
+  - audit captures of the new states;
+  - Home's What changed and the navbar dot don't read the kept store;
+  - the Wishlist's optimistic status during signed-in saves, and an error variant for `.save-feedback`;
+  - the carried-over Deals, radar and timeline nits.

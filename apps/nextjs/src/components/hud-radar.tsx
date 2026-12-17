@@ -1,7 +1,7 @@
 "use client";
 
 import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import type { ComparedDeal } from "./deal-cards";
@@ -16,7 +16,7 @@ const plotRadius = centre - 16;
 const introMs = 1800;
 /** Hover rests this long on a new contact before the lock moves to it. */
 const hoverIntentMs = 70;
-/** Up to this many contacts are plotted (the deepest discounts). */
+/** Up to this many contacts are plotted, including the dollar leader. */
 const maxContacts = 30;
 /** The narrowest a store's sector gets, however few deals it has. */
 const minSpan = (45 * Math.PI) / 180;
@@ -83,7 +83,7 @@ const labelFor = (contact: Contact) =>
  * within its store's sector each contact takes the free angle farthest from
  * its neighbours, so dense stores spread out instead of piling up.
  */
-function plot(groups: ComparedDeal[]) {
+function plot(groups: ComparedDeal[], biggest: string | undefined) {
   const counts = new Map<string, { count: number; id: string }>();
   const all = groups.flatMap(({ key, deal, comparison }) => {
     if (comparison.kind !== "cheaper" && comparison.kind !== "same") return [];
@@ -106,9 +106,12 @@ function plot(groups: ComparedDeal[]) {
       },
     ];
   });
-  const raw = [...all]
-    .sort((a, b) => b.fraction - a.fraction)
-    .slice(0, maxContacts);
+  all.sort((a, b) => b.fraction - a.fraction);
+  const raw = all.slice(0, maxContacts);
+  const dollarLeader = all.find((contact) => contact.key === biggest);
+  const leaderOutsideCut =
+    dollarLeader !== undefined && !raw.includes(dollarLeader);
+  if (leaderOutsideCut) raw[maxContacts - 1] = dollarLeader;
   const named = [...counts]
     .sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0]))
     .slice(0, counts.size > 4 ? 3 : 4)
@@ -220,6 +223,7 @@ function plot(groups: ComparedDeal[]) {
     start,
     scale,
     hidden: all.length - raw.length,
+    leaderOutsideCut,
   };
 }
 
@@ -231,6 +235,8 @@ function readColors(element: HTMLElement) {
     signal: read("--signal", "#c8ed78"),
     muted: read("--muted-foreground", "#b6bcad"),
     line: read("--border", "#2c3227"),
+    ring: read("--control-border", "#77816c"),
+    ringAlpha: Number(read("--radar-ring-alpha", "0.35")),
   };
 }
 
@@ -249,20 +255,20 @@ function drawScope(
   el.height = Math.round(size * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, size, size);
-  const { signal, muted, line } = colors;
+  const { signal, muted, line, ring, ringAlpha } = colors;
   const c = centre;
   const R = plotRadius;
 
   ctx.lineWidth = 1;
-  ctx.font = "10px ui-monospace, SFMono-Regular, monospace";
+  ctx.font = "11px ui-monospace, SFMono-Regular, monospace";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   for (const f of [0.9, 0.75, 0.5, 0]) {
     const r = ringFor(f) * R;
     ctx.beginPath();
     ctx.setLineDash(f === 0 ? [] : [2, 4]);
-    ctx.strokeStyle = f === 0 ? muted : line;
-    ctx.globalAlpha = f === 0 ? 0.4 : 1;
+    ctx.strokeStyle = f === 0 ? muted : ring;
+    ctx.globalAlpha = f === 0 ? 0.4 : ringAlpha;
     ctx.arc(c, c, r, 0, tau);
     ctx.stroke();
   }
@@ -294,7 +300,7 @@ function drawScope(
     ctx.globalCompositeOperation = "destination-out";
     ctx.fillRect(x - 14, y - 6, 28, 12);
     ctx.globalCompositeOperation = "source-over";
-    ctx.globalAlpha = 0.75;
+    ctx.globalAlpha = 0.9;
     ctx.fillStyle = muted;
     ctx.fillText(`−${fraction * 100}%`, x, y);
     ctx.globalAlpha = 1;
@@ -314,6 +320,38 @@ function drawScope(
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
+}
+
+/** New contacts and resumed flares use the sweep's clock. */
+function syncScan(scope: HTMLElement) {
+  if (scope.closest(".hud-radar[data-idle]")) return;
+  const animations = scope
+    .getAnimations({ subtree: true })
+    .filter((animation) => animation instanceof CSSAnimation);
+  const sweep = animations.find(
+    ({ animationName }) => animationName === "hud-sweep",
+  );
+  if (!sweep) return;
+  // CSS resumes the sweep on the next frame, when its start time is resolved.
+  void sweep.ready.then(
+    () => {
+      if (!scope.isConnected || scope.closest(".hud-radar[data-idle]")) return;
+      const origin = sweep.startTime;
+      if (origin === null) return;
+      for (const animation of animations) {
+        if (
+          animation.animationName === "hud-dot-flare" ||
+          animation.animationName === "hud-dot-in" ||
+          animation.animationName === "hud-sweep-intro"
+        ) {
+          if (animation.startTime !== origin) animation.startTime = origin;
+        }
+      }
+    },
+    () => {
+      // The sweep can be cancelled by reduced motion or unmounting.
+    },
+  );
 }
 
 /**
@@ -349,9 +387,9 @@ export function HudRadar({
   /** Key of the biggest dollar saving. */
   biggest?: string;
 }) {
-  const { contacts, sectors, start, scale, hidden } = useMemo(
-    () => plot(groups),
-    [groups],
+  const { contacts, sectors, start, scale, hidden, leaderOutsideCut } = useMemo(
+    () => plot(groups, biggest),
+    [groups, biggest],
   );
   const best = contacts.find((c) => c.key === biggest);
   const [active, setActive] = useState<string>();
@@ -370,6 +408,7 @@ export function HudRadar({
   const intent = useRef<{ key: string; timer: number }>(null);
   const bestRef = useRef(best);
   const activeContact = contacts.find((c) => c.key === active);
+  const locked = Boolean(activeContact);
   const lockOn = activeContact ?? best;
   const tabStop = activeContact ?? best ?? contacts[0];
 
@@ -398,7 +437,7 @@ export function HudRadar({
       theme.disconnect();
       zoom.removeEventListener("change", paint);
     };
-  }, [sectors, scale, selectedStore]);
+  }, [sectors, scale, selectedStore, intro.id]);
 
   // Reset filters asks for a fresh scan, now or when the radar next mounts.
   useEffect(() => {
@@ -416,12 +455,14 @@ export function HudRadar({
   useEffect(() => {
     if (!intro.play) return;
     introRun.scan = introRun.requested;
+    figure.current?.removeAttribute("data-intro-done");
+    let live = true;
     const target = bestRef.current;
     const ping = window.setTimeout(
       () => {
         const contact = bestRef.current;
         const box = scope.current?.getBoundingClientRect();
-        if (!contact || !box) return;
+        if (document.hidden || !contact || !box?.width || !box.height) return;
         const x = box.left + contact.x;
         const y = box.top + contact.y;
         if (y < -40 || y > window.innerHeight + 40) return;
@@ -438,37 +479,56 @@ export function HudRadar({
     );
     const done = window.setTimeout(() => {
       introRun.played = true;
+      const lockIn = figure.current
+        ?.querySelector(".hud-radar-lock")
+        ?.getAnimations()
+        .find(
+          (animation) =>
+            animation instanceof CSSAnimation &&
+            animation.animationName === "hud-lock-in",
+        );
+      const finish = () => {
+        if (live) figure.current?.setAttribute("data-intro-done", "");
+      };
+      // A late contact may still be zooming in or waiting off screen.
+      if (lockIn) void lockIn.finished.then(finish, finish);
+      else finish();
     }, introMs);
     return () => {
+      live = false;
       window.clearTimeout(ping);
       window.clearTimeout(done);
     };
   }, [intro]);
 
-  // Contacts added later (Load more) join the running scan in step.
-  useEffect(() => {
-    const element = scope.current;
-    const origin = element?.dataset.origin;
-    if (!element) return;
-    if (origin === undefined) {
-      element.dataset.origin = String(document.timeline.currentTime ?? 0);
-      return;
-    }
-    for (const animation of element.getAnimations({ subtree: true }))
-      if (animation instanceof CSSAnimation)
-        animation.startTime = Number(origin);
-  }, [contacts, intro]);
-
-  // The scan pauses while the radar is off screen.
+  // The scan pauses off screen and in background tabs.
   useEffect(() => {
     const element = figure.current;
     if (!element) return;
+    let inView = false;
+    const updateIdle = () => {
+      const wasIdle = element.hasAttribute("data-idle");
+      const idle = !inView || document.hidden;
+      element.toggleAttribute("data-idle", idle);
+      if (wasIdle && !idle && scope.current) syncScan(scope.current);
+    };
     const observer = new IntersectionObserver(([entry]) => {
-      element.toggleAttribute("data-idle", !entry?.isIntersecting);
+      inView = entry?.isIntersecting ?? false;
+      updateIdle();
     });
+    updateIdle();
     observer.observe(element);
-    return () => observer.disconnect();
+    document.addEventListener("visibilitychange", updateIdle);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", updateIdle);
+    };
   }, []);
+
+  // Contacts added later (Load more) join the running scan in step.
+  useEffect(() => {
+    if (scope.current) syncScan(scope.current);
+  }, [contacts, intro]);
 
   // Outline the deal card the lock points at.
   useEffect(() => {
@@ -478,12 +538,32 @@ export function HudRadar({
     return () => card?.removeAttribute("data-radar-active");
   }, [activeContact]);
 
-  useEffect(
-    () => () => {
-      if (intent.current) window.clearTimeout(intent.current.timer);
-    },
-    [],
-  );
+  const settleIntent = useCallback(() => {
+    if (!intent.current) return;
+    window.clearTimeout(intent.current.timer);
+    intent.current = null;
+  }, []);
+  useEffect(() => settleIntent, [settleIntent]);
+
+  useEffect(() => {
+    if (!locked) return;
+    const onEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (document.querySelector('details[open], [aria-expanded="true"]'))
+        return;
+      if (
+        document.activeElement?.closest(
+          "input, textarea, select, dialog[open], [role='dialog']",
+        )
+      )
+        return;
+      event.preventDefault();
+      settleIntent();
+      setActive(undefined);
+    };
+    document.addEventListener("keydown", onEscape);
+    return () => document.removeEventListener("keydown", onEscape);
+  }, [locked, settleIntent]);
 
   function nearest(clientX: number, clientY: number) {
     const box = scope.current?.getBoundingClientRect();
@@ -501,11 +581,6 @@ export function HudRadar({
       }
     }
     return found;
-  }
-  function settleIntent() {
-    if (!intent.current) return;
-    window.clearTimeout(intent.current.timer);
-    intent.current = null;
   }
   function jump(contact: Contact) {
     const card = document.getElementById(offerAnchor(contact.deal));
@@ -578,12 +653,6 @@ export function HudRadar({
       aria-label={`Price Radar: ${summary}, use arrow keys`}
       data-focus={focused || undefined}
       data-sweep={intro.play ? "play" : "done"}
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && active) {
-          event.preventDefault();
-          setActive(undefined);
-        }
-      }}
     >
       <div className="hud-radar-readout">
         <div
@@ -633,11 +702,20 @@ export function HudRadar({
             </p>
           )}
           <ul className="price-radar-legend" aria-label="Legend">
-            <li>● beats Steam</li>
+            <li>
+              <span className="hud-radar-legend-dot" aria-hidden="true" />
+              beats Steam
+            </li>
             {contacts.some((c) => c.titleMatch) && <li>○ matched by title</li>}
             {ties > 0 && <li>• same as Steam</li>}
             <li>Rings: % below Steam</li>
-            {hidden > 0 && <li>Deepest {maxContacts} shown</li>}
+            {hidden > 0 && (
+              <li>
+                {leaderOutsideCut
+                  ? `Deepest ${maxContacts - 1} + biggest saving shown`
+                  : `Deepest ${maxContacts} shown`}
+              </li>
+            )}
             {/* Says the dots answer back; keyboard users get the group's
                 own "use arrow keys". */}
             <li className="hud-radar-hint" aria-hidden="true">

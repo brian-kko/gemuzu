@@ -1,13 +1,4 @@
 @layer components {
-  @media (width < 640px) {
-    .deal-preset-scroller {
-      /* The last chip clears the fade when the row is fully scrolled. */
-      --chip-fade: 16px;
-      padding-inline-end: 16px;
-      scroll-padding-inline: 16px;
-    }
-  }
-
   .deals-page
     .page-heading
     > .page-heading-visual:has(
@@ -44,10 +35,31 @@
       max-width: 560px;
       min-height: 252px;
       margin-top: 16px;
+      margin-inline: auto;
     }
 
     .deals-page .deals-fallback-status {
       display: block;
+    }
+
+    .deals-page
+      .page-heading
+      > .page-heading-visual:has(.deals-fallback-status) {
+      display: grid;
+      align-content: center;
+    }
+
+    /* Anchor the art to the search within the reserved masthead slot. */
+    .deals-page .page-heading > .page-heading-visual:has(.deals-fallback-cuts) {
+      align-content: end;
+    }
+
+    .deals-fallback-status .deals-fallback-cuts {
+      max-width: none;
+    }
+
+    .deals-fallback-status .deals-fallback-cuts a {
+      aspect-ratio: 16 / 9;
     }
   }
 
@@ -112,9 +124,7 @@
     }
   }
 
-  /* The fallback's status block in the radar's slot: a label and two quiet
-     lines, top-aligned with the heading. Hidden below 900px, where the
-     eyebrow already says it and the slot stacks under the heading. */
+  /* The fallback shares the radar slot from tablet widths up. */
   .deals-fallback-status {
     display: none;
     color: var(--muted-foreground);
@@ -132,6 +142,11 @@
     line-height: 26px;
     letter-spacing: 0.04em;
     text-transform: uppercase;
+  }
+
+  .deals-steam-fallback .source-notice {
+    margin-top: 8px;
+    font-family: var(--font-sans);
   }
 
   /* Deepest cuts: three capsules with their discount, linking to the row. */
@@ -186,9 +201,11 @@
       display: block;
       padding-top: 6px;
     }
+  }
 
-    /* The status block says when we'll next ask; the banner doesn't repeat it. */
-    .deals-page:has(.deals-fallback-status) .deals-banner-next {
+  @media (width >= 640px) {
+    /* The status block carries the warning and next check when it is visible. */
+    .deals-page:has(.deals-steam-fallback) .deals-steam-banner {
       display: none;
     }
   }
@@ -1129,6 +1146,21 @@
     }
   }
 
+  /* In the stacked layout, keep the game identifiable beside its price. */
+  @media (width < 768px) {
+    .wishlist-strip .strip-title {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  @media (width < 380px) {
+    .deals-page .wishlist-strip li {
+      grid-template-columns: 48px minmax(0, 1fr) auto;
+      gap: 8px;
+    }
+  }
+
   /* ≥768: the wishlist strip is one fixed-height row, waiting or filled,
      so prices arriving never move the results below it. `.deals-page`
      outranks the md:grid-cols-3 rule that styles.css declares later. */
@@ -1185,10 +1217,6 @@
 
     .deals-page .wishlist-strip li {
       grid-template-columns: 56px minmax(0, 1fr) auto;
-    }
-
-    .deals-page .wishlist-strip li .strip-meta {
-      -webkit-line-clamp: 1;
     }
   }
 

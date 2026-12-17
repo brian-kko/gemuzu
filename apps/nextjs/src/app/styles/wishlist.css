@@ -285,7 +285,7 @@
   }
 
   .watch-card .watch-secondary {
-    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(max-content, 1.1fr) minmax(0, 1fr);
     align-items: center;
     gap: 12px;
     min-height: 44px;
@@ -293,7 +293,7 @@
 
   .watch-card .watch-secondary > div {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: auto auto;
     align-content: center;
     column-gap: 8px;
     min-width: 0;

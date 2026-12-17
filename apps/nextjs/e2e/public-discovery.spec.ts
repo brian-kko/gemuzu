@@ -48,27 +48,29 @@ test("public pages load through the real API without browser or tRPC errors", as
     // Resolve CSS lab/oklch colors to sRGB before measuring WCAG contrast.
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 1;
-    const context = canvas.getContext("2d", { willReadFrequently: true })!;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) throw new Error("Cannot measure contrast without a canvas");
     const luminance = (color: string) => {
       context.fillStyle = color;
       context.fillRect(0, 0, 1, 1);
-      const channels = [...context.getImageData(0, 0, 1, 1).data]
-        .slice(0, 3)
-        .map((value) => {
-          const channel = value / 255;
-          return channel <= 0.04045
-            ? channel / 12.92
-            : ((channel + 0.055) / 1.055) ** 2.4;
-        });
+      const pixel = context.getImageData(0, 0, 1, 1).data;
+      const linear = (value: number) => {
+        const channel = value / 255;
+        return channel <= 0.04045
+          ? channel / 12.92
+          : ((channel + 0.055) / 1.055) ** 2.4;
+      };
+      const [red = 0, green = 0, blue = 0] = pixel;
       return (
-        channels[0]! * 0.2126 + channels[1]! * 0.7152 + channels[2]! * 0.0722
+        linear(red) * 0.2126 + linear(green) * 0.7152 + linear(blue) * 0.0722
       );
     };
     return [
       select,
-      select.querySelector("option")!,
-      document.querySelector('input[type="number"]')!,
+      select.querySelector("option"),
+      document.querySelector('input[type="number"]'),
     ].map((element) => {
+      if (!element) throw new Error("Missing purchase editor control");
       const style = getComputedStyle(element);
       const text = luminance(style.color);
       const background = luminance(style.backgroundColor);

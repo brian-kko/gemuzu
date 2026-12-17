@@ -448,7 +448,12 @@ export function GameHub({ steamAppId }: { steamAppId: number }) {
             logo={!riot}
           />
           <div className={cn(styles.heroDetails, "max-w-4xl")}>
-            <div className="hero-actions flex flex-wrap items-center gap-2">
+            <div
+              className={cn(
+                "hero-actions flex flex-wrap items-center gap-2",
+                !item?.isOwned && !riot && styles.storeActions,
+              )}
+            >
               {canLaunch(item) ? (
                 <LaunchLink
                   steamAppId={steamAppId}

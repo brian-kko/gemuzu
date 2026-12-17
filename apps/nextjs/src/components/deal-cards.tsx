@@ -713,7 +713,8 @@ function DealActions({ group }: { group: VisibleDeal }) {
     if (!open) return;
     const close = (event: Event) => {
       if (event instanceof KeyboardEvent) {
-        if (event.key !== "Escape") return;
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        event.preventDefault();
         setOpen(false);
         toggle.current?.querySelector("button")?.focus();
         return;

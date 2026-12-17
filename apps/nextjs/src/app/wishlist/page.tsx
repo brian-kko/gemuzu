@@ -42,6 +42,7 @@ import {
   watchTitle,
 } from "~/components/price-ui";
 import { TargetCells } from "~/components/target-cells";
+import { recordEdit, useLatestEdit } from "~/components/target-edits";
 
 const historicalLowMonth = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -91,7 +92,10 @@ function WatchCard({
   const delta = steamDelta(prices, state, now);
   const [editing, setEditing] = useState(false);
   const { save } = useBacklog();
-  const [message, setMessage] = useState("");
+  // A save result shows until either editor (this card or the price watch)
+  // completes another save for the game (see target-edits).
+  const [message, setMessage] = useState<{ text: string; edit: number }>();
+  const latestEdit = useLatestEdit(item.steamAppId);
   const [saving, setSaving] = useState(false);
   const offer = bestOffer(prices);
   const verified = state === "live" || state === "steam-only";
@@ -140,10 +144,27 @@ function WatchCard({
         isOwned: false,
         ...change,
       });
-      setMessage(done);
+      setMessage({
+        text: done,
+        // A target it commits settles a matching draft in the price watch.
+        edit: recordEdit(
+          item.steamAppId,
+          "targetPrice" in change
+            ? {
+                cents:
+                  change.targetPrice === undefined
+                    ? undefined
+                    : toCents(change.targetPrice),
+              }
+            : undefined,
+        ),
+      });
       return true;
     } catch {
-      setMessage("Couldn’t save. Please try again.");
+      setMessage({
+        text: "Couldn’t save. Please try again.",
+        edit: recordEdit(item.steamAppId),
+      });
       return false;
     } finally {
       setSaving(false);
@@ -369,7 +390,10 @@ function WatchCard({
             value={item.targetPrice}
             hint="Leave blank to be flagged only at its lowest ever price."
             onSave={async (targetPrice) => {
-              await update({ targetPrice }, "Target saved.");
+              await update(
+                { targetPrice },
+                targetPrice === undefined ? "Target cleared." : "Target saved.",
+              );
             }}
           />
         )}
@@ -417,7 +441,7 @@ function WatchCard({
           <RemoveGameButton steamAppId={item.steamAppId} title={item.title} />
         </div>
         <p role="status" className="save-feedback">
-          {message}
+          {message?.edit === latestEdit ? message.text : ""}
         </p>
       </div>
     </article>
@@ -650,6 +674,7 @@ export default function WishlistPage() {
     }
   }
   const [search, setSearch] = useState("");
+  const searchField = useRef<HTMLInputElement>(null);
   const [sort, setSort] = useState("title");
   const [priceOrder, setPriceOrder] = useState(new Map<number, number>());
   const currentCents = ({ prices }: (typeof wishlist)[number]) =>
@@ -780,7 +805,7 @@ export default function WishlistPage() {
       {hasPriceWatches && offline && (
         <div className="summary-row">
           <p className="summary-line" aria-live="polite">
-            You’re offline. Your targets are saved.
+            You’re offline. Reconnect to check prices.
           </p>
         </div>
       )}
@@ -788,7 +813,7 @@ export default function WishlistPage() {
         <div className="summary-row">
           <p className="summary-line" aria-live="polite">
             {pricesUnavailable
-              ? "Couldn’t reach the stores just now. Your targets are saved."
+              ? "Couldn’t reach the stores just now."
               : pending
                 ? "Checking prices across stores…"
                 : alerts.length
@@ -910,6 +935,7 @@ export default function WishlistPage() {
         <div className="collection-search">
           <input
             type="search"
+            ref={searchField}
             name="wishlist-search"
             autoComplete="off"
             spellCheck={false}
@@ -985,7 +1011,19 @@ export default function WishlistPage() {
             )}
           </section>
         ) : wishlist.length ? (
-          <p className="empty-state">No games match your search.</p>
+          <div className="empty-state">
+            <p role="status">No games match your search.</p>
+            <button
+              type="button"
+              className="text-link"
+              onClick={() => {
+                setSearch("");
+                searchField.current?.focus();
+              }}
+            >
+              Show all games
+            </button>
+          </div>
         ) : (
           <div className="empty-state space-y-4">
             <EmptyArt name="wishlist" />

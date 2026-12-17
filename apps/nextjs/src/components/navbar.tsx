@@ -7,7 +7,7 @@ import { usePathname } from "next/navigation";
 import { ThemeToggle } from "@acme/ui/theme";
 import { toast } from "@acme/ui/toast";
 
-import { useCollectionFeed } from "~/app/_components/backlog-feed";
+import { ownPosts, useCollectionFeed } from "~/app/_components/backlog-feed";
 import { authClient } from "~/auth/client";
 import { AddGameButton } from "./add-game";
 import { useBacklog } from "./backlog-provider";
@@ -105,15 +105,17 @@ export function Navbar({ google = false }: { google?: boolean }) {
     href === "/" ? pathname === "/" : pathname.startsWith(href);
   const { alerts } = useWishlistPrices(items);
   const seen = useNewsSeen();
-  const feed = useCollectionFeed(
-    followedGames(items)
-      .slice(0, 24)
-      .map((item) => item.steamAppId),
-  );
+  // The same 24 games (and query) as Updates, so the dot and the page agree.
+  const games = followedGames(items).slice(0, 24);
+  const feed = useCollectionFeed(games.map((game) => game.steamAppId));
   const unread =
     seen > 0 &&
     !active("/updates") &&
-    Boolean(feed.data?.items.some((item) => item.publishedAt.getTime() > seen));
+    feed.data !== undefined &&
+    ownPosts(
+      feed.data.items,
+      new Map(games.map((game) => [game.steamAppId, game.title])),
+    ).some((item) => item.publishedAt.getTime() > seen);
 
   // One indicator slides between sections instead of each link drawing its own.
   const nav = useRef<HTMLElement>(null);
@@ -224,7 +226,9 @@ export function Navbar({ google = false }: { google?: boolean }) {
           <ThemeToggle />
           {!isGuest && session.data ? (
             <div className="flex items-center gap-3">
-              <span className="nav-user">{session.data.user.name}</span>
+              <span className="nav-user" title={session.data.user.name}>
+                {session.data.user.name}
+              </span>
               <button
                 className="action secondary"
                 onClick={() => void authClient.signOut()}

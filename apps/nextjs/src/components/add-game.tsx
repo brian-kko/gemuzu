@@ -173,13 +173,14 @@ export function AddGameProvider({ children }: { children: React.ReactNode }) {
   const titleId = useId();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const term = useDebounced(query.trim());
+  const search = query.trim();
+  const term = useDebounced(search);
   const trpc = useTRPC();
   const results = useQuery(
     trpc.backlog.searchGames.queryOptions(
       { query: term },
       {
-        enabled: open && term.length >= 2,
+        enabled: open && search === term && term.length >= 2,
         // Cache real Steam results; never cache the offline fallback, so the
         // next keystroke or "Try again" asks Steam again.
         staleTime: (query) =>
@@ -205,6 +206,7 @@ export function AddGameProvider({ children }: { children: React.ReactNode }) {
       const combo = (event.metaKey || event.ctrlKey) && event.key === "k";
       if (!combo && (event.key !== "/" || typing)) return;
       event.preventDefault();
+      if (dialog.current?.open) return;
       setQuery("");
       setOpen(true);
       if (!dialog.current?.open) dialog.current?.showModal();
@@ -269,8 +271,10 @@ export function AddGameProvider({ children }: { children: React.ReactNode }) {
               onChange={(event) => setQuery(event.target.value)}
             />
             <div aria-live="polite" className="add-game-results">
-              {term.length < 2 ? (
+              {search.length < 2 ? (
                 <p className="filter-help">Type at least two characters.</p>
+              ) : search !== term ? (
+                <p className="filter-help">Searching…</p>
               ) : results.fetchStatus === "paused" ? (
                 <p role="status" className="filter-help">
                   You’re offline. Search will run when you reconnect.

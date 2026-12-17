@@ -1,12 +1,13 @@
 "use client";
 
 import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
-import { toCents } from "@acme/validators";
+import { compareToSteam, toCents } from "@acme/validators";
 
 import type { useWishlistPriceChart } from "./price-chart";
-import { headerArt, money, price } from "./game-ui";
+import { headerArt, price } from "./game-ui";
+import { committedSince, recordEdit, useLatestEdit } from "./target-edits";
 
 type CellsProps = ReturnType<typeof useWishlistPriceChart> & {
   pending: boolean;
@@ -26,11 +27,19 @@ const monthLabel = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
 });
 const maxTargetCents = toCents(99_999_999.99);
-const amount = (cents: number) => money(cents / 100);
+const amount = (cents: number) => price(cents / 100);
 /** Cell sizes in cents: the smallest that keeps the bar to 40 cells. */
 const cellSizes = [50, 100, 200, 500, 1000, 2000, 5000, 10_000, 50_000];
+const maxCells = 40;
 /** The cells row sits this far inside the scale, so the handle never overflows. */
 const inset = 12;
+
+function roundUpCellSize(minimum: number) {
+  const unit = 10 ** Math.floor(Math.log10(minimum));
+  return (
+    [unit, 2 * unit, 5 * unit].find((size) => size >= minimum) ?? 10 * unit
+  );
+}
 
 type Kind = "idle" | "price" | "gap" | "zone" | "hit" | "saved" | "empty";
 
@@ -40,10 +49,15 @@ interface Draft {
   cents: number | undefined;
   /** Its last save failed; shown until it's edited, saved or cancelled. */
   error?: string;
+  /** The completed save that error belongs to (see target-edits). */
+  errorEdit?: number;
+  /** The game's latest completed save when the draft was made. */
+  since: number;
 }
 
+const savedVsSteam = "Saved vs Steam";
 const legendText: Partial<Record<Kind, string>> = {
-  saved: "Saved vs Steam",
+  saved: savedVsSteam,
   hit: "Under your target",
   gap: "Still to drop",
   zone: "Your target zone",
@@ -87,7 +101,11 @@ export function TargetCells({
   const [feedback, setFeedback] = useState<{
     game: typeof game;
     text: string;
+    /** The completed save it reports; any later save, from this editor or
+        the game's card, supersedes it (see target-edits). */
+    edit: number;
   }>();
+  const [outageFeedbackGame, setOutageFeedbackGame] = useState<number>();
   const [saving, setSaving] = useState(false);
 
   const figure = useRef<HTMLElement>(null);
@@ -107,7 +125,28 @@ export function TargetCells({
   const sameGame = (other: typeof game) =>
     other?.steamAppId === game?.steamAppId && other?.title === game?.title;
   const activeDraft = game ? drafts[game.steamAppId] : undefined;
+  const latestEdit = useLatestEdit(game?.steamAppId);
+  // A draft the game's card has since saved exactly is done. Forget it, so a
+  // later change from the card can't bring it back as unsaved.
+  const settled = Object.entries(drafts).flatMap(([key, draft]) =>
+    draft?.cents !== undefined &&
+    committedSince(Number(key), draft.since, draft.cents)
+      ? [key]
+      : [],
+  );
+  if (settled.length)
+    setDrafts((all) =>
+      Object.fromEntries(
+        Object.entries(all).filter(([key]) => !settled.includes(key)),
+      ),
+    );
   const saved = target === undefined ? undefined : toCents(target);
+  const savedTargetLabel =
+    saved === undefined
+      ? undefined
+      : saved === 0
+        ? "free target"
+        : `${amount(saved)} target`;
   const busy = pending && !offline;
   const liveOffer = !busy && !offline && !unavailable ? current : undefined;
   const free = liveOffer?.cents === 0;
@@ -115,6 +154,7 @@ export function TargetCells({
   const readOnly = !canEdit || saving;
   const steam =
     liveOffer && steamPrice !== undefined ? toCents(steamPrice) : undefined;
+  const nowAtSteam = steam !== undefined && steam === liveOffer?.cents;
   const pendingTarget = (canEdit ? activeDraft?.cents : undefined) ?? saved;
   const shownTarget = canEdit ? (preview ?? pendingTarget) : saved;
   const dirty =
@@ -150,7 +190,10 @@ export function TargetCells({
       low ?? 0,
       1000,
     );
-  const cell = cellSizes.find((size) => top / size <= 40) ?? 100_000;
+  const minimumCell = Math.ceil(top / maxCells);
+  const cell =
+    cellSizes.find((size) => size >= minimumCell) ??
+    roundUpCellSize(minimumCell);
   const count = Math.ceil(top / cell);
   const max = count * cell;
   const x = (cents: number) => (Math.min(cents, max) / max) * width;
@@ -169,6 +212,10 @@ export function TargetCells({
   const legend = (["saved", "hit", "gap", "zone"] as const).filter((kind) =>
     kinds.includes(kind),
   );
+  const comparison =
+    !lowLabel && liveOffer && legend.includes("saved")
+      ? compareToSteam(liveOffer.cents / 100, steamPrice)
+      : null;
 
   const gap =
     shownTarget !== undefined && liveOffer
@@ -178,28 +225,42 @@ export function TargetCells({
   // the verdict follows the draft instead.
   const editing = dirty || preview !== undefined;
   const atLow = Boolean(liveOffer && !editing && alert === "ALL_TIME_LOW");
-  const verdict = busy
-    ? "Checking…"
-    : offline
-      ? saved === undefined
-        ? "Offline · reconnect to check prices"
-        : `Offline · your ${amount(saved)} target is saved`
-      : !liveOffer
-        ? unavailable
-          ? "Prices return when stores respond."
-          : // The last check aged out; the summary row offers a fresh one.
-            "No current price · check again"
-        : free
-          ? "Free right now: no target needed."
-          : atLow
-            ? "Lowest ever"
-            : shownTarget === undefined
-              ? "Set a target: drag the cells or type one"
-              : gap === undefined
-                ? "Target saved"
-                : gap <= 0
-                  ? "At your price"
-                  : `${amount(gap)} above your target`;
+  const verdict = busy ? (
+    "Checking…"
+  ) : offline ? (
+    savedTargetLabel ? (
+      `Offline · your ${savedTargetLabel} is saved`
+    ) : (
+      "Offline · reconnect to check prices"
+    )
+  ) : !liveOffer ? (
+    unavailable ? (
+      savedTargetLabel ? (
+        `Your ${savedTargetLabel} is saved`
+      ) : (
+        "Set a target when prices return"
+      )
+    ) : (
+      // The last check aged out; the summary row offers a fresh one.
+      "No current price · check again"
+    )
+  ) : free ? (
+    "Free right now: no target needed."
+  ) : atLow ? (
+    "Lowest ever"
+  ) : shownTarget === undefined ? (
+    <>
+      Set a target:{" "}
+      <span className="target-cells-wide-hint">drag the cells or type one</span>
+      <span className="target-cells-phone-hint">tap or drag the cells</span>
+    </>
+  ) : gap === undefined ? (
+    "Target saved"
+  ) : gap <= 0 ? (
+    "At your price"
+  ) : (
+    `${amount(gap)} above your target`
+  );
   const positive = free || atLow || (gap !== undefined && gap <= 0);
   const historyStatus =
     !busy && !offline && (liveOffer || !unavailable)
@@ -210,10 +271,48 @@ export function TargetCells({
           : undefined
       : undefined;
   const saveStatus =
-    !busy && !offline && preview === undefined
-      ? (activeDraft?.error ??
-        (sameGame(feedback?.game) ? feedback?.text : undefined))
+    !offline && preview === undefined
+      ? ((feedback && sameGame(feedback.game) && feedback.edit === latestEdit
+          ? feedback.text
+          : undefined) ??
+        (activeDraft?.errorEdit === latestEdit ? activeDraft.error : undefined))
       : undefined;
+  // During an outage or a re-check the result stands alone; an aged price
+  // keeps its "check again" prompt after it.
+  const feedbackOnly =
+    saveStatus !== undefined && !liveOffer && (unavailable || busy);
+  // Keep the mutation result through a re-check, then retire it when a live
+  // price returns so the status never announces the old result again.
+  if (game) {
+    const id = game.steamAppId;
+    if (feedbackOnly && outageFeedbackGame !== id) {
+      setOutageFeedbackGame(id);
+    } else if (liveOffer && outageFeedbackGame === id) {
+      setOutageFeedbackGame(undefined);
+      setFeedback(undefined);
+      if (activeDraft?.error)
+        setDrafts({ ...drafts, [id]: { ...activeDraft, error: undefined } });
+    }
+  }
+
+  useEffect(() => {
+    const element = figure.current;
+    if (!element) return;
+    let inView = false;
+    const syncIdle = () =>
+      element.toggleAttribute("data-idle", !inView || document.hidden);
+    const observer = new IntersectionObserver((entries) => {
+      inView = entries.at(-1)?.isIntersecting === true;
+      syncIdle();
+    });
+    syncIdle();
+    observer.observe(element);
+    document.addEventListener("visibilitychange", syncIdle);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", syncIdle);
+    };
+  }, []);
 
   useLayoutEffect(() => {
     const element = row.current;
@@ -278,7 +377,7 @@ export function TargetCells({
     const id = game.steamAppId;
     selectGame(id);
     setFeedback(undefined);
-    setDrafts((all) => ({ ...all, [id]: { cents, input } }));
+    setDrafts((all) => ({ ...all, [id]: { cents, input, since: latestEdit } }));
   }
 
   function forget(steamAppId: number) {
@@ -320,16 +419,28 @@ export function TargetCells({
     try {
       await onSaveTarget(id, cents === undefined ? undefined : cents / 100);
       forget(id);
-      setFeedback({ game, text: "Target saved." });
+      setFeedback({
+        game,
+        text: cents === undefined ? "Target cleared." : "Target saved.",
+        edit: recordEdit(id, { cents }),
+      });
     } catch {
-      const error = "Couldn’t save. Please try again.";
+      // The only Try again nearby re-checks prices, so a failed clear says
+      // what still holds instead.
+      const error =
+        cents === undefined
+          ? `Couldn’t clear target. Your ${savedTargetLabel ?? "target"} is still saved.`
+          : "Couldn’t save. Please try again.";
+      const edit = recordEdit(id);
       // A failed draft keeps its value and its error with its game.
-      if (fromDraft)
+      if (cents !== undefined && fromDraft)
         setDrafts((all) => {
           const draft = all[id];
-          return draft ? { ...all, [id]: { ...draft, error } } : all;
+          return draft
+            ? { ...all, [id]: { ...draft, error, errorEdit: edit } }
+            : all;
         });
-      else setFeedback({ game, text: error });
+      else setFeedback({ game, text: error, edit });
     } finally {
       setSaving(false);
     }
@@ -450,8 +561,8 @@ export function TargetCells({
       role="group"
       aria-label="Price watch"
       aria-busy={busy}
+      data-idle=""
       data-met={positive || undefined}
-      data-live={liveOffer ? "" : undefined}
       style={{ "--watch-shift": `${direction * 10}px` } as CSSProperties}
     >
       <div className="target-cells-header">
@@ -543,15 +654,17 @@ export function TargetCells({
           <strong className="target-cells-muted">No live price</strong>
         )}
       </p>
-      {/* The page's status line. It stays quiet while a target is being
-          edited: the slider announces its own value. */}
+      {/* The slider announces draft values; the status announces save feedback. */}
       <p
         className="target-cells-verdict"
         role="status"
-        aria-live={dirty || preview !== undefined ? "off" : "polite"}
+        aria-live={
+          preview !== undefined || (dirty && !saveStatus) ? "off" : "polite"
+        }
         data-positive={positive || undefined}
       >
-        {saveStatus ? `${saveStatus} ${verdict}` : verdict}
+        {saveStatus && (feedbackOnly ? saveStatus : `${saveStatus} `)}
+        {!feedbackOnly && verdict}
       </p>
 
       <div className="target-cells-scale">
@@ -630,7 +743,9 @@ export function TargetCells({
                 className="target-cells-label target-cells-target-label"
                 data-anchor={inset + x(shownTarget)}
               >
-                Target {amount(shownTarget)}
+                {shownTarget === 0
+                  ? "Free target"
+                  : `Target ${amount(shownTarget)}`}
               </span>
             )}
           </div>
@@ -640,7 +755,7 @@ export function TargetCells({
                 $0
               </span>
             )}
-            {liveOffer && (
+            {liveOffer && !nowAtSteam && (
               <span
                 className="target-cells-label target-cells-now-label"
                 data-anchor={inset + x(liveOffer.cents)}
@@ -653,7 +768,7 @@ export function TargetCells({
                 className="target-cells-label target-cells-steam-label"
                 data-anchor={inset + x(steam)}
               >
-                Steam {amount(steam)}
+                {nowAtSteam && "Now · "}Steam {amount(steam)}
               </span>
             )}
             {!busy && (steam === undefined || x(steam) < width - 120) && (
@@ -669,7 +784,14 @@ export function TargetCells({
       </div>
 
       <div className="target-cells-foot">
-        <p className="target-cells-low">{lowLabel}</p>
+        <div>
+          <p className="target-cells-low">{lowLabel}</p>
+          {comparison?.kind === "cheaper" && (
+            <p className="target-cells-phone-key">
+              {savedVsSteam}: {amount(comparison.savingCents)}
+            </p>
+          )}
+        </div>
         {/* Always rendered: it holds its row while prices load. */}
         <ul className="target-cells-legend" aria-label="Key">
           {liveOffer &&
