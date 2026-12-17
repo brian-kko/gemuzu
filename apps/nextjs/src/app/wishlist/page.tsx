@@ -674,6 +674,7 @@ export default function WishlistPage() {
     }
   }
   const [search, setSearch] = useState("");
+  const searchField = useRef<HTMLInputElement>(null);
   const [sort, setSort] = useState("title");
   const [priceOrder, setPriceOrder] = useState(new Map<number, number>());
   const currentCents = ({ prices }: (typeof wishlist)[number]) =>
@@ -934,6 +935,7 @@ export default function WishlistPage() {
         <div className="collection-search">
           <input
             type="search"
+            ref={searchField}
             name="wishlist-search"
             autoComplete="off"
             spellCheck={false}
@@ -1009,7 +1011,19 @@ export default function WishlistPage() {
             )}
           </section>
         ) : wishlist.length ? (
-          <p className="empty-state">No games match your search.</p>
+          <div className="empty-state">
+            <p role="status">No games match your search.</p>
+            <button
+              type="button"
+              className="text-link"
+              onClick={() => {
+                setSearch("");
+                searchField.current?.focus();
+              }}
+            >
+              Show all games
+            </button>
+          </div>
         ) : (
           <div className="empty-state space-y-4">
             <EmptyArt name="wishlist" />

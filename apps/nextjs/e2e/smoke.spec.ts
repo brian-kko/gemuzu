@@ -5682,6 +5682,12 @@ for (const width of [390, 1440]) {
       path: testInfo.outputPath("search.png"),
       caret: "initial",
     });
+    const search = page.getByRole("dialog").getByLabel("Search games");
+    await search.press("Control+k");
+    await expect(search).toHaveValue("Dota");
+    await search.fill("D");
+    await expect(page.getByText("Type at least two characters.")).toBeVisible();
+    await expect(page.getByRole("dialog").getByRole("listitem")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).not.toBeVisible();
     await expect(
@@ -5907,6 +5913,64 @@ test("imported Riot wishlist entries follow updates without price targets or Ste
   await expect(libraryGame.locator('a[href^="steam://"]')).toHaveCount(0);
 });
 
+test("a long account name leaves every navigation link reachable", async ({
+  page,
+}) => {
+  await page.context().addCookies([sessionCookie]);
+  await page.addInitScript(() => {
+    window.__TAURI__ = { core: { invoke: () => Promise.resolve() } };
+  });
+  const name = "LongPlayerName".repeat(5);
+  await page.route("**/api/auth/get-session**", (route) =>
+    route.fulfill({
+      json: { ...signedInSession, user: { ...signedInSession.user, name } },
+    }),
+  );
+  await page.goto("/library");
+  await expect(page.locator(".nav-user")).toHaveText(name);
+  for (const width of [1024, 1200, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(page.getByRole("button", { name: "Sign out" })).toBeInViewport(
+      { ratio: 1 },
+    );
+    const updates = page.getByTestId("nav-updates");
+    await updates.click({ trial: true });
+    const link = await updates.boundingBox();
+    const badge = await page.locator(".companion-badge").boundingBox();
+    if (!link || !badge) throw new Error("Missing desktop navigation");
+    expect(link.x + link.width).toBeLessThanOrEqual(badge.x);
+  }
+});
+
+test("phone collection searches recover from long queries without losing focus", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto("/library?status=completed");
+  const filters = page.getByRole("group", { name: "Filter by status" });
+  const completed = filters.getByRole("button", { name: /Completed/ });
+  await expect(completed).toHaveAttribute("aria-pressed", "true");
+  await expect(completed).toBeInViewport({ ratio: 1 });
+
+  for (const collection of ["library", "wishlist"]) {
+    if (collection === "wishlist") await page.goto("/wishlist");
+    const search = page.getByLabel(`Find in your ${collection}`, {
+      exact: true,
+    });
+    await search.fill("x".repeat(100));
+    const reset = page.getByRole("button", { name: "Show all games" });
+    await expect(reset).toBeVisible();
+    const empty = page.locator(".empty-state").filter({ has: reset });
+    expect(await empty.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+    await reset.click();
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("");
+    await expect(reset).toHaveCount(0);
+  }
+});
+
 test("deal filter pickers open one at a time and close on outside click or Escape", async ({
   page,
 }) => {
@@ -5928,6 +5992,14 @@ test("deal filter pickers open one at a time and close on outside click or Escap
   await page.keyboard.press("Escape");
   await expect(more).not.toHaveAttribute("open");
   await expect(page.locator(".more-filters summary")).toBeFocused();
+  // Tab stays inside an open picker until focus crosses its boundary.
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(more).toHaveAttribute("open", "");
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(stores.locator("summary")).toBeFocused();
+  await expect(more).not.toHaveAttribute("open");
 });
 
 test("Home price watch expires while the tab stays online", async ({

@@ -191,6 +191,31 @@ const priceWatch = (page: Page) =>
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
+test("narrow phones keep recovery buttons and the saved price readable", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await mockWishlist(page, [
+    { ...epic, historyUnavailable: true, targetPrice: 125.99 },
+  ]);
+  await page.goto("/wishlist");
+  const watch = priceWatch(page);
+  await expectTouchSize(page.getByRole("link", { name: "Gemuzu home" }));
+  await expect(watch.getByText("Retry history")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  for (const label of ["Retry history", "Clear target"]) {
+    const action = watch.getByRole("button", { name: label });
+    await expectTouchSize(action);
+    await expectReadable(action);
+  }
+  await expectReadable(
+    page.locator('[data-field="target"] .watch-secondary-value'),
+  );
+  expect(await watch.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+});
+
 for (const theme of ["dark", "light"]) {
   test.describe(`Wishlist cells at 390px in ${theme} mode`, () => {
     test.beforeEach(async ({ page }) => {

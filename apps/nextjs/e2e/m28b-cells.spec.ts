@@ -325,6 +325,26 @@ test.describe("phone price watch", () => {
 test.describe("coarse tablet price watch", () => {
   test.use({ viewport: { width: 768, height: 900 }, hasTouch: true });
 
+  test("a loaded alert fits the reserved two lines without shifting the watch", async ({
+    page,
+  }) => {
+    await mockWishlist(page, { targetPrice: 42 });
+    await page.goto("/wishlist");
+    const stat = page.locator(".wishlist-page .page-stat");
+    const alert = stat.getByRole("button");
+    await expect(alert).toBeVisible();
+    const height = await alert.evaluate(
+      (el) => el.getBoundingClientRect().height,
+    );
+    expect(height).toBeGreaterThanOrEqual(44);
+    const lines = await stat.evaluate(
+      (el) =>
+        el.getBoundingClientRect().height /
+        parseFloat(getComputedStyle(el).lineHeight),
+    );
+    expect(lines).toBeLessThanOrEqual(2);
+  });
+
   test("the target field is touch-sized and the watch is centered", async ({
     page,
   }) => {

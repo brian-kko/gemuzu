@@ -1090,7 +1090,7 @@ export default function DealsPage() {
           <div
             role="group"
             aria-label="Quick filters"
-            className="chip-scroller deal-preset-scroller"
+            className="chip-scroller"
           >
             <button
               className="filter-pill"

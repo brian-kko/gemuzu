@@ -226,7 +226,9 @@ export function Navbar({ google = false }: { google?: boolean }) {
           <ThemeToggle />
           {!isGuest && session.data ? (
             <div className="flex items-center gap-3">
-              <span className="nav-user">{session.data.user.name}</span>
+              <span className="nav-user" title={session.data.user.name}>
+                {session.data.user.name}
+              </span>
               <button
                 className="action secondary"
                 onClick={() => void authClient.signOut()}

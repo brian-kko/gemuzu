@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 
 import type { Platform, PurchaseStore } from "@acme/validators";
@@ -533,6 +533,7 @@ function deckGames(
 export default function LibraryPage() {
   const { items, isLoading, error } = useBacklog();
   const [filter, setFilter] = useState<Filter>("all");
+  const searchField = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<Sort>("status");
   const [reversed, setReversed] = useState(false);
@@ -653,6 +654,7 @@ export default function LibraryPage() {
         <div className="collection-search">
           <input
             type="search"
+            ref={searchField}
             name="library-search"
             autoComplete="off"
             spellCheck={false}
@@ -708,13 +710,18 @@ export default function LibraryPage() {
         </div>
       ) : !owned.length ? (
         <p className="empty-state">
-          {search.trim()
-            ? `${emptySearch[filter]} match “${search.trim()}”.`
-            : "No games match this view."}{" "}
+          <span role="status">
+            {search.trim()
+              ? `${emptySearch[filter]} match “${search.trim()}”.`
+              : "No games match this view."}
+          </span>{" "}
           {filter !== "all" && search.trim() && (
             <button
               className="text-link mr-4"
-              onClick={() => chooseFilter("all")}
+              onClick={() => {
+                chooseFilter("all");
+                searchField.current?.focus();
+              }}
             >
               Search all statuses
             </button>
@@ -724,6 +731,7 @@ export default function LibraryPage() {
             onClick={() => {
               chooseFilter("all");
               setSearch("");
+              searchField.current?.focus();
             }}
           >
             Show all games

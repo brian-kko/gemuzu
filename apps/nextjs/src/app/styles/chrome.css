@@ -1,4 +1,11 @@
 @layer components {
+  /* Leave room for both count badges and the desktop connection status. */
+  @media (width >= 1024px) {
+    .nav-shell:has(.companion-badge) .nav-link {
+      padding-inline: 6px;
+    }
+  }
+
   @media (min-width: 640px) and (max-width: 1023px) {
     /* Both wrapped rows need a solid surface, independent of the hero art.
        The light-theme hero nav already inherits the dark poster tokens. */

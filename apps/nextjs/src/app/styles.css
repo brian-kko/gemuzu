@@ -237,7 +237,7 @@
     @apply ml-auto flex shrink-0 items-center gap-2;
   }
   .nav-user {
-    @apply text-muted-foreground hidden text-sm lg:inline;
+    @apply text-muted-foreground hidden max-w-32 truncate text-sm min-[1200px]:inline-block;
   }
   .companion-badge {
     @apply text-muted-foreground hidden text-xs lg:inline;
@@ -568,6 +568,10 @@
   }
   .empty-state {
     @apply text-muted-foreground bg-muted/50 rounded-lg px-6 py-10 text-center text-sm leading-relaxed;
+  }
+  .empty-state,
+  .add-game-results {
+    overflow-wrap: anywhere;
   }
   .empty-state > p {
     @apply mx-auto max-w-md;
@@ -2151,6 +2155,10 @@
 /* Tablets: brand and actions on top, the five sections on their own row,
    so links never sit under the action buttons. */
 @media (min-width: 640px) and (max-width: 1023px) {
+  /* Both rows of the sticky tablet header must clear focused content. */
+  html {
+    scroll-padding-top: calc(0.5rem + 3rem + 2.75rem + 16px);
+  }
   .nav-shell {
     @apply h-auto flex-wrap gap-x-5 gap-y-0 pt-2;
   }
@@ -2216,13 +2224,28 @@
   .view-toggle {
     display: none;
   }
-  /* Hint that chip rows scroll sideways. */
+  html {
+    scroll-padding-bottom: calc(72px + env(safe-area-inset-bottom));
+  }
+  /* Keep the last filter and its focus ring clear of the edge fade. */
   .chip-scroller {
-    mask-image: linear-gradient(
-      to right,
-      #000 calc(100% - var(--chip-fade, 15%)),
-      transparent
-    );
+    scroll-padding-inline: 16px;
+    mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+  }
+  /* A deep link can select Completed before the user scrolls the filters. */
+  @media (width < 480px) {
+    .collection-toolbar .chip-scroller {
+      @apply mx-0 grid grid-cols-2 overflow-visible px-0;
+      mask-image: none;
+    }
+    .collection-toolbar .filter-pill {
+      @apply justify-between;
+    }
+  }
+  @media (width < 380px) {
+    .collection-search {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
   /* The add-game dialog becomes a top sheet so the keyboard can't cover results. */
   .add-game-dialog {
@@ -2410,6 +2433,11 @@
   }
   /* 320px phones: the mark alone carries the brand. */
   @media (width < 360px) {
+    .nav-shell .brand {
+      min-width: 44px;
+      justify-content: center;
+      margin-inline-start: -10px;
+    }
     .nav-shell .brand-name {
       display: none;
     }
@@ -2565,6 +2593,11 @@
   p .text-link,
   li p a {
     padding-block: 13px;
+  }
+  /* Keep the Wishlist alert inside the two reserved lines on touch. */
+  .wishlist-page .page-stat .text-link {
+    min-height: 44px;
+    padding-block: 0;
   }
   .brand,
   .skip-link {
